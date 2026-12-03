@@ -1,0 +1,12 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+frontend/dist/
+*.sqlite
+*.db
+/data/synth/**/*.parquet
+/data/synth/**/*.csv
+.DS_Store
+Thumbs.db

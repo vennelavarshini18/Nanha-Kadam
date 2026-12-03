@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+:root {
+  font-family: "Noto Sans Devanagari", sans-serif;
+  color: #17212b;
+  background: #f8fafc;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --tier-green: #166534;
+  --tier-yellow: #854d0e;
+  --tier-red: #b91c1c;
+  --text-high-contrast: #17212b;
+  --surface-high-contrast: #ffffff;
+  --touch-target-min: 48px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  background: var(--surface-high-contrast);
+  color: var(--text-high-contrast);
+}
+
+button,
+a {
+  min-width: var(--touch-target-min);
+  min-height: var(--touch-target-min);
+}
+
+.shell {
+  max-width: 48rem;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 1.25rem;
+}
+
+.status-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.status-badge {
+  display: inline-flex;
+  min-height: var(--touch-target-min);
+  align-items: center;
+  padding: 0.5rem 1rem;
+  border: 2px solid currentColor;
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+.online {
+  color: var(--tier-green);
+}
+
+.offline {
+  color: var(--tier-red);
+}
+
+.welcome {
+  padding: 5rem 0 2rem;
+}
+
+.welcome h1 {
+  margin: 0.5rem 0;
+  color: #115e59;
+  font-size: clamp(2.5rem, 10vw, 4rem);
+}
+
+.welcome p {
+  font-size: 1.125rem;
+}
+
+.eyebrow,
+.schema-version {
+  font-weight: 700;
+}
+
+.schema-version {
+  margin-top: 2rem;
+  color: #334155;
+  font-size: 0.95rem !important;
+}

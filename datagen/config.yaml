@@ -1,0 +1,20 @@
+asof_date: "2026-10-15"
+seeds:
+  village_seed: 42
+  train_seed: 101
+  test_seed: 202
+cohorts:
+  train_children: 5000
+  test_children: 1500
+village:
+  name: "Sample Gram"
+  wards:
+    ward_1: 38
+    ward_2: 42
+    ward_3: 45
+    ward_4: 36
+    ward_5: 39
+  hero_ward: "ward_3"
+  hero_ward_age_split:
+    age_3_to_6: 29
+    age_0_to_3: 16
