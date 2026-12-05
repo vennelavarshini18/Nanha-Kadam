@@ -12,7 +12,10 @@ run-web:
 	npm --prefix frontend run dev
 
 seed:
-	python datagen/generate.py --seed 42 --asof 2026-10-15
+	python -m alembic -c backend/alembic.ini upgrade head
+	python backend/scripts/load_synth.py --seed 42 --asof 2026-12-05 --village-dir data/synth/village --reset --with-hero-extras
+	python backend/scripts/compute_derived.py --asof 2026-12-05
+	python -m pytest backend/tests/test_db_seed.py
 
 test:
 	python -m pytest backend/tests
