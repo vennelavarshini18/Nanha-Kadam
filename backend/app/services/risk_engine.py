@@ -37,8 +37,18 @@ from app.models.core import (
     Risk,
     RiskReason,
     Thr,
+    User,
+    Ward,
 )
+from app.models.derived import WorkerImpactMonthly
+from app.models.enums import ActionStatus, Role, Tier
 from app.models.hero import RiskSnapshotWeekly
+
+_TIER_RANK: dict[str, int] = {
+    Tier.GREEN.value: 0,
+    Tier.YELLOW.value: 1,
+    Tier.RED.value: 2,
+}
 
 
 def score_measurement_who(
@@ -337,6 +347,63 @@ def evaluate_child_risk(
     )
 
     if persist:
+        now_utc = datetime.now(timezone.utc)
+        existing_risk_today = db.get(Risk, (child_id, asof))
+        prior_risk = (
+            db.query(Risk)
+            .filter(Risk.child_id == child_id, Risk.asof < asof)
+            .order_by(Risk.asof.desc())
+            .first()
+        )
+
+        # Auto-close open/escalated actions when the child's tier improves on re-measurement
+        open_actions = (
+            db.query(Action)
+            .filter(
+                Action.child_id == child_id,
+                Action.status.in_([ActionStatus.OPEN.value, ActionStatus.ESCALATED.value]),
+                Action.deleted_at.is_(None),
+            )
+            .all()
+        )
+        new_rank = _TIER_RANK.get(risk_new.tier, 0)
+        closed_yellow_action = False
+        on_time_closed = 0
+        remaining_open_tiers: set[str] = set()
+
+        for act in open_actions:
+            act_rank = _TIER_RANK.get(act.tier, 0)
+            if new_rank < act_rank:
+                was_open = act.status == ActionStatus.OPEN.value
+                act.status = ActionStatus.RE_MEASURED.value
+                act.resolved_at = now_utc
+                act.updated_at = now_utc
+                act.version = (act.version or 1) + 1
+                if act.tier == Tier.YELLOW.value:
+                    closed_yellow_action = True
+                if was_open and asof <= act.due:
+                    on_time_closed += 1
+            else:
+                if act.status == ActionStatus.OPEN.value:
+                    remaining_open_tiers.add(act.tier)
+
+        improved_yellow_to_green = risk_new.tier == Tier.GREEN.value and (
+            closed_yellow_action
+            or (
+                prior_risk is not None
+                and prior_risk.tier == Tier.YELLOW.value
+                and (existing_risk_today is None or existing_risk_today.tier != Tier.GREEN.value)
+            )
+        )
+        if improved_yellow_to_green or on_time_closed > 0:
+            _increment_worker_impact(
+                db=db,
+                ward_id=child.ward_id,
+                month_date=asof,
+                yellow_to_green_delta=1 if improved_yellow_to_green else 0,
+                on_time_delta=on_time_closed,
+            )
+
         db.merge(risk_new)
         db.query(RiskReason).filter(
             RiskReason.child_id == child_id, RiskReason.asof == asof
@@ -345,7 +412,133 @@ def evaluate_child_risk(
         db.merge(snap_new)
         if alert_new is not None and db.get(Alert, alert_new.alert_id) is None:
             db.add(alert_new)
-        if action_new is not None and db.get(Action, action_new.action_id) is None:
+        if (
+            action_new is not None
+            and action_new.tier not in remaining_open_tiers
+            and db.get(Action, action_new.action_id) is None
+        ):
             db.add(action_new)
 
+        escalate_overdue_red_actions(db, asof=asof, child_id=child_id)
+
     return risk_new, reason_objs
+
+
+def _get_ward_aww_user(db: Session, ward_id: Optional[str]) -> Optional[User]:
+    if not ward_id:
+        return None
+    ward = db.get(Ward, ward_id)
+    if ward and ward.aww_user_id:
+        aww = db.get(User, ward.aww_user_id)
+        if aww is not None:
+            return aww
+    return (
+        db.query(User)
+        .filter(User.role == Role.AWW.value, User.ward_id == ward_id)
+        .order_by(User.user_id.asc())
+        .first()
+    )
+
+
+def _increment_worker_impact(
+    db: Session,
+    ward_id: Optional[str],
+    month_date: date,
+    yellow_to_green_delta: int = 0,
+    on_time_delta: int = 0,
+) -> Optional[WorkerImpactMonthly]:
+    aww = _get_ward_aww_user(db, ward_id)
+    if aww is None:
+        return None
+    month_str = f"{month_date.year:04d}-{month_date.month:02d}"
+    impact = db.get(WorkerImpactMonthly, (aww.user_id, month_str))
+    if impact is None:
+        impact = WorkerImpactMonthly(
+            user_id=aww.user_id,
+            month=month_str,
+            yellow_to_green=0,
+            on_time_actions=0,
+        )
+        db.add(impact)
+    impact.yellow_to_green = (impact.yellow_to_green or 0) + yellow_to_green_delta
+    impact.on_time_actions = (impact.on_time_actions or 0) + on_time_delta
+    return impact
+
+
+def mark_action_done(
+    db: Session,
+    action: Action,
+    ward_id: Optional[str],
+    now_utc: Optional[datetime] = None,
+) -> Action:
+    """Mark an action as DONE and record on-time worker impact if completed by due date."""
+    ts = now_utc or datetime.now(timezone.utc)
+    previous_status = action.status
+    if previous_status in (ActionStatus.DONE.value, ActionStatus.RE_MEASURED.value):
+        return action
+
+    action.status = ActionStatus.DONE.value
+    action.resolved_at = ts
+    action.updated_at = ts
+    action.version = (action.version or 1) + 1
+
+    if previous_status == ActionStatus.OPEN.value and ts.date() <= action.due:
+        _increment_worker_impact(
+            db=db,
+            ward_id=ward_id,
+            month_date=ts.date(),
+            on_time_delta=1,
+        )
+    return action
+
+
+def escalate_overdue_red_actions(
+    db: Session,
+    asof: Optional[date] = None,
+    child_id: Optional[str] = None,
+) -> list[Action]:
+    """Escalate overdue OPEN RED actions (due < today) to ESCALATED for MUKHYA_SEVIKA."""
+    today = asof or datetime.now(timezone.utc).date()
+    now_utc = datetime.now(timezone.utc)
+
+    q = db.query(Action).filter(
+        Action.status == ActionStatus.OPEN.value,
+        Action.tier == Tier.RED.value,
+        Action.due < today,
+        Action.deleted_at.is_(None),
+    )
+    if child_id is not None:
+        q = q.filter(Action.child_id == child_id)
+
+    overdue_actions = q.all()
+    if not overdue_actions:
+        return []
+
+    supervisor = (
+        db.query(User)
+        .filter(User.role == Role.MUKHYA_SEVIKA.value)
+        .order_by(User.user_id.asc())
+        .first()
+    )
+
+    escalated_child_ids: set[str] = set()
+    for act in overdue_actions:
+        act.status = ActionStatus.ESCALATED.value
+        act.updated_at = now_utc
+        act.version = (act.version or 1) + 1
+        escalated_child_ids.add(act.child_id)
+
+    if supervisor is not None and escalated_child_ids:
+        alerts = (
+            db.query(Alert)
+            .filter(
+                Alert.child_id.in_(escalated_child_ids),
+                Alert.tier == Tier.RED.value,
+                Alert.escalated_to.is_(None),
+            )
+            .all()
+        )
+        for alert in alerts:
+            alert.escalated_to = supervisor.user_id
+
+    return overdue_actions

@@ -1,0 +1,283 @@
+"""Tests for Task 2: Action closure loop, worker impact, and RED auto-escalation."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.db.base import Base
+import app.models  # noqa: F401
+from app.main import app as fastapi_app
+from app.models.core import Action, Alert, Child, Household, Measurement, Risk, User, Ward
+from app.models.derived import WorkerImpactMonthly
+from app.services.auth import get_db
+
+
+@pytest.fixture()
+def db_client():
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    TestingSessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    Base.metadata.create_all(bind=engine)
+
+    with TestingSessionLocal() as db:
+        db.add_all(
+            [
+                Ward(ward_id="ward_3", village_id="vil_1", ward_no=3, name="Ward 3", is_hero=True, aww_user_id="usr_aww_3"),
+                Ward(ward_id="ward_4", village_id="vil_1", ward_no=4, name="Ward 4", is_hero=False, aww_user_id="usr_aww_4"),
+                User(user_id="usr_aww_3", role="AWW", ward_id="ward_3", name="AWW 3", training_status="COMPLETED", badge_on=True),
+                User(user_id="usr_aww_4", role="AWW", ward_id="ward_4", name="AWW 4", training_status="COMPLETED", badge_on=True),
+                User(user_id="usr_sup_01", role="MUKHYA_SEVIKA", ward_id=None, name="Mukhya Sevika", training_status="COMPLETED", badge_on=True),
+                Household(household_id="hh_3_1", ward_id="ward_3", wealth_q=2, migrant_flag=False),
+                Child(
+                    child_id="chd_test_1",
+                    household_id="hh_3_1",
+                    ward_id="ward_3",
+                    name="Aarav",
+                    dob=date(2025, 8, 15),
+                    sex="M",
+                    lbw=False,
+                    is_scripted=False,
+                    is_practice=False,
+                    client_uuid=str(uuid.uuid4()),
+                    updated_at=datetime.now(timezone.utc),
+                    version=1,
+                ),
+                Child(
+                    child_id="chd_test_2",
+                    household_id="hh_3_1",
+                    ward_id="ward_3",
+                    name="Meera",
+                    dob=date(2025, 8, 15),
+                    sex="F",
+                    lbw=False,
+                    is_scripted=False,
+                    is_practice=False,
+                    client_uuid=str(uuid.uuid4()),
+                    updated_at=datetime.now(timezone.utc),
+                    version=1,
+                ),
+            ]
+        )
+        db.commit()
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    fastapi_app.dependency_overrides[get_db] = override_get_db
+    with TestClient(fastapi_app) as client:
+        yield client, TestingSessionLocal
+    fastapi_app.dependency_overrides.clear()
+
+
+def _login(client: TestClient, user_id: str) -> str:
+    resp = client.post("/api/v1/auth/login", json={"user_id": user_id, "pin": "1234"})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["access_token"]
+
+
+def test_action_done_endpoint_rbac_and_on_time_impact(db_client) -> None:
+    client, SessionLocal = db_client
+    today = datetime.now(timezone.utc).date()
+
+    with SessionLocal() as db:
+        db.add(
+            Action(
+                action_id="act_done_1",
+                child_id="chd_test_1",
+                created=datetime.now(timezone.utc),
+                trigger="MAM_0_3Y",
+                tier="YELLOW",
+                action_code="ACT_6_24M_YELLOW_COUNSEL",
+                due=today + timedelta(days=3),
+                status="OPEN",
+                client_uuid=str(uuid.uuid4()),
+                updated_at=datetime.now(timezone.utc),
+                version=1,
+            )
+        )
+        db.commit()
+
+    aww4_headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_4')}"}
+    r_forbid = client.post("/api/v1/action/act_done_1/done", headers=aww4_headers)
+    assert r_forbid.status_code == 403
+
+    aww3_headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    r_missing = client.post("/api/v1/action/act_nonexistent/done", headers=aww3_headers)
+    assert r_missing.status_code == 404
+
+    r_ok = client.post("/api/v1/action/act_done_1/done", headers=aww3_headers)
+    assert r_ok.status_code == 200, r_ok.text
+    data = r_ok.json()
+    assert data["status"] == "DONE"
+    assert data["resolved_at"] is not None
+    assert data["version"] == 2
+
+    # Idempotent second call does not double-increment on_time_actions
+    r_ok2 = client.post("/api/v1/action/act_done_1/done", headers=aww3_headers)
+    assert r_ok2.status_code == 200
+
+    month_str = f"{today.year:04d}-{today.month:02d}"
+    with SessionLocal() as db:
+        impact = db.get(WorkerImpactMonthly, ("usr_aww_3", month_str))
+        assert impact is not None
+        assert impact.on_time_actions == 1
+
+
+def test_remeasurement_auto_closes_action_and_increments_yellow_to_green(db_client) -> None:
+    client, SessionLocal = db_client
+    aww3_headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+
+    # 1. Seed a YELLOW measurement (MAM: ~7.5 kg at 76 cm for 14-month boy)
+    r1 = client.post(
+        "/api/v1/measurements",
+        headers=aww3_headers,
+        json={
+            "meas_id": "meas_y2g_1",
+            "child_id": "chd_test_1",
+            "date": "2026-10-10",
+            "age_days": 420,
+            "weight_kg": 7.5,
+            "len_ht_cm": 76.0,
+            "meas_type": "LENGTH",
+            "muac_cm": 12.1,
+            "oedema": False,
+        },
+    )
+    assert r1.status_code == 201, r1.text
+
+    with SessionLocal() as db:
+        open_acts = db.query(Action).filter(Action.child_id == "chd_test_1", Action.status == "OPEN").all()
+        assert len(open_acts) == 1
+        assert open_acts[0].tier == "YELLOW"
+        initial_action_id = open_acts[0].action_id
+
+    # 2. Re-measure still YELLOW -> keeps existing OPEN action open, no duplicate
+    r2 = client.post(
+        "/api/v1/measurements",
+        headers=aww3_headers,
+        json={
+            "meas_id": "meas_y2g_2",
+            "child_id": "chd_test_1",
+            "date": "2026-10-14",
+            "age_days": 424,
+            "weight_kg": 7.7,
+            "len_ht_cm": 76.2,
+            "meas_type": "LENGTH",
+            "muac_cm": 12.2,
+            "oedema": False,
+        },
+    )
+    assert r2.status_code == 201, r2.text
+
+    with SessionLocal() as db:
+        open_acts = db.query(Action).filter(Action.child_id == "chd_test_1", Action.status == "OPEN").all()
+        assert len(open_acts) == 1
+        assert open_acts[0].action_id == initial_action_id
+
+    # 3. Re-measure improved to GREEN (9.8 kg at 76.5 cm) -> auto-closes action to RE_MEASURED & increments yellow_to_green
+    r3 = client.post(
+        "/api/v1/measurements",
+        headers=aww3_headers,
+        json={
+            "meas_id": "meas_y2g_3",
+            "child_id": "chd_test_1",
+            "date": "2026-10-17",
+            "age_days": 427,
+            "weight_kg": 9.8,
+            "len_ht_cm": 76.5,
+            "meas_type": "LENGTH",
+            "muac_cm": 13.8,
+            "oedema": False,
+        },
+    )
+    assert r3.status_code == 201, r3.text
+
+    with SessionLocal() as db:
+        act = db.get(Action, initial_action_id)
+        assert act is not None
+        assert act.status == "RE_MEASURED"
+        assert act.resolved_at is not None
+
+        impact = db.get(WorkerImpactMonthly, ("usr_aww_3", "2026-10"))
+        assert impact is not None
+        assert impact.yellow_to_green == 1
+        assert impact.on_time_actions == 1
+
+
+def test_overdue_red_action_escalates_to_mukhya_sevika(db_client) -> None:
+    client, SessionLocal = db_client
+    today = date(2026, 10, 20)
+
+    with SessionLocal() as db:
+        db.add_all(
+            [
+                Action(
+                    action_id="act_red_overdue",
+                    child_id="chd_test_2",
+                    created=datetime(2026, 10, 14, tzinfo=timezone.utc),
+                    trigger="SAM",
+                    tier="RED",
+                    action_code="ACT_6_24M_RED_NRC_REFERRAL",
+                    due=date(2026, 10, 17),
+                    status="OPEN",
+                    client_uuid=str(uuid.uuid4()),
+                    updated_at=datetime(2026, 10, 14, tzinfo=timezone.utc),
+                    version=1,
+                ),
+                Action(
+                    action_id="act_yellow_overdue",
+                    child_id="chd_test_1",
+                    created=datetime(2026, 10, 10, tzinfo=timezone.utc),
+                    trigger="MAM",
+                    tier="YELLOW",
+                    action_code="ACT_6_24M_YELLOW_COUNSEL",
+                    due=date(2026, 10, 17),
+                    status="OPEN",
+                    client_uuid=str(uuid.uuid4()),
+                    updated_at=datetime(2026, 10, 10, tzinfo=timezone.utc),
+                    version=1,
+                ),
+                Alert(
+                    alert_id="alrt_red_overdue",
+                    child_id="chd_test_2",
+                    created=datetime(2026, 10, 14, tzinfo=timezone.utc),
+                    type="SAM",
+                    tier="RED",
+                ),
+            ]
+        )
+        db.commit()
+
+    sup_headers = {"Authorization": f"Bearer {_login(client, 'usr_sup_01')}"}
+    r_esc = client.get(
+        f"/api/v1/actions?asof={today.isoformat()}&status=ESCALATED",
+        headers=sup_headers,
+    )
+    assert r_esc.status_code == 200, r_esc.text
+    rows = r_esc.json()
+    assert len(rows) == 1
+    assert rows[0]["action_id"] == "act_red_overdue"
+    assert rows[0]["status"] == "ESCALATED"
+
+    with SessionLocal() as db:
+        yellow_act = db.get(Action, "act_yellow_overdue")
+        assert yellow_act is not None
+        assert yellow_act.status == "OPEN"
+
+        red_alert = db.get(Alert, "alrt_red_overdue")
+        assert red_alert is not None
+        assert red_alert.escalated_to == "usr_sup_01"

@@ -39,6 +39,10 @@ class RiskEvaluateResponse(BaseModel):
     reasons: list[RiskReasonRead] = Field(default_factory=list)
 
 
+class ActionDoneRequest(BaseModel):
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+
 class ActionRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

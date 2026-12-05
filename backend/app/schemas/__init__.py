@@ -10,6 +10,7 @@ from app.schemas.entities import (
     WardMetricsWeeklyRead,
 )
 from app.schemas.risk import (
+    ActionDoneRequest,
     ActionRead,
     RiskEvaluateRequest,
     RiskEvaluateResponse,
@@ -30,6 +31,7 @@ from app.schemas.voice import (
 )
 
 __all__ = [
+    "ActionDoneRequest",
     "ActionRead",
     "ChildCreate",
     "ChildRead",

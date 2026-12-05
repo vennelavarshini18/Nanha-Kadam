@@ -6,7 +6,7 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import Optional, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.models.core import (
@@ -23,8 +23,9 @@ from app.models.core import (
     Visit,
 )
 from app.models.derived import WardMetricsWeekly
-from app.models.enums import Role
+from app.models.enums import ActionStatus, Role
 from app.schemas import (
+    ActionDoneRequest,
     ActionRead,
     ChildCreate,
     ChildRead,
@@ -53,7 +54,12 @@ from app.services.auth import (
     get_db,
 )
 from app.services.l0_guardian import check_measurement_l0
-from app.services.risk_engine import evaluate_child_risk, score_measurement_who
+from app.services.risk_engine import (
+    escalate_overdue_red_actions,
+    evaluate_child_risk,
+    mark_action_done,
+    score_measurement_who,
+)
 from app.services.voice_extractor import extract_voice_measurement
 
 api_router = APIRouter()
@@ -400,17 +406,70 @@ def evaluate_risk(
 def list_actions(
     ward_id: Optional[str] = Query(default=None),
     asof: Optional[date] = Query(default=None),
+    status_filter: Optional[ActionStatus] = Query(default=None, alias="status"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ActionRead]:
     scoped_ward = enforce_ward_scope(current_user, ward_id)
+    if escalate_overdue_red_actions(db, asof=asof):
+        db.commit()
+
     q = db.query(Action).join(Child, Action.child_id == Child.child_id).filter(Action.deleted_at.is_(None))
     if scoped_ward:
         q = q.filter(Child.ward_id == scoped_ward)
-    if asof:
+    if status_filter is not None:
+        q = q.filter(Action.status == status_filter.value)
+    if asof and status_filter != ActionStatus.ESCALATED:
         q = q.filter(Action.due >= asof)
     rows = q.order_by(Action.due.asc()).all()
     return [ActionRead.model_validate(r) for r in rows]
+
+
+@api_router.post(
+    "/action/{action_id}/done",
+    response_model=ActionRead,
+    tags=["actions"],
+)
+def complete_action(
+    action_id: str,
+    payload: Optional[ActionDoneRequest] = Body(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ActionRead:
+    action = db.get(Action, action_id)
+    if action is None or action.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Action not found")
+
+    child = db.get(Child, action.child_id)
+    if child is not None:
+        enforce_ward_scope(current_user, child.ward_id)
+
+    mark_action_done(db, action, ward_id=child.ward_id if child else None)
+    db.commit()
+    db.refresh(action)
+    return ActionRead.model_validate(action)
+
+
+@api_router.post(
+    "/actions/escalate",
+    response_model=list[ActionRead],
+    tags=["actions"],
+)
+def trigger_escalation(
+    asof: Optional[date] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ActionRead]:
+    escalated = escalate_overdue_red_actions(db, asof=asof)
+    if escalated:
+        db.commit()
+    if current_user.role == "AWW":
+        ward_child_ids = {
+            c.child_id
+            for c in db.query(Child.child_id).filter(Child.ward_id == current_user.ward_id).all()
+        }
+        escalated = [a for a in escalated if a.child_id in ward_child_ids]
+    return [ActionRead.model_validate(a) for a in escalated]
 
 
 @api_router.get("/referrals", response_model=list[ReferralRead], tags=["referrals"])
