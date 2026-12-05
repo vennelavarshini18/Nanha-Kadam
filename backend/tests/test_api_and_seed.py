@@ -346,3 +346,39 @@ def test_referral_lifecycle_and_hindi_slip(test_client_and_session) -> None:
     assert "text/html" in r_slip.headers["content-type"]
     assert "पोषण पुनर्वास केंद्र (NRC) रेफरल पर्ची" in r_slip.text
     assert "SAM_WITH_COMPLICATIONS" in r_slip.text
+
+
+def test_rag_grounded_guidelines(test_client_and_session) -> None:
+    client, _ = test_client_and_session
+    aww3_token = _login(client, "usr_aww_3")
+    headers = {"Authorization": f"Bearer {aww3_token}"}
+
+    # 1. Retrieve MoHFW/MoWCD snippets by age_band & trigger
+    r_kb = client.get(
+        "/api/v1/rag/guidelines",
+        params={"age_band": "6_24M", "trigger": "SAM_WHZ", "top_k": 2},
+        headers=headers,
+    )
+    assert r_kb.status_code == 200, r_kb.text
+    snippets = r_kb.json()
+    assert len(snippets) == 2
+    assert all(s["source"] for s in snippets)
+    assert any("SAM" in s["chunk_id"] or "NRC" in s["chunk_id"] for s in snippets)
+
+    # 2. Grounded action advice with citations
+    r_act = client.get("/api/v1/rag/action/ACT_0_6M_RED_SAM_WHZ", headers=headers)
+    assert r_act.status_code == 200, r_act.text
+    adv = r_act.json()
+    assert adv["action_code"] == "ACT_0_6M_RED_SAM_WHZ"
+    assert len(adv["citations"]) >= 1
+    assert adv["citations"][0]["source"]
+
+    # 3. Risk evaluate includes grounded citations
+    children = client.get("/api/v1/children", headers=headers).json()
+    r_eval = client.post(
+        "/api/v1/risk/evaluate",
+        headers=headers,
+        json={"child_id": children[0]["child_id"], "asof": "2026-10-15"},
+    )
+    assert r_eval.status_code == 200, r_eval.text
+    assert len(r_eval.json()["citations"]) >= 1

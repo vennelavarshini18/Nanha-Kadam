@@ -14,6 +14,8 @@ from app.schemas.entities import (
 from app.schemas.risk import (
     ActionDoneRequest,
     ActionRead,
+    GroundedActionAdviceRead,
+    GuidelineSnippetRead,
     QueueItemRead,
     RiskEvaluateRequest,
     RiskEvaluateResponse,
@@ -65,6 +67,8 @@ __all__ = [
     "ChildCreate",
     "ChildRead",
     "ChildTimelineResponse",
+    "GroundedActionAdviceRead",
+    "GuidelineSnippetRead",
     "IllnessRead",
     "ImmunisationRead",
     "LoginRequest",

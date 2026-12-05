@@ -34,9 +34,29 @@ class RiskEvaluateRequest(BaseModel):
     asof: date
 
 
+class GuidelineSnippetRead(BaseModel):
+    chunk_id: str
+    topic: str
+    age_band: str
+    title_hi: str
+    content_hi: str
+    source: str
+    score: float = 0.0
+
+
+class GroundedActionAdviceRead(BaseModel):
+    action_code: str
+    age_band: Optional[str] = None
+    trigger: Optional[str] = None
+    action_title_hi: str
+    action_detail_hi: str
+    citations: list[GuidelineSnippetRead] = Field(default_factory=list)
+
+
 class RiskEvaluateResponse(BaseModel):
     risk: RiskRead
     reasons: list[RiskReasonRead] = Field(default_factory=list)
+    citations: list[GuidelineSnippetRead] = Field(default_factory=list)
 
 
 class ActionDoneRequest(BaseModel):

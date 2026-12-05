@@ -42,6 +42,8 @@ from app.schemas import (
     ChildCreate,
     ChildRead,
     ChildTimelineResponse,
+    GroundedActionAdviceRead,
+    GuidelineSnippetRead,
     IllnessRead,
     ImmunisationRead,
     LoginRequest,
@@ -86,6 +88,7 @@ from app.services.auth import (
     get_db,
 )
 from app.services.l0_guardian import check_measurement_l0
+from app.services.rag import get_grounded_action_advice, retrieve_guidelines
 from app.services.risk_engine import (
     escalate_overdue_red_actions,
     evaluate_child_risk,
@@ -615,10 +618,51 @@ def evaluate_risk(
 
     risk_obj, reason_objs = evaluate_child_risk(db, payload.child_id, payload.asof, persist=True)
     db.commit()
+    age_m = max(0.0, (payload.asof - child.dob).days / 30.4375)
+    age_band = "0_6M" if age_m < 6 else ("6_24M" if age_m < 24 else ("24_36M" if age_m < 36 else "36_72M"))
+    trig = risk_obj.l2_flags[0] if risk_obj.l2_flags else risk_obj.l1_class
+    citations = [
+        GuidelineSnippetRead.model_validate(c)
+        for c in retrieve_guidelines(age_band=age_band, trigger=trig, top_k=2)
+    ]
     return RiskEvaluateResponse(
         risk=RiskRead.model_validate(risk_obj),
         reasons=[RiskReasonRead.model_validate(r) for r in reason_objs],
+        citations=citations,
     )
+
+
+@api_router.get(
+    "/rag/guidelines",
+    response_model=list[GuidelineSnippetRead],
+    tags=["rag"],
+)
+def get_rag_guidelines(
+    age_band: Optional[str] = Query(default=None),
+    trigger: Optional[str] = Query(default=None),
+    q: Optional[str] = Query(default=None),
+    top_k: int = Query(default=3, ge=1, le=10),
+    current_user: User = Depends(get_current_user),
+) -> list[GuidelineSnippetRead]:
+    return [
+        GuidelineSnippetRead.model_validate(c)
+        for c in retrieve_guidelines(age_band=age_band, trigger=trigger, query=q, top_k=top_k)
+    ]
+
+
+@api_router.get(
+    "/rag/action/{action_code}",
+    response_model=GroundedActionAdviceRead,
+    tags=["rag"],
+)
+def get_rag_action_advice(
+    action_code: str,
+    age_band: Optional[str] = Query(default=None),
+    trigger: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+) -> GroundedActionAdviceRead:
+    data = get_grounded_action_advice(action_code=action_code, age_band=age_band, trigger=trigger)
+    return GroundedActionAdviceRead.model_validate(data)
 
 
 @api_router.get("/actions", response_model=list[ActionRead], tags=["actions"])
