@@ -98,10 +98,10 @@ def test_measurement_scoring_and_risk_evaluate(test_client_and_session) -> None:
             "child_id": target_cid,
             "date": "2026-10-16",
             "age_days": 430,
-            "weight_kg": 7.5,
-            "len_ht_cm": 71.0,
+            "weight_kg": 9.4,
+            "len_ht_cm": 76.5,
             "meas_type": "LENGTH",
-            "muac_cm": 12.2,
+            "muac_cm": 13.5,
             "oedema": False,
         },
     )
@@ -214,3 +214,65 @@ def test_sync_push_lww_and_pull(test_client_and_session) -> None:
     )
     assert r_pull.status_code == 200
     assert any(rec["client_uuid"] == cuuid for rec in r_pull.json()["records"])
+
+
+def test_l0_guardian_and_measurement_audit(test_client_and_session) -> None:
+    client, SessionLocal = test_client_and_session
+    aww3_token = _login(client, "usr_aww_3")
+    headers = {"Authorization": f"Bearer {aww3_token}"}
+
+    children = client.get("/api/v1/children", headers=headers).json()
+    target_cid = children[0]["child_id"]
+
+    # 1. Shrinking height (e.g. 50.0 cm) without confirm_override -> 422 with SHRINKING_HEIGHT
+    r_warn = client.post(
+        "/api/v1/measurements",
+        headers=headers,
+        json={
+            "meas_id": f"meas_l0_warn_{uuid.uuid4().hex[:8]}",
+            "child_id": target_cid,
+            "date": "2026-10-17",
+            "age_days": 431,
+            "weight_kg": 7.6,
+            "len_ht_cm": 50.0,
+            "meas_type": "LENGTH",
+            "entry_method": "VOICE",
+            "confirm_override": False,
+        },
+    )
+    assert r_warn.status_code == 422, r_warn.text
+    detail = r_warn.json()["detail"]
+    assert detail["requires_confirmation"] is True
+    assert "SHRINKING_HEIGHT" in detail["flags"]
+
+    # 2. Confirm override saves Measurement + MeasurementAudit with guardian_msg
+    meas_id_ok = f"meas_l0_ok_{uuid.uuid4().hex[:8]}"
+    r_ok = client.post(
+        "/api/v1/measurements",
+        headers=headers,
+        json={
+            "meas_id": meas_id_ok,
+            "child_id": target_cid,
+            "date": "2026-10-17",
+            "age_days": 431,
+            "weight_kg": 9.5,
+            "len_ht_cm": 71.2,
+            "meas_type": "LENGTH",
+            "entry_method": "VOICE",
+            "device_id": "dev_android_01",
+            "confirm_override": True,
+        },
+    )
+    assert r_ok.status_code == 201, r_ok.text
+    assert "SHRINKING_HEIGHT" in r_ok.json()["dq_flags"]
+
+    from app.models.core import MeasurementAudit
+
+    with SessionLocal() as db:
+        audit = db.get(MeasurementAudit, meas_id_ok)
+        assert audit is not None
+        assert audit.entered_by == "usr_aww_3"
+        assert audit.entry_method == "VOICE"
+        assert audit.device_id == "dev_android_01"
+        assert audit.accepted is True
+        assert audit.guardian_msg is not None

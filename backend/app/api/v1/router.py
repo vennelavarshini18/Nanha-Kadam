@@ -17,6 +17,7 @@ from app.models.core import (
     Illness,
     Immunisation,
     Measurement,
+    MeasurementAudit,
     Referral,
     User,
     Visit,
@@ -51,6 +52,7 @@ from app.services.auth import (
     get_current_user,
     get_db,
 )
+from app.services.l0_guardian import check_measurement_l0
 from app.services.risk_engine import evaluate_child_risk, score_measurement_who
 from app.services.voice_extractor import extract_voice_measurement
 
@@ -264,16 +266,45 @@ def create_measurement(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Child not found")
     enforce_ward_scope(current_user, child.ward_id)
 
+    now_utc = datetime.now(timezone.utc)
+    wt = round(payload.weight_kg, 1)
+    ht = round(payload.len_ht_cm, 1)
+    muac = round(payload.muac_cm, 1) if payload.muac_cm is not None else None
+
+    l0 = check_measurement_l0(
+        db=db,
+        child_id=payload.child_id,
+        entered_by=current_user.user_id,
+        age_days=payload.age_days,
+        weight_kg=wt,
+        len_ht_cm=ht,
+        muac_cm=muac,
+        now_utc=now_utc,
+    )
+    if l0.has_blocking:
+        raise HTTPException(
+            status_code=422,
+            detail={"flags": l0.flags, "errors_hi": l0.blocking_errors},
+        )
+    if l0.requires_confirmation and not payload.confirm_override:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "requires_confirmation": True,
+                "flags": l0.flags,
+                "warnings_hi": l0.guardian_warnings,
+            },
+        )
+
     scored = score_measurement_who(
-        weight_kg=round(payload.weight_kg, 1),
-        len_ht_cm=round(payload.len_ht_cm, 1),
+        weight_kg=wt,
+        len_ht_cm=ht,
         sex=child.sex,
         age_days=payload.age_days,
         meas_type=payload.meas_type.value,
-        muac_cm=round(payload.muac_cm, 1) if payload.muac_cm is not None else None,
+        muac_cm=muac,
         oedema=payload.oedema,
     )
-    now_utc = datetime.now(timezone.utc)
     meas = Measurement(
         meas_id=payload.meas_id,
         child_id=payload.child_id,
@@ -282,10 +313,10 @@ def create_measurement(
         measured_at=now_utc,
         age_days=payload.age_days,
         age_months=round(payload.age_days / 30.4375, 1),
-        weight_kg=round(payload.weight_kg, 1),
-        len_ht_cm=round(payload.len_ht_cm, 1),
+        weight_kg=wt,
+        len_ht_cm=ht,
         meas_type=payload.meas_type.value,
-        muac_cm=round(payload.muac_cm, 1) if payload.muac_cm is not None else None,
+        muac_cm=muac,
         oedema=payload.oedema,
         z_wfh=scored["z_wfh"],
         z_wfa=scored["z_wfa"],
@@ -300,10 +331,28 @@ def create_measurement(
     )
     db.add(meas)
     db.flush()
+
+    guardian_notes = l0.guardian_warnings + l0.dq_audit_flags
+    db.add(
+        MeasurementAudit(
+            meas_id=meas.meas_id,
+            entered_by=current_user.user_id,
+            entered_at=now_utc,
+            entry_method=payload.entry_method.value,
+            device_id=payload.device_id,
+            edited_from=payload.edited_from,
+            guardian_msg="; ".join(guardian_notes) if guardian_notes else None,
+            accepted=True,
+        )
+    )
     evaluate_child_risk(db, child.child_id, payload.date, persist=True)
     db.commit()
     db.refresh(meas)
-    return MeasurementRead.model_validate(meas)
+
+    out = MeasurementRead.model_validate(meas)
+    out.dq_flags = l0.flags
+    out.guardian_warnings = l0.guardian_warnings
+    return out
 
 
 @api_router.post(

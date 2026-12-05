@@ -1,0 +1,117 @@
+"""L0 Data-Quality Guardian: plausibility checks, typo detection, and audit flags."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Optional
+
+from sqlalchemy.orm import Session
+
+from app.models.core import Measurement, MeasurementAudit
+
+
+@dataclass
+class L0Result:
+    flags: list[str] = field(default_factory=list)
+    blocking_errors: list[str] = field(default_factory=list)
+    guardian_warnings: list[str] = field(default_factory=list)
+    dq_audit_flags: list[str] = field(default_factory=list)
+
+    @property
+    def has_blocking(self) -> bool:
+        return bool(self.blocking_errors)
+
+    @property
+    def requires_confirmation(self) -> bool:
+        return bool(self.guardian_warnings)
+
+
+def check_measurement_l0(
+    db: Session,
+    child_id: str,
+    entered_by: str,
+    age_days: int,
+    weight_kg: float,
+    len_ht_cm: float,
+    muac_cm: Optional[float],
+    now_utc: datetime,
+) -> L0Result:
+    """Run L0 plausibility, delta, and supervisor DQ pattern checks."""
+    res = L0Result()
+
+    # 1. Hard range checks
+    max_wt = 25.0 if age_days < 731 else 35.0
+    if weight_kg < 1.0 or weight_kg > max_wt:
+        res.flags.append("IMPOSSIBLE_WEIGHT")
+        res.blocking_errors.append(f"वजन 1.0 से {max_wt:.1f} किग्रा के बीच होना चाहिए।")
+
+    if len_ht_cm < 40.0 or len_ht_cm > 130.0:
+        res.flags.append("IMPOSSIBLE_HEIGHT")
+        res.blocking_errors.append("लंबाई/ऊंचाई 40.0 से 130.0 सेमी के बीच होनी चाहिए।")
+
+    if muac_cm is not None and (muac_cm < 7.0 or muac_cm > 25.0):
+        res.flags.append("IMPOSSIBLE_MUAC")
+        res.blocking_errors.append("MUAC 7.0 से 25.0 सेमी के बीच होना चाहिए।")
+
+    # 2. Historical child trajectory checks (soft guardian prompts)
+    history = (
+        db.query(Measurement)
+        .filter(Measurement.child_id == child_id, Measurement.deleted_at.is_(None))
+        .order_by(Measurement.date.asc(), Measurement.measured_at.asc())
+        .all()
+    )
+    if history:
+        last = history[-1]
+        if len_ht_cm < float(last.len_ht_cm) - 0.5:
+            res.flags.append("SHRINKING_HEIGHT")
+            res.guardian_warnings.append(
+                f"पिछली लंबाई ({last.len_ht_cm} सेमी) से कम दर्ज हुई है ({len_ht_cm} सेमी) — क्या आपने सही नापा?"
+            )
+
+        wt_diff = weight_kg - float(last.weight_kg)
+        if wt_diff > 2.0:
+            res.flags.append("IMPLAUSIBLE_GAIN")
+            res.guardian_warnings.append(
+                f"एक चक्र में वजन {wt_diff:.1f} किग्रा बढ़ा है — क्या आपने सही नापा?"
+            )
+        elif wt_diff < -1.5:
+            res.flags.append("SUDDEN_DROP")
+            res.guardian_warnings.append(
+                f"वजन अचानक {abs(wt_diff):.1f} किग्रा घटा है — कृपया दोबारा जांचें।"
+            )
+
+        if len(history) >= 2 and round(weight_kg, 1) == round(float(last.weight_kg), 1) == round(float(history[-2].weight_kg), 1):
+            res.flags.append("REPEATED_VALUE")
+            res.dq_audit_flags.append("REPEATED_VALUE")
+
+    # 3. Worker-level DQ pattern checks (non-blocking, logged for supervisor DQ view)
+    one_min_ago = now_utc - timedelta(minutes=1)
+    same_min_count = (
+        db.query(MeasurementAudit)
+        .filter(
+            MeasurementAudit.entered_by == entered_by,
+            MeasurementAudit.entered_at >= one_min_ago,
+        )
+        .count()
+    )
+    if same_min_count >= 2:
+        res.flags.append("SAME_MINUTE_BATCH")
+        res.dq_audit_flags.append("SAME_MINUTE_BATCH")
+
+    recent_audits = (
+        db.query(Measurement.weight_kg)
+        .join(MeasurementAudit, MeasurementAudit.meas_id == Measurement.meas_id)
+        .filter(MeasurementAudit.entered_by == entered_by)
+        .order_by(MeasurementAudit.entered_at.desc())
+        .limit(9)
+        .all()
+    )
+    if len(recent_audits) >= 5:
+        weights = [round(weight_kg, 1)] + [round(float(r[0]), 1) for r in recent_audits]
+        heaped = sum(1 for w in weights if round((w * 10) % 5) == 0)
+        if heaped / len(weights) > 0.8:
+            res.flags.append("TERMINAL_DIGIT_HEAPING")
+            res.dq_audit_flags.append("TERMINAL_DIGIT_HEAPING")
+
+    return res
