@@ -1,0 +1,119 @@
+import { db, ensureDbReady, schemaVersion } from "./dexie.js";
+
+const SEED_TABLES = [
+  "village",
+  "ward",
+  "users",
+  "facility",
+  "households",
+  "children",
+  "measurements",
+  "measurement_audit",
+  "attendance",
+  "thr",
+  "thr_stock",
+  "illness",
+  "immunisation",
+  "visits",
+  "asha_notes",
+  "alerts",
+  "actions",
+  "referrals",
+  "centre_day",
+  "risk",
+  "risk_reasons",
+  "training_progress",
+];
+
+/**
+ * Resolve the seed bundle path for an AWW ward or the supervisor sector view.
+ */
+export function getSeedBundleUrl({ scope = "AWW", wardId = "ward_3" } = {}) {
+  if (scope === "MUKHYA_SEVIKA") {
+    return "/seeds/supervisor_sector.json";
+  }
+  return `/seeds/${wardId}.json`;
+}
+
+/**
+ * Clear all operational, reference, and sync_queue tables in NanhaKadamDB.
+ */
+export async function clearAllAppTables() {
+  const allStores = [...SEED_TABLES, "sync_queue"];
+  await db.transaction("rw", allStores.map((name) => db.table(name)), async () => {
+    for (const name of allStores) {
+      await db.table(name).clear();
+    }
+  });
+}
+
+/**
+ * Fetch a pre-generated JSON seed bundle and load it into IndexedDB.
+ */
+export async function loadSeedBundle({ scope = "AWW", wardId = "ward_3" } = {}) {
+  await ensureDbReady();
+  const url = getSeedBundleUrl({ scope, wardId });
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(`Failed to fetch seed bundle ${url}: ${response.status}`);
+  }
+  const bundle = await response.json();
+  const tables = bundle.tables || {};
+
+  const writeStores = [...SEED_TABLES, "sync_queue", "meta"];
+  await db.transaction("rw", writeStores.map((name) => db.table(name)), async () => {
+    for (const name of SEED_TABLES) {
+      await db.table(name).clear();
+      const rows = tables[name];
+      if (Array.isArray(rows) && rows.length > 0) {
+        await db.table(name).bulkPut(rows);
+      }
+    }
+    await db.sync_queue.clear();
+    await db.meta.bulkPut([
+      { key: "schema_version", value: bundle.schema_version ?? schemaVersion },
+      { key: "active_scope", value: bundle.scope ?? scope },
+      { key: "active_ward_id", value: bundle.ward_id ?? wardId ?? "" },
+      { key: "seeded_at", value: new Date().toISOString() },
+    ]);
+  });
+
+  return {
+    scope: bundle.scope ?? scope,
+    wardId: bundle.ward_id ?? wardId,
+    childCount: (tables.children || []).length,
+  };
+}
+
+/**
+ * Seed NanhaKadamDB on first launch if no children are present yet.
+ */
+export async function seedIfEmpty(options = { scope: "AWW", wardId: "ward_3" }) {
+  await ensureDbReady();
+  const existingCount = await db.children.count();
+  const activeScope = await db.meta.get("active_scope");
+  if (existingCount > 0 && activeScope?.value) {
+    return {
+      alreadySeeded: true,
+      scope: activeScope.value,
+      wardId: (await db.meta.get("active_ward_id"))?.value || null,
+      childCount: existingCount,
+    };
+  }
+  const result = await loadSeedBundle(options);
+  return { alreadySeeded: false, ...result };
+}
+
+/**
+ * One-tap offline Demo Reset: clears local changes and restores the clean seed bundle.
+ */
+export async function resetDemoData(options) {
+  await ensureDbReady();
+  let target = options;
+  if (!target) {
+    const scope = (await db.meta.get("active_scope"))?.value || "AWW";
+    const wardId = (await db.meta.get("active_ward_id"))?.value || "ward_3";
+    target = { scope, wardId };
+  }
+  return loadSeedBundle(target);
+}

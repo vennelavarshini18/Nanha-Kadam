@@ -1,39 +1,122 @@
 import Dexie from "dexie";
 
-export const schemaVersion = "0.1.0";
+export const schemaVersion = import.meta.env.SCHEMA_VERSION ?? "0.1.0";
 export const db = new Dexie("NanhaKadamDB");
+
+export const ID_PREFIXES = {
+  village: "vil",
+  ward: "wrd",
+  users: "usr",
+  facility: "fac",
+  households: "hh",
+  children: "chd",
+  centre_day: "cd",
+  measurements: "meas",
+  attendance: "att",
+  thr: "thr",
+  thr_stock: "stk",
+  illness: "ill",
+  immunisation: "imm",
+  visits: "vis",
+  asha_notes: "note",
+  alerts: "alrt",
+  actions: "act",
+  referrals: "ref",
+  risk_reasons: "rsn",
+  training_progress: "trn",
+  sync_queue: "sync",
+};
+
+/**
+ * Generate a collision-free prefixed string ID on the device for offline-first records.
+ */
+export function createId(prefix) {
+  const uuid =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}_${uuid}`;
+}
+
+/**
+ * Build standard offline sync metadata fields for [sync] tables.
+ */
+export function buildSyncMeta(overrides = {}) {
+  return {
+    client_uuid: overrides.client_uuid ?? createId("cli"),
+    updated_at: overrides.updated_at ?? new Date().toISOString(),
+    version: overrides.version ?? 1,
+    deleted_at: overrides.deleted_at ?? null,
+  };
+}
 
 const SYNC_INDEXES = "client_uuid, updated_at, version, deleted_at";
 
-db.version(2)
-  .stores({
-    meta: "key",
-    // [sync] operational tables
-    children: `child_id, household_id, ward_id, ${SYNC_INDEXES}`,
-    measurements: `meas_id, child_id, date, ${SYNC_INDEXES}`,
-    attendance: `[child_id+date], child_id, date, ${SYNC_INDEXES}`,
-    illness: `ill_id, child_id, start, ${SYNC_INDEXES}`,
-    immunisation: `[child_id+vaccine], child_id, vaccine, ${SYNC_INDEXES}`,
-    visits: `visit_id, child_id, planned, ${SYNC_INDEXES}`,
-    asha_notes: `note_id, child_id, date, ${SYNC_INDEXES}`,
-    actions: `action_id, child_id, status, due, ${SYNC_INDEXES}`,
-    referrals: `ref_id, child_id, status, ${SYNC_INDEXES}`,
-    // Read-only reference / cache stores
-    ward: "ward_id, village_id, ward_no, is_hero",
-    users: "user_id, role, ward_id",
-    centre_day: "[ward_id+date], ward_id, date",
-    thr: "[child_id+period], child_id, period",
-    risk: "[child_id+asof], child_id, asof, tier",
-    risk_reasons: "reason_id, child_id, asof",
-    // Outbound offline mutation queue
-    sync_queue: `++id, table, ${SYNC_INDEXES}`,
-  })
-  .upgrade((transaction) =>
-    transaction.table("meta").put({ key: "schema_version", value: schemaVersion }),
-  );
+// v1: initial Phase 1 starter schema (kept for clean upgrade path)
+db.version(1).stores({
+  metadata: "key",
+  children: "++id, client_uuid, updated_at, version, deleted_at",
+  measurements: "++id, client_uuid, updated_at, version, deleted_at",
+  actions: "++id, client_uuid, updated_at, version, deleted_at",
+  sync_queue: "++id, client_uuid, updated_at, version, deleted_at",
+});
+
+// v2: drop legacy ++id stores before recreating with canonical string keys
+db.version(2).stores({
+  metadata: null,
+  children: null,
+  measurements: null,
+  actions: null,
+  sync_queue: null,
+});
+
+// v3: full canonical offline schema aligned with docs/SCHEMA.md (v0.1.0)
+db.version(3).stores({
+  meta: "key",
+
+  // Reference & master tables
+  village: "village_id, block, district, state",
+  ward: "ward_id, village_id, ward_no, is_hero, aww_user_id",
+  users: "user_id, role, ward_id, training_status",
+  facility: "facility_id, type, ward_id, village_id",
+  households: "household_id, ward_id, migrant_flag",
+
+  // [sync] operational tables
+  children: `child_id, household_id, ward_id, dob, is_scripted, is_practice, status, ${SYNC_INDEXES}`,
+  measurements: `meas_id, child_id, ward_id, date, measured_at, tier, l1_class, is_scripted, is_practice, ${SYNC_INDEXES}`,
+  measurement_audit: `meas_id, entered_by, entered_at, entry_method, accepted, ${SYNC_INDEXES}`,
+  attendance: `[child_id+date], child_id, ward_id, date, &attendance_id, ${SYNC_INDEXES}`,
+  thr: `[child_id+period], child_id, ward_id, period, &thr_id, miss_reason, ${SYNC_INDEXES}`,
+  illness: `ill_id, child_id, ward_id, start, type, ${SYNC_INDEXES}`,
+  immunisation: `[child_id+vaccine], child_id, ward_id, vaccine, &imm_id, due, status, ${SYNC_INDEXES}`,
+  visits: `visit_id, child_id, ward_id, user_id, planned, type, gps_status, ${SYNC_INDEXES}`,
+  asha_notes: `note_id, child_id, ward_id, date, author, ${SYNC_INDEXES}`,
+  actions: `action_id, child_id, created, tier, action_code, status, due, ${SYNC_INDEXES}`,
+  referrals: `ref_id, child_id, ward_id, facility_id, created, status, ${SYNC_INDEXES}`,
+
+  // Read-only / derived cache stores
+  centre_day: "[ward_id+date], ward_id, date, &centre_day_id",
+  thr_stock: "[ward_id+month], ward_id, month, &stock_id, stockout_flag",
+  alerts: "alert_id, child_id, created, type, tier, escalated_to",
+  risk: "[child_id+asof], child_id, asof, l1_class, tier",
+  risk_reasons: "reason_id, child_id, asof, feature",
+  training_progress: "[user_id+module+attempt], user_id, ward_id, module, &training_id, status",
+
+  // Outbound offline mutation queue
+  sync_queue: `queue_id, table, record_id, operation, status, created_at, ${SYNC_INDEXES}`,
+});
 
 /**
- * Last-write-wins conflict resolution helper stub.
+ * Ensure IndexedDB is opened and schema_version is recorded in meta.
+ */
+export async function ensureDbReady() {
+  await db.open();
+  await db.meta.put({ key: "schema_version", value: schemaVersion });
+  return db;
+}
+
+/**
+ * Last-write-wins conflict resolution helper.
  * Compares version first, then UTC updated_at timestamp.
  * @param {object} localRecord
  * @param {object} remoteRecord
