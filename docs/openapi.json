@@ -1,0 +1,1821 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Nanha Kadam API",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Auth Login",
+        "operationId": "auth_login_api_v1_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/push": {
+      "post": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "Sync Push",
+        "operationId": "sync_push_api_v1_sync_push_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncPushRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncPushResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/pull": {
+      "get": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "Sync Pull",
+        "operationId": "sync_pull_api_v1_sync_pull_get",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncPullResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/children": {
+      "get": {
+        "tags": [
+          "children"
+        ],
+        "summary": "List Children",
+        "operationId": "list_children_api_v1_children_get",
+        "parameters": [
+          {
+            "name": "ward_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ward Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChildRead"
+                  },
+                  "title": "Response List Children Api V1 Children Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "children"
+        ],
+        "summary": "Create Child",
+        "operationId": "create_child_api_v1_children_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChildCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChildRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/measurements": {
+      "post": {
+        "tags": [
+          "measurements"
+        ],
+        "summary": "Create Measurement",
+        "operationId": "create_measurement_api_v1_measurements_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeasurementCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeasurementRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/voice/extract": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Extract Voice",
+        "operationId": "extract_voice_api_v1_voice_extract_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceExtractRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceMeasurementExtraction"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/risk/evaluate": {
+      "post": {
+        "tags": [
+          "risk"
+        ],
+        "summary": "Evaluate Risk",
+        "operationId": "evaluate_risk_api_v1_risk_evaluate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RiskEvaluateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiskEvaluateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/actions": {
+      "get": {
+        "tags": [
+          "actions"
+        ],
+        "summary": "List Actions",
+        "operationId": "list_actions_api_v1_actions_get",
+        "parameters": [
+          {
+            "name": "ward_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ward Id"
+            }
+          },
+          {
+            "name": "asof",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Asof"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ActionRead"
+                  },
+                  "title": "Response List Actions Api V1 Actions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/referrals": {
+      "get": {
+        "tags": [
+          "referrals"
+        ],
+        "summary": "List Referrals",
+        "operationId": "list_referrals_api_v1_referrals_get",
+        "parameters": [
+          {
+            "name": "ward_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ward Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReferralRead"
+                  },
+                  "title": "Response List Referrals Api V1 Referrals Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/supervisor/wards": {
+      "get": {
+        "tags": [
+          "supervisor"
+        ],
+        "summary": "List Supervisor Wards",
+        "operationId": "list_supervisor_wards_api_v1_supervisor_wards_get",
+        "parameters": [
+          {
+            "name": "week",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Week"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WardMetricsWeeklyRead"
+                  },
+                  "title": "Response List Supervisor Wards Api V1 Supervisor Wards Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object",
+                  "title": "Response Health Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ActionRead": {
+        "properties": {
+          "action_id": {
+            "type": "string",
+            "title": "Action Id"
+          },
+          "child_id": {
+            "type": "string",
+            "title": "Child Id"
+          },
+          "created": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created"
+          },
+          "trigger": {
+            "type": "string",
+            "title": "Trigger"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/Tier"
+          },
+          "action_code": {
+            "type": "string",
+            "title": "Action Code"
+          },
+          "due": {
+            "type": "string",
+            "format": "date",
+            "title": "Due"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ActionStatus"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "client_uuid": {
+            "type": "string",
+            "title": "Client Uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action_id",
+          "child_id",
+          "created",
+          "trigger",
+          "tier",
+          "action_code",
+          "due",
+          "status",
+          "client_uuid",
+          "updated_at",
+          "version"
+        ],
+        "title": "ActionRead"
+      },
+      "ActionStatus": {
+        "type": "string",
+        "enum": [
+          "OPEN",
+          "DONE",
+          "RE_MEASURED",
+          "ESCALATED"
+        ],
+        "title": "ActionStatus"
+      },
+      "ChildCreate": {
+        "properties": {
+          "child_id": {
+            "type": "string",
+            "pattern": "^chd_[A-Za-z0-9_-]+$",
+            "title": "Child Id"
+          },
+          "household_id": {
+            "type": "string",
+            "pattern": "^hh_[A-Za-z0-9_-]+$",
+            "title": "Household Id"
+          },
+          "ward_id": {
+            "type": "string",
+            "pattern": "^wrd_[A-Za-z0-9_-]+$",
+            "title": "Ward Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "name_hi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Hi"
+          },
+          "dob": {
+            "type": "string",
+            "format": "date",
+            "title": "Dob"
+          },
+          "sex": {
+            "$ref": "#/components/schemas/Sex"
+          },
+          "birth_wt_kg": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 6.0,
+                "minimum": 0.5
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Birth Wt Kg"
+          },
+          "lbw": {
+            "type": "boolean",
+            "title": "Lbw",
+            "default": false
+          },
+          "ebf_months": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 24.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ebf Months"
+          },
+          "comp_feed_start_m": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 24.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comp Feed Start M"
+          },
+          "is_scripted": {
+            "type": "boolean",
+            "title": "Is Scripted",
+            "default": false
+          },
+          "is_practice": {
+            "type": "boolean",
+            "title": "Is Practice",
+            "default": false
+          },
+          "synth_batch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synth Batch"
+          }
+        },
+        "type": "object",
+        "required": [
+          "child_id",
+          "household_id",
+          "ward_id",
+          "dob",
+          "sex"
+        ],
+        "title": "ChildCreate"
+      },
+      "ChildRead": {
+        "properties": {
+          "child_id": {
+            "type": "string",
+            "pattern": "^chd_[A-Za-z0-9_-]+$",
+            "title": "Child Id"
+          },
+          "household_id": {
+            "type": "string",
+            "pattern": "^hh_[A-Za-z0-9_-]+$",
+            "title": "Household Id"
+          },
+          "ward_id": {
+            "type": "string",
+            "pattern": "^wrd_[A-Za-z0-9_-]+$",
+            "title": "Ward Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "name_hi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Hi"
+          },
+          "dob": {
+            "type": "string",
+            "format": "date",
+            "title": "Dob"
+          },
+          "sex": {
+            "$ref": "#/components/schemas/Sex"
+          },
+          "birth_wt_kg": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 6.0,
+                "minimum": 0.5
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Birth Wt Kg"
+          },
+          "lbw": {
+            "type": "boolean",
+            "title": "Lbw",
+            "default": false
+          },
+          "ebf_months": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 24.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ebf Months"
+          },
+          "comp_feed_start_m": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 24.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comp Feed Start M"
+          },
+          "is_scripted": {
+            "type": "boolean",
+            "title": "Is Scripted",
+            "default": false
+          },
+          "is_practice": {
+            "type": "boolean",
+            "title": "Is Practice",
+            "default": false
+          },
+          "synth_batch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synth Batch"
+          },
+          "client_uuid": {
+            "type": "string",
+            "title": "Client Uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "child_id",
+          "household_id",
+          "ward_id",
+          "dob",
+          "sex",
+          "client_uuid",
+          "updated_at",
+          "version"
+        ],
+        "title": "ChildRead"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "IllnessType": {
+        "type": "string",
+        "enum": [
+          "FEVER",
+          "DIARRHOEA",
+          "COUGH",
+          "VOMITING",
+          "LETHARGY"
+        ],
+        "title": "IllnessType"
+      },
+      "L1Class": {
+        "type": "string",
+        "enum": [
+          "NORMAL",
+          "MAM",
+          "SAM"
+        ],
+        "title": "L1Class"
+      },
+      "L2Flag": {
+        "type": "string",
+        "enum": [
+          "FLATLINE",
+          "SILENT_DROPOFF",
+          "MISSED_VACCINE",
+          "HCM_DROPOFF"
+        ],
+        "title": "L2Flag"
+      },
+      "LoginRequest": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "pattern": "^usr_[A-Za-z0-9_-]+$",
+            "title": "User Id"
+          },
+          "pin": {
+            "type": "string",
+            "maxLength": 16,
+            "minLength": 4,
+            "title": "Pin"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "pin"
+        ],
+        "title": "LoginRequest"
+      },
+      "LoginResponse": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token"
+          },
+          "token_type": {
+            "type": "string",
+            "title": "Token Type",
+            "default": "bearer"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "ward_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token",
+          "role"
+        ],
+        "title": "LoginResponse"
+      },
+      "MeasType": {
+        "type": "string",
+        "enum": [
+          "LENGTH",
+          "HEIGHT"
+        ],
+        "title": "MeasType"
+      },
+      "MeasurementCreate": {
+        "properties": {
+          "meas_id": {
+            "type": "string",
+            "pattern": "^meas_[A-Za-z0-9_-]+$",
+            "title": "Meas Id"
+          },
+          "child_id": {
+            "type": "string",
+            "pattern": "^chd_[A-Za-z0-9_-]+$",
+            "title": "Child Id"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "age_days": {
+            "type": "integer",
+            "maximum": 2555.0,
+            "minimum": 0.0,
+            "title": "Age Days"
+          },
+          "weight_kg": {
+            "type": "number",
+            "maximum": 35.0,
+            "minimum": 1.0,
+            "title": "Weight Kg"
+          },
+          "len_ht_cm": {
+            "type": "number",
+            "maximum": 130.0,
+            "minimum": 40.0,
+            "title": "Len Ht Cm"
+          },
+          "meas_type": {
+            "$ref": "#/components/schemas/MeasType"
+          },
+          "muac_cm": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 25.0,
+                "minimum": 7.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muac Cm"
+          },
+          "oedema": {
+            "type": "boolean",
+            "title": "Oedema",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "meas_id",
+          "child_id",
+          "date",
+          "age_days",
+          "weight_kg",
+          "len_ht_cm",
+          "meas_type"
+        ],
+        "title": "MeasurementCreate"
+      },
+      "MeasurementRead": {
+        "properties": {
+          "meas_id": {
+            "type": "string",
+            "pattern": "^meas_[A-Za-z0-9_-]+$",
+            "title": "Meas Id"
+          },
+          "child_id": {
+            "type": "string",
+            "pattern": "^chd_[A-Za-z0-9_-]+$",
+            "title": "Child Id"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "age_days": {
+            "type": "integer",
+            "maximum": 2555.0,
+            "minimum": 0.0,
+            "title": "Age Days"
+          },
+          "weight_kg": {
+            "type": "number",
+            "maximum": 35.0,
+            "minimum": 1.0,
+            "title": "Weight Kg"
+          },
+          "len_ht_cm": {
+            "type": "number",
+            "maximum": 130.0,
+            "minimum": 40.0,
+            "title": "Len Ht Cm"
+          },
+          "meas_type": {
+            "$ref": "#/components/schemas/MeasType"
+          },
+          "muac_cm": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 25.0,
+                "minimum": 7.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muac Cm"
+          },
+          "oedema": {
+            "type": "boolean",
+            "title": "Oedema",
+            "default": false
+          },
+          "z_wfh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Z Wfh"
+          },
+          "z_wfa": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Z Wfa"
+          },
+          "z_hfa": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Z Hfa"
+          },
+          "client_uuid": {
+            "type": "string",
+            "title": "Client Uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meas_id",
+          "child_id",
+          "date",
+          "age_days",
+          "weight_kg",
+          "len_ht_cm",
+          "meas_type",
+          "client_uuid",
+          "updated_at",
+          "version"
+        ],
+        "title": "MeasurementRead"
+      },
+      "ReferralRead": {
+        "properties": {
+          "ref_id": {
+            "type": "string",
+            "title": "Ref Id"
+          },
+          "child_id": {
+            "type": "string",
+            "title": "Child Id"
+          },
+          "created": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created"
+          },
+          "criteria": {
+            "type": "string",
+            "title": "Criteria"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReferralStatus"
+          },
+          "admitted_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admitted On"
+          },
+          "discharged_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discharged On"
+          },
+          "client_uuid": {
+            "type": "string",
+            "title": "Client Uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ref_id",
+          "child_id",
+          "created",
+          "criteria",
+          "status",
+          "client_uuid",
+          "updated_at",
+          "version"
+        ],
+        "title": "ReferralRead"
+      },
+      "ReferralStatus": {
+        "type": "string",
+        "enum": [
+          "GENERATED",
+          "SENT",
+          "ADMITTED",
+          "DISCHARGED"
+        ],
+        "title": "ReferralStatus"
+      },
+      "RiskEvaluateRequest": {
+        "properties": {
+          "child_id": {
+            "type": "string",
+            "pattern": "^chd_[A-Za-z0-9_-]+$",
+            "title": "Child Id"
+          },
+          "asof": {
+            "type": "string",
+            "format": "date",
+            "title": "Asof"
+          }
+        },
+        "type": "object",
+        "required": [
+          "child_id",
+          "asof"
+        ],
+        "title": "RiskEvaluateRequest"
+      },
+      "RiskEvaluateResponse": {
+        "properties": {
+          "risk": {
+            "$ref": "#/components/schemas/RiskRead"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/RiskReasonRead"
+            },
+            "type": "array",
+            "title": "Reasons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "risk"
+        ],
+        "title": "RiskEvaluateResponse"
+      },
+      "RiskRead": {
+        "properties": {
+          "child_id": {
+            "type": "string",
+            "title": "Child Id"
+          },
+          "asof": {
+            "type": "string",
+            "format": "date",
+            "title": "Asof"
+          },
+          "l1_class": {
+            "$ref": "#/components/schemas/L1Class"
+          },
+          "l2_flags": {
+            "items": {
+              "$ref": "#/components/schemas/L2Flag"
+            },
+            "type": "array",
+            "title": "L2 Flags"
+          },
+          "p30": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "P30"
+          },
+          "p60": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "P60"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/Tier"
+          },
+          "action_code": {
+            "type": "string",
+            "title": "Action Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "child_id",
+          "asof",
+          "l1_class",
+          "p30",
+          "p60",
+          "tier",
+          "action_code"
+        ],
+        "title": "RiskRead"
+      },
+      "RiskReasonRead": {
+        "properties": {
+          "reason_id": {
+            "type": "string",
+            "title": "Reason Id"
+          },
+          "child_id": {
+            "type": "string",
+            "title": "Child Id"
+          },
+          "asof": {
+            "type": "string",
+            "format": "date",
+            "title": "Asof"
+          },
+          "feature": {
+            "type": "string",
+            "title": "Feature"
+          },
+          "contribution": {
+            "type": "number",
+            "title": "Contribution"
+          },
+          "reason_code": {
+            "type": "string",
+            "title": "Reason Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason_id",
+          "child_id",
+          "asof",
+          "feature",
+          "contribution",
+          "reason_code"
+        ],
+        "title": "RiskReasonRead"
+      },
+      "Role": {
+        "type": "string",
+        "enum": [
+          "AWW",
+          "MUKHYA_SEVIKA",
+          "ADMIN"
+        ],
+        "title": "Role"
+      },
+      "Sex": {
+        "type": "string",
+        "enum": [
+          "M",
+          "F"
+        ],
+        "title": "Sex"
+      },
+      "SyncPullResponse": {
+        "properties": {
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/SyncRecord"
+            },
+            "type": "array",
+            "title": "Records"
+          },
+          "server_ts": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Server Ts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "server_ts"
+        ],
+        "title": "SyncPullResponse"
+      },
+      "SyncPushRequest": {
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Device Id"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/SyncRecord"
+            },
+            "type": "array",
+            "title": "Records"
+          }
+        },
+        "type": "object",
+        "required": [
+          "device_id"
+        ],
+        "title": "SyncPushRequest"
+      },
+      "SyncPushResponse": {
+        "properties": {
+          "accepted": {
+            "type": "integer",
+            "title": "Accepted",
+            "default": 0
+          },
+          "conflicts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Conflicts"
+          },
+          "server_ts": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Server Ts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "server_ts"
+        ],
+        "title": "SyncPushResponse"
+      },
+      "SyncRecord": {
+        "properties": {
+          "table": {
+            "type": "string",
+            "enum": [
+              "children",
+              "measurements",
+              "attendance",
+              "illness",
+              "immunisation",
+              "visits",
+              "asha_notes",
+              "actions",
+              "referrals"
+            ],
+            "title": "Table"
+          },
+          "client_uuid": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Client Uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version",
+            "default": 1
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload"
+          }
+        },
+        "type": "object",
+        "required": [
+          "table",
+          "client_uuid",
+          "updated_at",
+          "payload"
+        ],
+        "title": "SyncRecord"
+      },
+      "Tier": {
+        "type": "string",
+        "enum": [
+          "GREEN",
+          "YELLOW",
+          "RED"
+        ],
+        "title": "Tier"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "VoiceExtractRequest": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "pattern": "^usr_[A-Za-z0-9_-]+$",
+            "title": "User Id"
+          },
+          "transcript_hi": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Transcript Hi"
+          },
+          "asr_conf": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Asr Conf",
+            "default": 1.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "transcript_hi"
+        ],
+        "title": "VoiceExtractRequest"
+      },
+      "VoiceMeasurementExtraction": {
+        "properties": {
+          "child_ref": {
+            "type": "string",
+            "title": "Child Ref"
+          },
+          "weight_kg": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 35.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Kg"
+          },
+          "len_ht_cm": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 130.0,
+                "minimum": 40.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Len Ht Cm"
+          },
+          "muac_cm": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 25.0,
+                "minimum": 7.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muac Cm"
+          },
+          "oedema": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oedema"
+          },
+          "symptoms": {
+            "items": {
+              "$ref": "#/components/schemas/IllnessType"
+            },
+            "type": "array",
+            "title": "Symptoms"
+          },
+          "notes_hi": {
+            "type": "string",
+            "title": "Notes Hi",
+            "default": ""
+          },
+          "unclear_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unclear Fields"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "child_ref"
+        ],
+        "title": "VoiceMeasurementExtraction"
+      },
+      "WardMetricsWeeklyRead": {
+        "properties": {
+          "ward_id": {
+            "type": "string",
+            "title": "Ward Id"
+          },
+          "week": {
+            "type": "string",
+            "title": "Week"
+          },
+          "drift_rate": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Drift Rate"
+          },
+          "drift_n": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Drift N"
+          },
+          "cluster_flag": {
+            "type": "boolean",
+            "title": "Cluster Flag"
+          },
+          "thr_uptake": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Thr Uptake"
+          },
+          "dq_flags": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Dq Flags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ward_id",
+          "week",
+          "drift_rate",
+          "drift_n",
+          "cluster_flag",
+          "thr_uptake"
+        ],
+        "title": "WardMetricsWeeklyRead"
+      }
+    }
+  }
+}

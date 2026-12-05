@@ -1,0 +1,20 @@
+{
+  "schema_version": "0.1.0",
+  "enums": {
+    "role": ["AWW", "MUKHYA_SEVIKA", "ADMIN"],
+    "sex": ["M", "F"],
+    "tier": ["GREEN", "YELLOW", "RED"],
+    "l1_class": ["NORMAL", "MAM", "SAM"],
+    "l2_flags": ["FLATLINE", "SILENT_DROPOFF", "MISSED_VACCINE", "HCM_DROPOFF"],
+    "meas_type": ["LENGTH", "HEIGHT"],
+    "entry_method": ["VOICE", "TYPED"],
+    "thr_miss_reason": ["STOCKOUT", "FAMILY_ABSENT", "MIGRATED", "UNKNOWN"],
+    "illness_type": ["FEVER", "DIARRHOEA", "COUGH", "VOMITING", "LETHARGY"],
+    "immunisation_status": ["PENDING", "GIVEN", "OVERDUE"],
+    "visit_type": ["HOME_VISIT", "FOLLOW_UP", "NRC_CHECK"],
+    "gps_status": ["VERIFIED", "WEAK", "UNVERIFIED"],
+    "action_status": ["OPEN", "DONE", "RE_MEASURED", "ESCALATED"],
+    "referral_status": ["GENERATED", "SENT", "ADMITTED", "DISCHARGED"],
+    "training_status": ["NOT_STARTED", "IN_PROGRESS", "COMPLETED"]
+  }
+}

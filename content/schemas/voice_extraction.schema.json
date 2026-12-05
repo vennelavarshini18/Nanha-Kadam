@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "VoiceMeasurementExtraction",
+  "type": "object",
+  "required": [
+    "child_ref",
+    "weight_kg",
+    "len_ht_cm",
+    "muac_cm",
+    "oedema",
+    "symptoms",
+    "notes_hi",
+    "unclear_fields"
+  ],
+  "properties": {
+    "child_ref": { "type": "string" },
+    "weight_kg": { "type": ["number", "null"] },
+    "len_ht_cm": { "type": ["number", "null"] },
+    "muac_cm": { "type": ["number", "null"] },
+    "oedema": { "type": ["boolean", "null"] },
+    "symptoms": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["FEVER", "DIARRHOEA", "COUGH", "VOMITING", "LETHARGY"]
+      }
+    },
+    "notes_hi": { "type": "string" },
+    "unclear_fields": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  },
+  "additionalProperties": false
+}

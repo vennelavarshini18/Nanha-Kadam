@@ -1,0 +1,107 @@
+from datetime import date, datetime
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.enums import MeasType, ReferralStatus, Role, Sex, TrainingStatus
+
+
+class LoginRequest(BaseModel):
+    user_id: str = Field(..., pattern=r"^usr_[A-Za-z0-9_-]+$")
+    pin: str = Field(..., min_length=4, max_length=16)
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    role: Role
+    ward_id: str | None = None
+
+
+class ChildCreate(BaseModel):
+    child_id: str = Field(..., pattern=r"^chd_[A-Za-z0-9_-]+$")
+    household_id: str = Field(..., pattern=r"^hh_[A-Za-z0-9_-]+$")
+    ward_id: str = Field(..., pattern=r"^wrd_[A-Za-z0-9_-]+$")
+    name: str | None = None
+    name_hi: str | None = None
+    dob: date
+    sex: Sex
+    birth_wt_kg: float | None = Field(default=None, ge=0.5, le=6.0)
+    lbw: bool = False
+    ebf_months: int | None = Field(default=None, ge=0, le=24)
+    comp_feed_start_m: int | None = Field(default=None, ge=0, le=24)
+    is_scripted: bool = False
+    is_practice: bool = False
+    synth_batch: str | None = None
+
+
+class ChildRead(ChildCreate):
+    model_config = ConfigDict(from_attributes=True)
+
+    client_uuid: str
+    updated_at: datetime
+    version: int
+    deleted_at: datetime | None = None
+
+
+class MeasurementCreate(BaseModel):
+    meas_id: str = Field(..., pattern=r"^meas_[A-Za-z0-9_-]+$")
+    child_id: str = Field(..., pattern=r"^chd_[A-Za-z0-9_-]+$")
+    date: date
+    age_days: int = Field(..., ge=0, le=2555)
+    weight_kg: float = Field(..., ge=1.0, le=35.0)
+    len_ht_cm: float = Field(..., ge=40.0, le=130.0)
+    meas_type: MeasType
+    muac_cm: float | None = Field(default=None, ge=7.0, le=25.0)
+    oedema: bool = False
+
+
+class MeasurementRead(MeasurementCreate):
+    model_config = ConfigDict(from_attributes=True)
+
+    z_wfh: float | None = None
+    z_wfa: float | None = None
+    z_hfa: float | None = None
+    client_uuid: str
+    updated_at: datetime
+    version: int
+    deleted_at: datetime | None = None
+
+
+class ReferralRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    ref_id: str
+    child_id: str
+    created: datetime
+    criteria: str
+    status: ReferralStatus
+    admitted_on: date | None = None
+    discharged_on: date | None = None
+    client_uuid: str
+    updated_at: datetime
+    version: int
+    deleted_at: datetime | None = None
+
+
+class WardMetricsWeeklyRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    ward_id: str
+    week: str
+    drift_rate: float = Field(..., ge=0.0, le=1.0)
+    drift_n: int = Field(..., ge=0)
+    cluster_flag: bool
+    thr_uptake: float = Field(..., ge=0.0, le=1.0)
+    dq_flags: dict[str, int] = Field(default_factory=dict)
+
+
+class UserRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    user_id: str
+    role: Role
+    ward_id: str | None = None
+    name: str
+    name_hi: str | None = None
+    joined_on: date | None = None
+    training_status: TrainingStatus
+    badge_on: bool
