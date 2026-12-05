@@ -1,4 +1,5 @@
-import actionLibrary from "../../../content/action_library.json";
+import actionLibrary from "../../../content/action_library.json" with { type: "json" };
+import whoLms from "./whoLms.json" with { type: "json" };
 
 export const TIER_ORDER = { RED: 0, YELLOW: 1, GREEN: 2 };
 
@@ -7,6 +8,9 @@ export const TIER_LABEL_HI = {
   YELLOW: "सतर्क (पीला)",
   GREEN: "सामान्य (हरा)",
 };
+
+export const LENGTH_TO_HEIGHT_AGE_DAYS = 731; // < 24 months: recumbent length; >= 24 months: standing height
+export const LENGTH_HEIGHT_OFFSET_CM = 0.7;
 
 export function ageDaysFromDob(dob, asof = "2026-10-15") {
   if (!dob) return 0;
@@ -31,19 +35,103 @@ export function getAgeMode(ageMonths) {
 }
 
 /**
- * Simple approximate WHZ fallback when a new offline measurement hasn't been
- * scored by the server LMS tables yet. Keeps L1 safety rules functional offline.
+ * Enforce <24m (731 days) = LENGTH, >=24m = HEIGHT with official WHO 0.7 cm conversion if swapped.
  */
-export function estimateApproxWfhZ(weightKg, lenHtCm, prevMeas) {
-  if (prevMeas && typeof prevMeas.z_wfh === "number" && prevMeas.weight_kg > 0) {
-    const expectedGainRatio = weightKg / prevMeas.weight_kg;
-    const approx = prevMeas.z_wfh + (expectedGainRatio - 1) * 4.5;
-    return Number(Math.max(-5, Math.min(4, approx)).toFixed(2));
+export function normalizeLenHt(lenHtCm, ageDays, measType = null) {
+  const expectedType = ageDays < LENGTH_TO_HEIGHT_AGE_DAYS ? "LENGTH" : "HEIGHT";
+  if (!measType) {
+    return { adjustedCm: Number(lenHtCm), expectedType, adjustmentAppliedCm: 0 };
   }
-  // Rough median reference fallback for 6–60m
-  const expectedKg = Math.max(2.5, (lenHtCm - 45) * 0.22 + 2.6);
-  const sd = Math.max(0.6, expectedKg * 0.11);
-  return Number(Math.max(-5, Math.min(4, (weightKg - expectedKg) / sd)).toFixed(2));
+  const mt = String(measType).trim().toUpperCase();
+  if (expectedType === "LENGTH" && mt === "HEIGHT") {
+    return {
+      adjustedCm: Number((lenHtCm + LENGTH_HEIGHT_OFFSET_CM).toFixed(2)),
+      expectedType,
+      adjustmentAppliedCm: LENGTH_HEIGHT_OFFSET_CM,
+    };
+  }
+  if (expectedType === "HEIGHT" && mt === "LENGTH") {
+    return {
+      adjustedCm: Number((lenHtCm - LENGTH_HEIGHT_OFFSET_CM).toFixed(2)),
+      expectedType,
+      adjustmentAppliedCm: -LENGTH_HEIGHT_OFFSET_CM,
+    };
+  }
+  return { adjustedCm: Number(lenHtCm), expectedType, adjustmentAppliedCm: 0 };
+}
+
+function interpolateLms(rows, targetIndex) {
+  if (!rows || rows.length === 0) return null;
+  if (targetIndex <= rows[0][0]) return rows[0];
+  const last = rows[rows.length - 1];
+  if (targetIndex >= last[0]) return last;
+
+  let lo = 0;
+  let hi = rows.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid][0] === targetIndex) return rows[mid];
+    if (rows[mid][0] < targetIndex) lo = mid + 1;
+    else hi = mid - 1;
+  }
+
+  const r1 = rows[hi];
+  const r2 = rows[lo];
+  const span = r2[0] - r1[0];
+  const frac = span > 0 ? (targetIndex - r1[0]) / span : 0;
+  return [
+    targetIndex,
+    r1[1] + frac * (r2[1] - r1[1]),
+    r1[2] + frac * (r2[2] - r1[2]),
+    r1[3] + frac * (r2[3] - r1[3]),
+  ];
+}
+
+/**
+ * Exact WHO 2006 LMS z-score with restricted tail adjustment for |Z| > 3.
+ */
+export function lmsZscore(x, L, M, S) {
+  const ratio = x / M;
+  const smallL = Math.abs(L) < 1e-12;
+  let z = smallL ? Math.log(ratio) / S : (Math.pow(ratio, L) - 1.0) / (L * S);
+
+  if (z > 3.0) {
+    const sd3pos = smallL ? M * Math.exp(3.0 * S) : M * Math.pow(1.0 + L * S * 3.0, 1.0 / L);
+    const sd2pos = smallL ? M * Math.exp(2.0 * S) : M * Math.pow(1.0 + L * S * 2.0, 1.0 / L);
+    z = 3.0 + (x - sd3pos) / (sd3pos - sd2pos);
+  } else if (z < -3.0) {
+    const sd3neg = smallL ? M * Math.exp(-3.0 * S) : M * Math.pow(1.0 + L * S * -3.0, 1.0 / L);
+    const sd2neg = smallL ? M * Math.exp(-2.0 * S) : M * Math.pow(1.0 + L * S * -2.0, 1.0 / L);
+    z = -3.0 + (x - sd3neg) / (sd2neg - sd3neg);
+  }
+  return z;
+}
+
+/**
+ * Compute official WHO Weight-for-Length (<24m) or Weight-for-Height (>=24m) z-score.
+ */
+export function computeWhoWfhZ({ sex = "M", ageDays = 365, weightKg, lenHtCm, measType = null }) {
+  if (!Number.isFinite(weightKg) || !Number.isFinite(lenHtCm) || weightKg <= 0 || lenHtCm <= 0) {
+    return null;
+  }
+  const { adjustedCm, expectedType } = normalizeLenHt(lenHtCm, ageDays, measType);
+  const sexSuffix = String(sex).trim().toUpperCase() === "F" ? "girls" : "boys";
+  const tableName = `${expectedType === "LENGTH" ? "wfl" : "wfh"}_${sexSuffix}`;
+  const rows = whoLms[tableName];
+  if (!rows) return null;
+
+  const [, L, M, S] = interpolateLms(rows, adjustedCm);
+  return Number(lmsZscore(weightKg, L, M, S).toFixed(4));
+}
+
+/**
+ * Computes WHO LMS WHZ using official tables (with fallback only if inputs are invalid).
+ */
+export function estimateApproxWfhZ(weightKg, lenHtCm, prevMeas, { sex = "M", ageDays = 365, measType = null } = {}) {
+  const exact = computeWhoWfhZ({ sex, ageDays, weightKg, lenHtCm, measType });
+  if (exact !== null) return Number(exact.toFixed(2));
+  if (prevMeas && typeof prevMeas.z_wfh === "number") return prevMeas.z_wfh;
+  return 0;
 }
 
 /**
@@ -159,18 +247,18 @@ export function evaluateChildRisk({
       tier = "RED";
       trigger = oedema ? "SAM_OEDEMA" : typeof muac === "number" && muac < 11.5 ? "SAM_MUAC" : "SAM_WHZ";
       reasonHi = oedema
-        ? "पैरों में सूजन (ओडीमा) पाई गई है — गंभीर कुपोषण (SAM) संकेत।"
+        ? "पैरों में सूजन पाई गई है — गंभीर कुपोषण संकेत।"
         : typeof muac === "number" && muac < 11.5
-          ? `MUAC ${muac} सेमी (< 11.5 सेमी) — गंभीर तीव्र कुपोषण (SAM)।`
-          : `वजन-लंबाई z-score (${zWfh}) -3 से नीचे है — गंभीर कुपोषण (SAM)।`;
+          ? `MUAC ${muac} सेमी (< 11.5 सेमी) — गंभीर तीव्र कुपोषण।`
+          : `वजन-लंबाई मानक स्कोर (${zWfh}) -3 से नीचे है — गंभीर कुपोषण।`;
     } else if ((typeof muac === "number" && muac < 12.5) || (typeof zWfh === "number" && zWfh < -2.0)) {
       l1Class = "MAM";
       tier = "YELLOW";
       trigger = typeof muac === "number" && muac < 12.5 ? "MAM_MUAC" : "MAM_WHZ";
       reasonHi =
         typeof muac === "number" && muac < 12.5
-          ? `MUAC ${muac} सेमी (11.5–12.5 सेमी) — मध्यम कुपोषण (MAM)।`
-          : `वजन-लंबाई z-score (${zWfh}) -2 से नीचे है — मध्यम कुपोषण (MAM)।`;
+          ? `MUAC ${muac} सेमी (11.5–12.5 सेमी) — मध्यम कुपोषण।`
+          : `वजन-लंबाई मानक स्कोर (${zWfh}) -2 से नीचे है — मध्यम कुपोषण।`;
     }
   }
 
@@ -183,7 +271,6 @@ export function evaluateChildRisk({
     }
   }
 
-  // Stockout THR misses are excluded from family drop-off
   const familyThrMisses = thr.filter(
     (t) => t.collected === false && t.miss_reason && t.miss_reason !== "STOCKOUT",
   );
@@ -219,7 +306,7 @@ export function evaluateChildRisk({
       reasonHi = "बच्चा केंद्र से लगातार 4+ दिन अनुपस्थित रहा है (गर्म भोजन छूटा)।";
     } else if (l2Flags.includes("MISSED_VACCINE")) {
       trigger = "MISSED_VACCINE";
-      reasonHi = "टीकाकरण समय से बकाया (Overdue) है।";
+      reasonHi = "टीकाकरण समय से बकाया है।";
     }
   }
 
@@ -241,7 +328,7 @@ export function evaluateChildRisk({
 }
 
 /**
- * Local Hindi/Hinglish voice utterance parser (offline fallback for Gemini /voice/extract).
+ * Local Hindi/Hinglish voice utterance parser (offline fallback for /voice/extract).
  */
 export function parseHindiVoiceUtterance(transcript = "") {
   const text = String(transcript).trim();
