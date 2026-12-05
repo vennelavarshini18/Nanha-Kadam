@@ -19,6 +19,9 @@ from app.models.core import (
     Measurement,
     MeasurementAudit,
     Referral,
+    Risk,
+    RiskReason,
+    Thr,
     User,
     Visit,
 )
@@ -27,8 +30,13 @@ from app.models.enums import ActionStatus, Role
 from app.schemas import (
     ActionDoneRequest,
     ActionRead,
+    AshaNoteRead,
+    AttendanceRead,
     ChildCreate,
     ChildRead,
+    ChildTimelineResponse,
+    IllnessRead,
+    ImmunisationRead,
     LoginRequest,
     LoginResponse,
     MeasurementCreate,
@@ -42,6 +50,8 @@ from app.schemas import (
     SyncPushRequest,
     SyncPushResponse,
     SyncRecord,
+    ThrRead,
+    TimelineEvent,
     VoiceExtractRequest,
     VoiceMeasurementExtraction,
     WardMetricsWeeklyRead,
@@ -254,6 +264,193 @@ def create_child(
     db.commit()
     db.refresh(child)
     return ChildRead.model_validate(child)
+
+
+def _parse_thr_period_date(period: str) -> date:
+    try:
+        if len(period) == 7 and period[4] == "-":
+            return date.fromisoformat(f"{period}-01")
+        return date.fromisoformat(period[:10])
+    except ValueError:
+        return date.min
+
+
+@api_router.get(
+    "/child/{child_id}",
+    response_model=ChildTimelineResponse,
+    tags=["children"],
+)
+def get_child_timeline(
+    child_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ChildTimelineResponse:
+    child = db.get(Child, child_id)
+    if child is None or child.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Child not found")
+    enforce_ward_scope(current_user, child.ward_id)
+
+    measurements = (
+        db.query(Measurement)
+        .filter(Measurement.child_id == child_id, Measurement.deleted_at.is_(None))
+        .order_by(Measurement.date.desc(), Measurement.measured_at.desc())
+        .all()
+    )
+    attendance = (
+        db.query(Attendance)
+        .filter(Attendance.child_id == child_id, Attendance.deleted_at.is_(None))
+        .order_by(Attendance.date.desc())
+        .all()
+    )
+    thr_rows = (
+        db.query(Thr)
+        .filter(Thr.child_id == child_id)
+        .order_by(Thr.period.desc())
+        .all()
+    )
+    illness_rows = (
+        db.query(Illness)
+        .filter(Illness.child_id == child_id, Illness.deleted_at.is_(None))
+        .order_by(Illness.start.desc())
+        .all()
+    )
+    immunisation_rows = (
+        db.query(Immunisation)
+        .filter(Immunisation.child_id == child_id, Immunisation.deleted_at.is_(None))
+        .order_by(Immunisation.due.desc())
+        .all()
+    )
+    asha_notes = (
+        db.query(AshaNote)
+        .filter(AshaNote.child_id == child_id, AshaNote.deleted_at.is_(None))
+        .order_by(AshaNote.date.desc())
+        .all()
+    )
+    current_risk = (
+        db.query(Risk)
+        .filter(Risk.child_id == child_id)
+        .order_by(Risk.asof.desc())
+        .first()
+    )
+    risk_reasons: list[RiskReason] = []
+    if current_risk is not None:
+        risk_reasons = (
+            db.query(RiskReason)
+            .filter(RiskReason.child_id == child_id, RiskReason.asof == current_risk.asof)
+            .order_by(RiskReason.contribution.desc())
+            .all()
+        )
+    active_action = (
+        db.query(Action)
+        .filter(
+            Action.child_id == child_id,
+            Action.deleted_at.is_(None),
+            Action.status.in_([ActionStatus.OPEN.value, ActionStatus.ESCALATED.value]),
+        )
+        .order_by(Action.created.desc())
+        .first()
+    )
+
+    timeline: list[TimelineEvent] = []
+    for m in measurements:
+        timeline.append(
+            TimelineEvent(
+                event_type="MEASUREMENT",
+                event_date=m.date,
+                event_id=m.meas_id,
+                summary=f"{m.weight_kg} kg, {m.len_ht_cm} cm ({m.l1_class or 'UNSCORED'})",
+                details={
+                    "weight_kg": m.weight_kg,
+                    "len_ht_cm": m.len_ht_cm,
+                    "muac_cm": m.muac_cm,
+                    "z_wfh": m.z_wfh,
+                    "l1_class": m.l1_class,
+                    "tier": m.tier,
+                },
+            )
+        )
+    for a in attendance:
+        timeline.append(
+            TimelineEvent(
+                event_type="ATTENDANCE",
+                event_date=a.date,
+                event_id=a.attendance_id or f"att_{a.child_id}_{a.date.isoformat()}",
+                summary="Present" if a.present else "Absent",
+                details={"present": a.present, "hcm_taken": a.hcm_taken, "lethargic": a.lethargic},
+            )
+        )
+    for t in thr_rows:
+        t_date = t.collected_on or _parse_thr_period_date(t.period)
+        timeline.append(
+            TimelineEvent(
+                event_type="THR",
+                event_date=t_date,
+                event_id=t.thr_id or f"thr_{t.child_id}_{t.period}",
+                summary=f"THR {t.period}: {'Collected' if t.collected else (t.miss_reason or 'Missed')}",
+                details={
+                    "period": t.period,
+                    "collected": t.collected,
+                    "packets_given": t.packets_given,
+                    "miss_reason": t.miss_reason,
+                },
+            )
+        )
+    for ill in illness_rows:
+        timeline.append(
+            TimelineEvent(
+                event_type="ILLNESS",
+                event_date=ill.start,
+                event_id=ill.ill_id,
+                summary=f"{ill.type} ({ill.severity})",
+                details={"type": ill.type, "severity": ill.severity, "treated": ill.treated, "end": ill.end.isoformat() if ill.end else None},
+            )
+        )
+    for imm in immunisation_rows:
+        timeline.append(
+            TimelineEvent(
+                event_type="IMMUNISATION",
+                event_date=imm.given or imm.due,
+                event_id=imm.imm_id or f"imm_{imm.child_id}_{imm.vaccine}",
+                summary=f"{imm.vaccine}: {imm.status}",
+                details={"vaccine": imm.vaccine, "status": imm.status, "due": imm.due.isoformat(), "given": imm.given.isoformat() if imm.given else None},
+            )
+        )
+    for note in asha_notes:
+        timeline.append(
+            TimelineEvent(
+                event_type="ASHA_NOTE",
+                event_date=note.date,
+                event_id=note.note_id,
+                summary=note.text_hi,
+                details={"author": note.author, "note_type": note.note_type, "tags": note.tags},
+            )
+        )
+    if active_action is not None:
+        timeline.append(
+            TimelineEvent(
+                event_type="ACTION",
+                event_date=active_action.created.date(),
+                event_id=active_action.action_id,
+                summary=f"{active_action.tier}: {active_action.action_code} ({active_action.status})",
+                details={"tier": active_action.tier, "status": active_action.status, "due": active_action.due.isoformat()},
+            )
+        )
+
+    timeline.sort(key=lambda ev: ev.event_date, reverse=True)
+
+    return ChildTimelineResponse(
+        child=ChildRead.model_validate(child),
+        measurements=[MeasurementRead.model_validate(m) for m in measurements],
+        attendance=[AttendanceRead.model_validate(a) for a in attendance],
+        thr=[ThrRead.model_validate(t) for t in thr_rows],
+        illness=[IllnessRead.model_validate(i) for i in illness_rows],
+        immunisation=[ImmunisationRead.model_validate(im) for im in immunisation_rows],
+        asha_notes=[AshaNoteRead.model_validate(n) for n in asha_notes],
+        current_risk=RiskRead.model_validate(current_risk) if current_risk is not None else None,
+        risk_reasons=[RiskReasonRead.model_validate(r) for r in risk_reasons],
+        active_action=ActionRead.model_validate(active_action) if active_action is not None else None,
+        timeline=timeline,
+    )
 
 
 @api_router.post(

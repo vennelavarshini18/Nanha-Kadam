@@ -24,6 +24,15 @@ from app.schemas.sync import (
     SyncPushResponse,
     SyncRecord,
 )
+from app.schemas.timeline import (
+    AshaNoteRead,
+    AttendanceRead,
+    ChildTimelineResponse,
+    IllnessRead,
+    ImmunisationRead,
+    ThrRead,
+    TimelineEvent,
+)
 from app.schemas.voice import (
     VoiceExtractRequest,
     VoiceLogRead,
@@ -33,8 +42,13 @@ from app.schemas.voice import (
 __all__ = [
     "ActionDoneRequest",
     "ActionRead",
+    "AshaNoteRead",
+    "AttendanceRead",
     "ChildCreate",
     "ChildRead",
+    "ChildTimelineResponse",
+    "IllnessRead",
+    "ImmunisationRead",
     "LoginRequest",
     "LoginResponse",
     "MeasurementCreate",
@@ -49,6 +63,8 @@ __all__ = [
     "SyncPushRequest",
     "SyncPushResponse",
     "SyncRecord",
+    "ThrRead",
+    "TimelineEvent",
     "UserRead",
     "VoiceExtractRequest",
     "VoiceLogRead",
