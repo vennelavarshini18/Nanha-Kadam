@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { Settings } from "lucide-react";
+import AbhyasView from "./components/AbhyasView.jsx";
 import AwwHome from "./components/AwwHome.jsx";
 import BottomNav from "./components/BottomNav.jsx";
-import { AbhyasEmpty, FootprintLogo } from "./components/BrandIllustrations.jsx";
+import { FootprintLogo } from "./components/BrandIllustrations.jsx";
 import ChildTimeline from "./components/ChildTimeline.jsx";
 import FirstRunIntro from "./components/FirstRunIntro.jsx";
 import LoginView from "./components/LoginView.jsx";
 import MeasurementForm from "./components/MeasurementForm.jsx";
 import SettingsSheet from "./components/SettingsSheet.jsx";
+import SupervisorDashboard from "./components/SupervisorDashboard.jsx";
 import SyncPanel from "./components/SyncPanel.jsx";
 import { db, ensureDbReady } from "./db/dexie.js";
 import { loadSeedBundle, resetDemoData } from "./db/seed.js";
@@ -289,13 +291,6 @@ export default function App() {
 
       {!session ? (
         <LoginView onLogin={handleLogin} loading={loading} />
-      ) : session.scope === "MUKHYA_SEVIKA" ? (
-        <section className="card stack">
-          <h2>मुख्य सेविका डैशबोर्ड</h2>
-          <p className="muted">
-            सभी 5 वार्डों के {evaluatedChildren.length} बच्चों का डेटा ऑफ़लाइन लोड हो चुका है।
-          </p>
-        </section>
       ) : view.screen === "DETAIL" && selectedDetail ? (
         <ChildTimeline
           {...selectedDetail}
@@ -312,8 +307,14 @@ export default function App() {
             navigateTo({ screen: "HOME", childId: null });
           }}
         />
+      ) : session.scope === "MUKHYA_SEVIKA" ? (
+        <SupervisorDashboard
+          evaluatedChildren={evaluatedChildren}
+          detailsMap={detailsMap}
+          onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
+        />
       ) : awwTab === "ABHYAS" ? (
-        <AbhyasEmpty />
+        <AbhyasView />
       ) : (
         <AwwHome
           evaluatedChildren={evaluatedChildren}

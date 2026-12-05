@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2 } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, Printer, Share2 } from "lucide-react";
 
 const TIER_UI = {
   RED: { label: "तुरंत देखें", Icon: AlertTriangle },
@@ -71,6 +71,30 @@ export default function ChildTimeline({
             {risk.action.action_detail_hi}
           </p>
         </div>
+
+        {(risk.tier === "RED" || risk.tier === "YELLOW") && (
+          <div className="pill-row" style={{ marginTop: "6px" }}>
+            <button
+              type="button"
+              className="secondary-btn"
+              style={{ width: "auto", padding: "8px 12px", display: "inline-flex", alignItems: "center", gap: "6px" }}
+              onClick={() => window.print()}
+            >
+              <Printer size={15} aria-hidden="true" />
+              <span>रेफरल पर्ची (Print/PDF)</span>
+            </button>
+            <a
+              className="secondary-btn"
+              style={{ width: "auto", padding: "8px 12px", display: "inline-flex", alignItems: "center", gap: "6px", textDecoration: "none" }}
+              href={`https://wa.me/?text=${encodeURIComponent(`नन्हा कदम सूचना: ${child.name_hi || child.name} (${risk.ageMonths} माह) — ${risk.reasonHi}। सलाह: ${risk.action.action_title_hi}`)}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <Share2 size={15} aria-hidden="true" />
+              <span>WhatsApp साझा करें</span>
+            </a>
+          </div>
+        )}
       </article>
 
       <div className="card stack">

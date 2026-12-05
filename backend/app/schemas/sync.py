@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, Literal
+from typing import Optional, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -10,7 +10,7 @@ class SyncMetadata(BaseModel):
     client_uuid: str = Field(..., min_length=36, max_length=36)
     updated_at: datetime
     version: int = Field(default=1, ge=1)
-    deleted_at: datetime | None = None
+    deleted_at:Optional[datetime] = None
 
 
 class SyncRecord(BaseModel):
@@ -28,7 +28,7 @@ class SyncRecord(BaseModel):
     client_uuid: str = Field(..., min_length=36, max_length=36)
     updated_at: datetime
     version: int = Field(default=1, ge=1)
-    deleted_at: datetime | None = None
+    deleted_at:Optional[datetime] = None
     payload: dict[str, Any]
 
 
@@ -44,6 +44,6 @@ class SyncPushResponse(BaseModel):
 
 
 class SyncPullResponse(BaseModel):
-    since: datetime | None = None
+    since:Optional[datetime] = None
     records: list[SyncRecord] = Field(default_factory=list)
     server_ts: datetime

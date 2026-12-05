@@ -1,3 +1,4 @@
+from typing import Optional
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -14,10 +15,10 @@ class VoiceMeasurementExtraction(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     child_ref: str
-    weight_kg: float | None = Field(default=None, ge=1.0, le=35.0)
-    len_ht_cm: float | None = Field(default=None, ge=40.0, le=130.0)
-    muac_cm: float | None = Field(default=None, ge=7.0, le=25.0)
-    oedema: bool | None = None
+    weight_kg:Optional[float] = Field(default=None, ge=1.0, le=35.0)
+    len_ht_cm:Optional[float] = Field(default=None, ge=40.0, le=130.0)
+    muac_cm:Optional[float] = Field(default=None, ge=7.0, le=25.0)
+    oedema:Optional[bool] = None
     symptoms: list[IllnessType] = Field(default_factory=list)
     notes_hi: str = ""
     unclear_fields: list[str] = Field(default_factory=list)
@@ -33,4 +34,4 @@ class VoiceLogRead(BaseModel):
     asr_conf: float
     extracted_json: VoiceMeasurementExtraction
     confirmed: bool
-    corrected_fields: list[str] | None = None
+    corrected_fields:Optional[list[str]] = None

@@ -1,0 +1,216 @@
+"""End-to-end tests for DB seeding, WHO/L2 derived tables, RBAC, sync LWW, and voice extraction."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.db.base import Base
+import app.models  # noqa: F401
+from app.main import app as fastapi_app
+from app.services.auth import get_db
+from app.services.seed_db import seed_database_from_village
+
+
+@pytest.fixture(scope="module")
+def test_client_and_session():
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    TestingSessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+    Base.metadata.create_all(bind=engine)
+
+    with TestingSessionLocal() as db:
+        seed_counts = seed_database_from_village(db, asof=date(2026, 10, 15))
+        assert seed_counts["children"] == 208
+        assert seed_counts["risk"] == 208
+        assert seed_counts["ward_metrics_weekly"] == 5
+
+    def override_get_db():
+        db = TestingSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    fastapi_app.dependency_overrides[get_db] = override_get_db
+    with TestClient(fastapi_app) as client:
+        yield client, TestingSessionLocal
+    fastapi_app.dependency_overrides.clear()
+
+
+def _login(client: TestClient, user_id: str, pin: str = "1234") -> str:
+    resp = client.post("/api/v1/auth/login", json={"user_id": user_id, "pin": pin})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["access_token"]
+
+
+def test_rbac_and_children_scoping(test_client_and_session) -> None:
+    client, _ = test_client_and_session
+    aww3_token = _login(client, "usr_aww_3")
+    sup_token = _login(client, "usr_sup_01")
+
+    # Unauthenticated rejected
+    assert client.get("/api/v1/children").status_code == 401
+
+    # AWW 3 sees only Ward 3 children; forbidden from Ward 4 or supervisor endpoint
+    r_own = client.get("/api/v1/children", headers={"Authorization": f"Bearer {aww3_token}"})
+    assert r_own.status_code == 200
+    assert all(c["ward_id"] == "ward_3" for c in r_own.json())
+
+    r_other = client.get("/api/v1/children?ward_id=ward_4", headers={"Authorization": f"Bearer {aww3_token}"})
+    assert r_other.status_code == 403
+
+    r_sup_forbid = client.get("/api/v1/supervisor/wards", headers={"Authorization": f"Bearer {aww3_token}"})
+    assert r_sup_forbid.status_code == 403
+
+    # Supervisor sees all 5 wards & cluster_flag True only on Ward 3
+    r_sup = client.get("/api/v1/supervisor/wards", headers={"Authorization": f"Bearer {sup_token}"})
+    assert r_sup.status_code == 200
+    wards = {w["ward_id"]: w for w in r_sup.json()}
+    assert len(wards) == 5
+    assert wards["ward_3"]["cluster_flag"] is True
+    for other_wid in ("ward_1", "ward_2", "ward_4", "ward_5"):
+        assert wards[other_wid]["cluster_flag"] is False
+
+
+def test_measurement_scoring_and_risk_evaluate(test_client_and_session) -> None:
+    client, _ = test_client_and_session
+    aww3_token = _login(client, "usr_aww_3")
+    headers = {"Authorization": f"Bearer {aww3_token}"}
+
+    children = client.get("/api/v1/children", headers=headers).json()
+    target_cid = children[0]["child_id"]
+
+    r_meas = client.post(
+        "/api/v1/measurements",
+        headers=headers,
+        json={
+            "meas_id": f"meas_test_{uuid.uuid4().hex[:8]}",
+            "child_id": target_cid,
+            "date": "2026-10-16",
+            "age_days": 430,
+            "weight_kg": 7.5,
+            "len_ht_cm": 71.0,
+            "meas_type": "LENGTH",
+            "muac_cm": 12.2,
+            "oedema": False,
+        },
+    )
+    assert r_meas.status_code == 201, r_meas.text
+    mdata = r_meas.json()
+    assert mdata["z_wfh"] is not None
+
+    r_eval = client.post(
+        "/api/v1/risk/evaluate",
+        headers=headers,
+        json={"child_id": target_cid, "asof": "2026-10-16"},
+    )
+    assert r_eval.status_code == 200, r_eval.text
+    rdata = r_eval.json()
+    assert rdata["risk"]["tier"] in {"GREEN", "YELLOW", "RED"}
+    assert len(rdata["reasons"]) >= 1
+
+
+def test_voice_extract_hindi(test_client_and_session) -> None:
+    client, _ = test_client_and_session
+    aww3_token = _login(client, "usr_aww_3")
+    r = client.post(
+        "/api/v1/voice/extract",
+        headers={"Authorization": f"Bearer {aww3_token}"},
+        json={
+            "user_id": "usr_aww_3",
+            "transcript_hi": "आरव का वजन ७.४ किलो लंबाई 70.0 सेमी बांह 12.1 और दस्त बुखार है",
+            "asr_conf": 0.92,
+        },
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["child_ref"] == "आरव"
+    assert data["weight_kg"] == 7.4
+    assert data["len_ht_cm"] == 70.0
+    assert data["muac_cm"] == 12.1
+    assert set(data["symptoms"]) >= {"DIARRHOEA", "FEVER"}
+
+
+def test_sync_push_lww_and_pull(test_client_and_session) -> None:
+    client, _ = test_client_and_session
+    aww3_token = _login(client, "usr_aww_3")
+    headers = {"Authorization": f"Bearer {aww3_token}"}
+
+    children = client.get("/api/v1/children", headers=headers).json()
+    cid = children[0]["child_id"]
+    cuuid = str(uuid.uuid4())
+    note_id = f"note_sync_{uuid.uuid4().hex[:8]}"
+    t1 = datetime(2026, 10, 16, 10, 0, tzinfo=timezone.utc).isoformat()
+    t0 = datetime(2026, 10, 16, 9, 0, tzinfo=timezone.utc).isoformat()
+
+    # Push version 2
+    r1 = client.post(
+        "/api/v1/sync/push",
+        headers=headers,
+        json={
+            "device_id": "dev_test_01",
+            "records": [
+                {
+                    "table": "asha_notes",
+                    "client_uuid": cuuid,
+                    "updated_at": t1,
+                    "version": 2,
+                    "payload": {
+                        "note_id": note_id,
+                        "child_id": cid,
+                        "ward_id": "ward_3",
+                        "date": "2026-10-16",
+                        "author": "usr_aww_3",
+                        "text_hi": "नया नोट",
+                    },
+                }
+            ],
+        },
+    )
+    assert r1.status_code == 200, r1.text
+    assert r1.json()["accepted"] == 1
+
+    # Stale version 1 must conflict
+    r2 = client.post(
+        "/api/v1/sync/push",
+        headers=headers,
+        json={
+            "device_id": "dev_test_01",
+            "records": [
+                {
+                    "table": "asha_notes",
+                    "client_uuid": cuuid,
+                    "updated_at": t0,
+                    "version": 1,
+                    "payload": {
+                        "note_id": note_id,
+                        "child_id": cid,
+                        "ward_id": "ward_3",
+                        "date": "2026-10-16",
+                        "author": "usr_aww_3",
+                        "text_hi": "पुराना नोट",
+                    },
+                }
+            ],
+        },
+    )
+    assert r2.status_code == 200
+    assert cuuid in r2.json()["conflicts"]
+
+    r_pull = client.get(
+        "/api/v1/sync/pull",
+        params={"since": "2026-10-16T08:00:00Z"},
+        headers=headers,
+    )
+    assert r_pull.status_code == 200
+    assert any(rec["client_uuid"] == cuuid for rec in r_pull.json()["records"])

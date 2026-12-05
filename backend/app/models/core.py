@@ -1,5 +1,6 @@
+from __future__ import annotations
 from datetime import date, datetime
-from typing import Any
+from typing import Optional, Any
 
 from sqlalchemy import (
     Boolean,
@@ -22,12 +23,12 @@ class Village(Base):
 
     village_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
-    name_hi: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    name_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     block: Mapped[str] = mapped_column(String(120), nullable=False)
     district: Mapped[str] = mapped_column(String(120), nullable=False)
     state: Mapped[str] = mapped_column(String(120), nullable=False)
-    lat: Mapped[float | None] = mapped_column(Float, nullable=True)
-    lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
 
 class Ward(Base):
@@ -38,11 +39,11 @@ class Ward(Base):
         String(64), ForeignKey("village.village_id"), nullable=False, index=True
     )
     ward_no: Mapped[int] = mapped_column(Integer, nullable=False)
-    name: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    name_hi: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    name_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     is_hero: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    awc_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    aww_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    awc_code: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    aww_user_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
 
 
 class User(Base):
@@ -50,18 +51,18 @@ class User(Base):
 
     user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     role: Mapped[str] = mapped_column(String(32), nullable=False)
-    ward_id: Mapped[str | None] = mapped_column(
+    ward_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("ward.ward_id"), nullable=True, index=True
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
-    name_hi: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    joined_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    name_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    joined_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     training_status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="NOT_STARTED"
     )
     badge_on: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    abhyas_completed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    phone_masked: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    abhyas_completed: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    phone_masked: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 
 
 class Facility(Base):
@@ -70,16 +71,16 @@ class Facility(Base):
     facility_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     type: Mapped[str] = mapped_column(String(32), nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
-    name_hi: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    ward_id: Mapped[str | None] = mapped_column(
+    name_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    ward_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("ward.ward_id"), nullable=True, index=True
     )
-    village_id: Mapped[str | None] = mapped_column(
+    village_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("village.village_id"), nullable=True, index=True
     )
-    capacity_beds: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    lat: Mapped[float | None] = mapped_column(Float, nullable=True)
-    lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    capacity_beds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
 
 class Household(Base):
@@ -89,17 +90,17 @@ class Household(Base):
     ward_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("ward.ward_id"), nullable=False, index=True
     )
-    lat: Mapped[float | None] = mapped_column(Float, nullable=True)
-    lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     wealth_q: Mapped[int] = mapped_column(Integer, nullable=False)
-    mother_edu: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    water_src: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    sanitation: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    mother_edu: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    water_src: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    sanitation: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     migrant_flag: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    head_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    head_name_hi: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    bpl_card: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    created_at: Mapped[datetime | None] = mapped_column(
+    head_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    head_name_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    bpl_card: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
+    created_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
 
@@ -114,22 +115,22 @@ class Child(SyncMixin, Base):
     ward_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("ward.ward_id"), nullable=False, index=True
     )
-    name: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    name_hi: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    name_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     dob: Mapped[date] = mapped_column(Date, nullable=False)
     sex: Mapped[str] = mapped_column(String(8), nullable=False)
-    birth_wt_kg: Mapped[float | None] = mapped_column(Float, nullable=True)
+    birth_wt_kg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     lbw: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    ebf_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    comp_feed_start_m: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    migrant_flag: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    ebf_months: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    comp_feed_start_m: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    migrant_flag: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     is_scripted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_practice: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    synth_batch: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    enrolled_at: Mapped[datetime | None] = mapped_column(
+    synth_batch: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    enrolled_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    status: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 
 
 class CentreDay(Base):
@@ -139,13 +140,13 @@ class CentreDay(Base):
         String(64), ForeignKey("ward.ward_id"), primary_key=True
     )
     date: Mapped[date] = mapped_column(Date, primary_key=True)
-    centre_day_id: Mapped[str | None] = mapped_column(
+    centre_day_id: Mapped[Optional[str]] = mapped_column(
         String(64), unique=True, nullable=True
     )
     open: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    hcm_planned: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    hcm_served: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    closed_reason: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    hcm_planned: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    hcm_served: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    closed_reason: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
 
 
 class Measurement(SyncMixin, Base):
@@ -155,27 +156,27 @@ class Measurement(SyncMixin, Base):
     child_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("children.child_id"), nullable=False, index=True
     )
-    ward_id: Mapped[str | None] = mapped_column(
+    ward_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("ward.ward_id"), nullable=True, index=True
     )
-    month_idx: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    month_idx: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
-    measured_at: Mapped[datetime | None] = mapped_column(
+    measured_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     age_days: Mapped[int] = mapped_column(Integer, nullable=False)
-    age_months: Mapped[float | None] = mapped_column(Float, nullable=True)
+    age_months: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     weight_kg: Mapped[float] = mapped_column(Float, nullable=False)
     len_ht_cm: Mapped[float] = mapped_column(Float, nullable=False)
     meas_type: Mapped[str] = mapped_column(String(16), nullable=False)
-    muac_cm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    muac_cm: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     oedema: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    z_wfh: Mapped[float | None] = mapped_column(Float, nullable=True)
-    z_wfa: Mapped[float | None] = mapped_column(Float, nullable=True)
-    z_hfa: Mapped[float | None] = mapped_column(Float, nullable=True)
-    z_muac: Mapped[float | None] = mapped_column(Float, nullable=True)
-    l1_class: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    tier: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    z_wfh: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    z_wfa: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    z_hfa: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    z_muac: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    l1_class: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    tier: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     is_scripted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_practice: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
@@ -193,9 +194,9 @@ class MeasurementAudit(Base):
         DateTime(timezone=True), nullable=False
     )
     entry_method: Mapped[str] = mapped_column(String(16), nullable=False)
-    device_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    edited_from: Mapped[str | None] = mapped_column(Text, nullable=True)
-    guardian_msg: Mapped[str | None] = mapped_column(Text, nullable=True)
+    device_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    edited_from: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    guardian_msg: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     accepted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
 
@@ -206,13 +207,13 @@ class Attendance(SyncMixin, Base):
         String(64), ForeignKey("children.child_id"), primary_key=True
     )
     date: Mapped[date] = mapped_column(Date, primary_key=True)
-    attendance_id: Mapped[str | None] = mapped_column(
+    attendance_id: Mapped[Optional[str]] = mapped_column(
         String(64), unique=True, nullable=True
     )
-    ward_id: Mapped[str | None] = mapped_column(
+    ward_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("ward.ward_id"), nullable=True, index=True
     )
-    centre_day_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    centre_day_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     present: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     hcm_taken: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     lethargic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -225,16 +226,16 @@ class Thr(Base):
         String(64), ForeignKey("children.child_id"), primary_key=True
     )
     period: Mapped[str] = mapped_column(String(16), primary_key=True)
-    thr_id: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
-    ward_id: Mapped[str | None] = mapped_column(
+    thr_id: Mapped[Optional[str]] = mapped_column(String(64), unique=True, nullable=True)
+    ward_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("ward.ward_id"), nullable=True, index=True
     )
-    month_idx: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    month_idx: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     entitled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     collected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    collected_on: Mapped[date | None] = mapped_column(Date, nullable=True)
-    packets_given: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    miss_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    collected_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    packets_given: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    miss_reason: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 
 
 class ThrStock(Base):
@@ -244,14 +245,14 @@ class ThrStock(Base):
         String(64), ForeignKey("ward.ward_id"), primary_key=True
     )
     month: Mapped[str] = mapped_column(String(16), primary_key=True)
-    stock_id: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
-    month_idx: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    opening_packets: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    stock_id: Mapped[Optional[str]] = mapped_column(String(64), unique=True, nullable=True)
+    month_idx: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    opening_packets: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     received: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     issued: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    closing_packets: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    closing_packets: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     stockout_days: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    stockout_flag: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    stockout_flag: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
 
 
 class Illness(SyncMixin, Base):
@@ -261,17 +262,17 @@ class Illness(SyncMixin, Base):
     child_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("children.child_id"), nullable=False, index=True
     )
-    ward_id: Mapped[str | None] = mapped_column(
+    ward_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("ward.ward_id"), nullable=True, index=True
     )
-    month_idx: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    month_idx: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     start: Mapped[date] = mapped_column(Date, nullable=False)
-    end: Mapped[date | None] = mapped_column(Date, nullable=True)
-    duration_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    end: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    duration_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     type: Mapped[str] = mapped_column(String(32), nullable=False)
     severity: Mapped[str] = mapped_column(String(32), nullable=False)
-    source: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    treated: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    source: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    treated: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
 
 
 class Immunisation(SyncMixin, Base):
@@ -281,14 +282,14 @@ class Immunisation(SyncMixin, Base):
         String(64), ForeignKey("children.child_id"), primary_key=True
     )
     vaccine: Mapped[str] = mapped_column(String(32), primary_key=True)
-    imm_id: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
-    ward_id: Mapped[str | None] = mapped_column(
+    imm_id: Mapped[Optional[str]] = mapped_column(String(64), unique=True, nullable=True)
+    ward_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("ward.ward_id"), nullable=True, index=True
     )
-    dose_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    due_age_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    dose_name: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    due_age_months: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     due: Mapped[date] = mapped_column(Date, nullable=False)
-    given: Mapped[date | None] = mapped_column(Date, nullable=True)
+    given: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
 
 
@@ -299,20 +300,20 @@ class Visit(SyncMixin, Base):
     child_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("children.child_id"), nullable=False, index=True
     )
-    ward_id: Mapped[str | None] = mapped_column(
+    ward_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("ward.ward_id"), nullable=True, index=True
     )
-    user_id: Mapped[str | None] = mapped_column(
+    user_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("users.user_id"), nullable=True, index=True
     )
     planned: Mapped[date] = mapped_column(Date, nullable=False)
-    actual: Mapped[date | None] = mapped_column(Date, nullable=True)
+    actual: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     type: Mapped[str] = mapped_column(String(32), nullable=False)
-    lat: Mapped[float | None] = mapped_column(Float, nullable=True)
-    lng: Mapped[float | None] = mapped_column(Float, nullable=True)
-    dist_m: Mapped[float | None] = mapped_column(Float, nullable=True)
-    gps_status: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    outcome: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    dist_m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    gps_status: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    outcome: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
 
 
 class AshaNote(SyncMixin, Base):
@@ -322,16 +323,16 @@ class AshaNote(SyncMixin, Base):
     child_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("children.child_id"), nullable=False, index=True
     )
-    ward_id: Mapped[str | None] = mapped_column(
+    ward_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("ward.ward_id"), nullable=True, index=True
     )
     date: Mapped[date] = mapped_column(Date, nullable=False)
     author: Mapped[str] = mapped_column(
         String(64), ForeignKey("users.user_id"), nullable=False, index=True
     )
-    note_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    note_type: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     text_hi: Mapped[str] = mapped_column(Text, nullable=False)
-    tags: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    tags: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
 
 
 class Alert(Base):
@@ -346,10 +347,10 @@ class Alert(Base):
     )
     type: Mapped[str] = mapped_column(String(32), nullable=False)
     tier: Mapped[str] = mapped_column(String(16), nullable=False)
-    acknowledged_at: Mapped[datetime | None] = mapped_column(
+    acknowledged_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    escalated_to: Mapped[str | None] = mapped_column(
+    escalated_to: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("users.user_id"), nullable=True
     )
 
@@ -369,7 +370,7 @@ class Action(SyncMixin, Base):
     action_code: Mapped[str] = mapped_column(String(64), nullable=False)
     due: Mapped[date] = mapped_column(Date, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="OPEN")
-    resolved_at: Mapped[datetime | None] = mapped_column(
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
 
@@ -381,10 +382,10 @@ class Referral(SyncMixin, Base):
     child_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("children.child_id"), nullable=False, index=True
     )
-    ward_id: Mapped[str | None] = mapped_column(
+    ward_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("ward.ward_id"), nullable=True, index=True
     )
-    facility_id: Mapped[str | None] = mapped_column(
+    facility_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("facility.facility_id"), nullable=True, index=True
     )
     created: Mapped[datetime] = mapped_column(
@@ -392,8 +393,8 @@ class Referral(SyncMixin, Base):
     )
     criteria: Mapped[str] = mapped_column(String(120), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="GENERATED")
-    admitted_on: Mapped[date | None] = mapped_column(Date, nullable=True)
-    discharged_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    admitted_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    discharged_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
 
 
 class Risk(Base):
@@ -432,15 +433,15 @@ class TrainingProgress(Base):
     )
     module: Mapped[str] = mapped_column(String(64), primary_key=True)
     attempt: Mapped[int] = mapped_column(Integer, primary_key=True)
-    training_id: Mapped[str | None] = mapped_column(
+    training_id: Mapped[Optional[str]] = mapped_column(
         String(64), unique=True, nullable=True
     )
-    ward_id: Mapped[str | None] = mapped_column(
+    ward_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("ward.ward_id"), nullable=True, index=True
     )
-    module_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    module_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    status: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     score: Mapped[float] = mapped_column(Float, nullable=False)
-    completed_on: Mapped[datetime | None] = mapped_column(
+    completed_on: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

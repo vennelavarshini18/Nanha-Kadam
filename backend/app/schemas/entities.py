@@ -1,3 +1,4 @@
+from typing import Optional
 from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -13,24 +14,24 @@ class LoginResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     role: Role
-    ward_id: str | None = None
+    ward_id:Optional[str] = None
 
 
 class ChildCreate(BaseModel):
     child_id: str = Field(..., pattern=r"^chd_[A-Za-z0-9_-]+$")
     household_id: str = Field(..., pattern=r"^hh_[A-Za-z0-9_-]+$")
-    ward_id: str = Field(..., pattern=r"^wrd_[A-Za-z0-9_-]+$")
-    name: str | None = None
-    name_hi: str | None = None
+    ward_id: str = Field(..., pattern=r"^(wrd|ward)_[A-Za-z0-9_-]+$")
+    name:Optional[str] = None
+    name_hi:Optional[str] = None
     dob: date
     sex: Sex
-    birth_wt_kg: float | None = Field(default=None, ge=0.5, le=6.0)
+    birth_wt_kg:Optional[float] = Field(default=None, ge=0.5, le=6.0)
     lbw: bool = False
-    ebf_months: int | None = Field(default=None, ge=0, le=24)
-    comp_feed_start_m: int | None = Field(default=None, ge=0, le=24)
+    ebf_months:Optional[int] = Field(default=None, ge=0, le=24)
+    comp_feed_start_m:Optional[int] = Field(default=None, ge=0, le=24)
     is_scripted: bool = False
     is_practice: bool = False
-    synth_batch: str | None = None
+    synth_batch:Optional[str] = None
 
 
 class ChildRead(ChildCreate):
@@ -39,7 +40,7 @@ class ChildRead(ChildCreate):
     client_uuid: str
     updated_at: datetime
     version: int
-    deleted_at: datetime | None = None
+    deleted_at:Optional[datetime] = None
 
 
 class MeasurementCreate(BaseModel):
@@ -50,20 +51,20 @@ class MeasurementCreate(BaseModel):
     weight_kg: float = Field(..., ge=1.0, le=35.0)
     len_ht_cm: float = Field(..., ge=40.0, le=130.0)
     meas_type: MeasType
-    muac_cm: float | None = Field(default=None, ge=7.0, le=25.0)
+    muac_cm:Optional[float] = Field(default=None, ge=7.0, le=25.0)
     oedema: bool = False
 
 
 class MeasurementRead(MeasurementCreate):
     model_config = ConfigDict(from_attributes=True)
 
-    z_wfh: float | None = None
-    z_wfa: float | None = None
-    z_hfa: float | None = None
+    z_wfh:Optional[float] = None
+    z_wfa:Optional[float] = None
+    z_hfa:Optional[float] = None
     client_uuid: str
     updated_at: datetime
     version: int
-    deleted_at: datetime | None = None
+    deleted_at:Optional[datetime] = None
 
 
 class ReferralRead(BaseModel):
@@ -74,12 +75,12 @@ class ReferralRead(BaseModel):
     created: datetime
     criteria: str
     status: ReferralStatus
-    admitted_on: date | None = None
-    discharged_on: date | None = None
+    admitted_on:Optional[date] = None
+    discharged_on:Optional[date] = None
     client_uuid: str
     updated_at: datetime
     version: int
-    deleted_at: datetime | None = None
+    deleted_at:Optional[datetime] = None
 
 
 class WardMetricsWeeklyRead(BaseModel):
@@ -99,9 +100,9 @@ class UserRead(BaseModel):
 
     user_id: str
     role: Role
-    ward_id: str | None = None
+    ward_id:Optional[str] = None
     name: str
-    name_hi: str | None = None
-    joined_on: date | None = None
+    name_hi:Optional[str] = None
+    joined_on:Optional[date] = None
     training_status: TrainingStatus
     badge_on: bool
