@@ -12,10 +12,13 @@ from app.schemas.entities import (
 from app.schemas.risk import (
     ActionDoneRequest,
     ActionRead,
+    QueueItemRead,
     RiskEvaluateRequest,
     RiskEvaluateResponse,
     RiskRead,
     RiskReasonRead,
+    ScheduledWeighingRead,
+    WardQueueResponse,
 )
 from app.schemas.sync import (
     SyncMetadata,
@@ -53,11 +56,13 @@ __all__ = [
     "LoginResponse",
     "MeasurementCreate",
     "MeasurementRead",
+    "QueueItemRead",
     "ReferralRead",
     "RiskEvaluateRequest",
     "RiskEvaluateResponse",
     "RiskRead",
     "RiskReasonRead",
+    "ScheduledWeighingRead",
     "SyncMetadata",
     "SyncPullResponse",
     "SyncPushRequest",
@@ -70,4 +75,5 @@ __all__ = [
     "VoiceLogRead",
     "VoiceMeasurementExtraction",
     "WardMetricsWeeklyRead",
+    "WardQueueResponse",
 ]

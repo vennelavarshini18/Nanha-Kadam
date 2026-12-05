@@ -41,11 +41,13 @@ from app.schemas import (
     LoginResponse,
     MeasurementCreate,
     MeasurementRead,
+    QueueItemRead,
     ReferralRead,
     RiskEvaluateRequest,
     RiskEvaluateResponse,
     RiskRead,
     RiskReasonRead,
+    ScheduledWeighingRead,
     SyncPullResponse,
     SyncPushRequest,
     SyncPushResponse,
@@ -55,6 +57,7 @@ from app.schemas import (
     VoiceExtractRequest,
     VoiceMeasurementExtraction,
     WardMetricsWeeklyRead,
+    WardQueueResponse,
 )
 from app.services.auth import (
     authenticate_user,
@@ -681,6 +684,134 @@ def list_referrals(
         q = q.filter(Referral.ward_id == scoped_ward)
     rows = q.order_by(Referral.created.desc()).all()
     return [ReferralRead.model_validate(r) for r in rows]
+
+
+@api_router.get(
+    "/ward/{ward_id}/queue",
+    response_model=WardQueueResponse,
+    tags=["queue"],
+)
+def get_ward_queue(
+    ward_id: str,
+    asof: Optional[date] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> WardQueueResponse:
+    scoped_ward = enforce_ward_scope(current_user, ward_id) or ward_id
+    eval_date = asof or date(2026, 10, 15)
+
+    children = (
+        db.query(Child)
+        .filter(
+            Child.ward_id == scoped_ward,
+            Child.deleted_at.is_(None),
+            Child.is_practice.is_(False),
+        )
+        .all()
+    )
+    child_map = {c.child_id: c for c in children}
+    cids = list(child_map.keys())
+
+    # Latest risk per child in ward
+    risk_rows = (
+        db.query(Risk)
+        .filter(Risk.child_id.in_(cids))
+        .order_by(Risk.asof.desc())
+        .all()
+        if cids
+        else []
+    )
+    latest_risk: dict[str, Risk] = {}
+    for r in risk_rows:
+        if r.child_id not in latest_risk:
+            latest_risk[r.child_id] = r
+
+    # Open actions ordered RED -> YELLOW -> GREEN, then earliest due
+    tier_rank = {"RED": 0, "YELLOW": 1, "GREEN": 2}
+    open_actions = (
+        db.query(Action)
+        .filter(
+            Action.child_id.in_(cids),
+            Action.deleted_at.is_(None),
+            Action.status == "OPEN",
+        )
+        .all()
+        if cids
+        else []
+    )
+    open_actions.sort(key=lambda a: (tier_rank.get(a.tier, 2), a.due, a.action_id))
+
+    queue_items: list[QueueItemRead] = []
+    for a in open_actions:
+        ch = child_map[a.child_id]
+        r_obj = latest_risk.get(a.child_id)
+        age_m = round(max(0, (eval_date - ch.dob).days) / 30.4375, 1)
+        queue_items.append(
+            QueueItemRead(
+                action_id=a.action_id,
+                child_id=ch.child_id,
+                child_name=ch.name,
+                child_name_hi=ch.name_hi,
+                age_months=age_m,
+                tier=a.tier,
+                l1_class=r_obj.l1_class if r_obj else "NORMAL",
+                l2_flags=r_obj.l2_flags if r_obj else [],
+                action_code=a.action_code,
+                trigger=a.trigger,
+                due=a.due,
+                status=a.status,
+                overdue=a.due < eval_date,
+            )
+        )
+
+    top_actions = queue_items[:3]
+    overdue_followups = [q for q in queue_items if q.overdue]
+
+    # Scheduled weighings: non-scripted children not measured within 25 days of eval_date
+    meas_rows = (
+        db.query(Measurement)
+        .filter(
+            Measurement.child_id.in_(cids),
+            Measurement.deleted_at.is_(None),
+            Measurement.date <= eval_date,
+        )
+        .order_by(Measurement.date.desc())
+        .all()
+        if cids
+        else []
+    )
+    last_meas_date: dict[str, date] = {}
+    for m in meas_rows:
+        if m.child_id not in last_meas_date:
+            last_meas_date[m.child_id] = m.date
+
+    scheduled_weighings: list[ScheduledWeighingRead] = []
+    for ch in children:
+        if ch.is_scripted:
+            continue
+        last_dt = last_meas_date.get(ch.child_id)
+        days_since = (eval_date - last_dt).days if last_dt else 999
+        if days_since >= 25:
+            age_m = round(max(0, (eval_date - ch.dob).days) / 30.4375, 1)
+            scheduled_weighings.append(
+                ScheduledWeighingRead(
+                    child_id=ch.child_id,
+                    child_name=ch.name,
+                    child_name_hi=ch.name_hi,
+                    age_months=age_m,
+                    last_measured_on=last_dt,
+                    days_since_last=days_since,
+                )
+            )
+    scheduled_weighings.sort(key=lambda s: (-s.days_since_last, s.child_id))
+
+    return WardQueueResponse(
+        ward_id=scoped_ward,
+        asof=eval_date,
+        top_actions=top_actions,
+        overdue_followups=overdue_followups,
+        scheduled_weighings=scheduled_weighings,
+    )
 
 
 @api_router.get(

@@ -59,3 +59,36 @@ class ActionRead(BaseModel):
     updated_at: datetime
     version: int
     deleted_at:Optional[datetime] = None
+
+
+class QueueItemRead(BaseModel):
+    action_id: str
+    child_id: str
+    child_name: Optional[str] = None
+    child_name_hi: Optional[str] = None
+    age_months: float
+    tier: Tier
+    l1_class: L1Class = L1Class.NORMAL
+    l2_flags: list[L2Flag] = Field(default_factory=list)
+    action_code: str
+    trigger: str
+    due: date
+    status: ActionStatus
+    overdue: bool = False
+
+
+class ScheduledWeighingRead(BaseModel):
+    child_id: str
+    child_name: Optional[str] = None
+    child_name_hi: Optional[str] = None
+    age_months: float
+    last_measured_on: Optional[date] = None
+    days_since_last: int
+
+
+class WardQueueResponse(BaseModel):
+    ward_id: str
+    asof: date
+    top_actions: list[QueueItemRead] = Field(default_factory=list)
+    overdue_followups: list[QueueItemRead] = Field(default_factory=list)
+    scheduled_weighings: list[ScheduledWeighingRead] = Field(default_factory=list)

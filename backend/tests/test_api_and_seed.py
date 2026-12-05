@@ -276,3 +276,25 @@ def test_l0_guardian_and_measurement_audit(test_client_and_session) -> None:
         assert audit.device_id == "dev_android_01"
         assert audit.accepted is True
         assert audit.guardian_msg is not None
+
+
+def test_ward_queue_endpoint(test_client_and_session) -> None:
+    client, _ = test_client_and_session
+    aww3_token = _login(client, "usr_aww_3")
+    headers = {"Authorization": f"Bearer {aww3_token}"}
+
+    # AWW 3 forbidden from Ward 4 queue
+    r_forbid = client.get("/api/v1/ward/ward_4/queue", headers=headers)
+    assert r_forbid.status_code == 403
+
+    # AWW 3 gets <= 3 top actions ordered RED then YELLOW
+    r_q = client.get("/api/v1/ward/ward_3/queue?asof=2026-10-15", headers=headers)
+    assert r_q.status_code == 200, r_q.text
+    q = r_q.json()
+    assert q["ward_id"] == "ward_3"
+    assert len(q["top_actions"]) <= 3
+    assert len(q["top_actions"]) >= 1
+    ranks = [{"RED": 0, "YELLOW": 1, "GREEN": 2}[a["tier"]] for a in q["top_actions"]]
+    assert ranks == sorted(ranks)
+    assert isinstance(q["overdue_followups"], list)
+    assert isinstance(q["scheduled_weighings"], list)
