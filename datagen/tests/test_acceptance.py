@@ -232,3 +232,32 @@ def test_11_baseline_matches_test_split_1to1() -> None:
     test_keys = features.loc[features["split"] == "test", ["child_id", "month"]].sort_values(["child_id", "month"]).reset_index(drop=True)
     base_keys = baseline[["child_id", "month"]].sort_values(["child_id", "month"]).reset_index(drop=True)
     pd.testing.assert_frame_equal(test_keys, base_keys)
+
+
+def test_12_parquet_referential_integrity() -> None:
+    village = pd.read_parquet(VILLAGE_DIR / "village.parquet")
+    ward = pd.read_parquet(VILLAGE_DIR / "ward.parquet")
+    users = pd.read_parquet(VILLAGE_DIR / "users.parquet")
+    hh = pd.read_parquet(VILLAGE_DIR / "households.parquet")
+    children = pd.read_parquet(VILLAGE_DIR / "children.parquet")
+    meas = pd.read_parquet(VILLAGE_DIR / "measurements.parquet")
+    att = pd.read_parquet(VILLAGE_DIR / "attendance.parquet")
+    thr = pd.read_parquet(VILLAGE_DIR / "thr.parquet")
+    ill = pd.read_parquet(VILLAGE_DIR / "illness.parquet")
+    imm = pd.read_parquet(VILLAGE_DIR / "immunisation.parquet")
+    visits = pd.read_parquet(VILLAGE_DIR / "visits.parquet")
+    refs = pd.read_parquet(VILLAGE_DIR / "referrals.parquet")
+
+    vids = set(village["village_id"])
+    wids = set(ward["ward_id"])
+    hhids = set(hh["household_id"])
+    cids = set(children["child_id"])
+
+    assert ward["village_id"].isin(vids).all()
+    assert users["ward_id"].dropna().isin(wids).all()
+    assert hh["ward_id"].isin(wids).all()
+    assert children["household_id"].isin(hhids).all()
+    assert children["ward_id"].isin(wids).all()
+    for df in (meas, att, thr, ill, imm, visits, refs):
+        assert df["child_id"].isin(cids).all()
+        assert df["ward_id"].isin(wids).all()
