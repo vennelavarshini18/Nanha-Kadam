@@ -1,0 +1,441 @@
+import { useState } from "react";
+import { ArrowLeft, CheckCircle2, ChevronDown, ChevronUp, HelpCircle, Mic } from "lucide-react";
+import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
+import {
+  ageDaysFromDob,
+  ageMonthsFromDob,
+  estimateApproxWfhZ,
+  evaluateChildRisk,
+  parseHindiVoiceUtterance,
+  validateMeasurementPlausibility,
+} from "../lib/riskEngine.js";
+
+function formatHindiShortDate(iso) {
+  if (!iso) return "";
+  try {
+    return new Date(`${String(iso).slice(0, 10)}T00:00:00Z`).toLocaleDateString("hi-IN", {
+      day: "numeric",
+      month: "long",
+    });
+  } catch {
+    return String(iso).slice(0, 10);
+  }
+}
+
+export default function MeasurementForm({
+  child,
+  prevMeas,
+  onSaved,
+  onCancel,
+}) {
+  const ageMonths = ageMonthsFromDob(child.dob);
+  const isUnder24m = ageMonths < 24;
+  const muacEligible = ageMonths >= 6;
+
+  const [weightKg, setWeightKg] = useState("");
+  const [lenHtCm, setLenHtCm] = useState("");
+  const [muacCm, setMuacCm] = useState("");
+  const [oedema, setOedema] = useState(false);
+  const [voiceText, setVoiceText] = useState("");
+  const [showTypedVoice, setShowTypedVoice] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [entryMethod, setEntryMethod] = useState("TYPED");
+  const [guardianWarnings, setGuardianWarnings] = useState([]);
+  const [errors, setErrors] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [savedSuccess, setSavedSuccess] = useState(false);
+
+  function handleVoiceCapture() {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setShowTypedVoice(true);
+      setErrors(["इस ब्राउज़र में बोलकर भरने की सुविधा उपलब्ध नहीं है — कृपया नीचे लिखें।"]);
+      return;
+    }
+
+    setErrors([]);
+    const recognition = new SpeechRec();
+    recognition.lang = "hi-IN";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    setListening(true);
+    recognition.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript || "";
+      setVoiceText(transcript);
+      const parsed = parseHindiVoiceUtterance(transcript);
+      if (parsed.weight_kg !== null) setWeightKg(String(parsed.weight_kg));
+      if (parsed.len_ht_cm !== null) setLenHtCm(String(parsed.len_ht_cm));
+      if (parsed.muac_cm !== null && muacEligible) setMuacCm(String(parsed.muac_cm));
+      if (parsed.oedema) setOedema(true);
+      setEntryMethod("VOICE");
+      setListening(false);
+    };
+    recognition.onerror = () => {
+      setListening(false);
+      setShowTypedVoice(true);
+      setErrors(["आवाज़ पहचानने में समस्या आई — कृपया नीचे मान भरें।"]);
+    };
+    recognition.onend = () => setListening(false);
+    recognition.start();
+  }
+
+  function handleApplyTranscript() {
+    if (!voiceText.trim()) return;
+    const parsed = parseHindiVoiceUtterance(voiceText);
+    if (parsed.weight_kg !== null) setWeightKg(String(parsed.weight_kg));
+    if (parsed.len_ht_cm !== null) setLenHtCm(String(parsed.len_ht_cm));
+    if (parsed.muac_cm !== null && muacEligible) setMuacCm(String(parsed.muac_cm));
+    if (parsed.oedema) setOedema(true);
+    setEntryMethod("VOICE");
+  }
+
+  async function persistMeasurement(guardianAccepted) {
+    setSaving(true);
+    try {
+      const wt = Number(Number(weightKg).toFixed(1));
+      const ht = Number(Number(lenHtCm).toFixed(1));
+      const muac =
+        muacEligible && muacCm !== "" ? Number(Number(muacCm).toFixed(1)) : null;
+
+      const nowIso = new Date().toISOString();
+      const today = nowIso.slice(0, 10);
+      const measId = createId(ID_PREFIXES.measurements);
+      const meta = buildSyncMeta({ updated_at: nowIso });
+      const zWfh = estimateApproxWfhZ(wt, ht, prevMeas);
+
+      const provisionalMeas = {
+        meas_id: measId,
+        child_id: child.child_id,
+        ward_id: child.ward_id,
+        month_idx: (prevMeas?.month_idx ?? 0) + 1,
+        date: today,
+        measured_at: nowIso,
+        age_days: ageDaysFromDob(child.dob, today),
+        age_months: ageMonthsFromDob(child.dob, today),
+        weight_kg: wt,
+        len_ht_cm: ht,
+        meas_type: isUnder24m ? "LENGTH" : "HEIGHT",
+        muac_cm: muac,
+        oedema,
+        z_wfh: zWfh,
+        z_wfa: prevMeas?.z_wfa ?? null,
+        z_hfa: prevMeas?.z_hfa ?? null,
+        z_muac: prevMeas?.z_muac ?? null,
+        l1_class: "NORMAL",
+        tier: "GREEN",
+        is_scripted: Boolean(child.is_scripted),
+        is_practice: Boolean(child.is_practice),
+        ...meta,
+      };
+
+      const existingMeas = await db.measurements.where("child_id").equals(child.child_id).toArray();
+      const scored = evaluateChildRisk({
+        child,
+        measurements: [...existingMeas, provisionalMeas],
+        asof: today,
+      });
+      provisionalMeas.l1_class = scored.l1Class;
+      provisionalMeas.tier = scored.tier;
+
+      const auditRow = {
+        meas_id: measId,
+        entered_by: `usr_aww_${child.ward_id.replace("ward_", "")}`,
+        entered_at: nowIso,
+        entry_method: entryMethod,
+        device_id: "pwa_local",
+        edited_from: prevMeas ? JSON.stringify({ weight_kg: prevMeas.weight_kg, len_ht_cm: prevMeas.len_ht_cm }) : null,
+        guardian_msg: guardianWarnings.length > 0 ? guardianWarnings.join(" | ") : null,
+        accepted: guardianAccepted,
+        ...meta,
+      };
+
+      const syncRows = [
+        {
+          queue_id: createId(ID_PREFIXES.sync_queue),
+          table: "measurements",
+          record_id: measId,
+          operation: "UPSERT",
+          status: "PENDING",
+          created_at: nowIso,
+          payload: provisionalMeas,
+          ...meta,
+        },
+        {
+          queue_id: createId(ID_PREFIXES.sync_queue),
+          table: "measurement_audit",
+          record_id: measId,
+          operation: "UPSERT",
+          status: "PENDING",
+          created_at: nowIso,
+          payload: auditRow,
+          ...meta,
+        },
+      ];
+
+      await db.transaction("rw", db.measurements, db.measurement_audit, db.sync_queue, async () => {
+        await db.measurements.put(provisionalMeas);
+        await db.measurement_audit.put(auditRow);
+        await db.sync_queue.bulkPut(syncRows);
+      });
+
+      setSavedSuccess(true);
+      setTimeout(() => {
+        onSaved();
+      }, 1200);
+    } catch (err) {
+      console.error("Failed to save measurement:", err);
+      setErrors(["माप सहेजने में समस्या आई।"]);
+      setSaving(false);
+    }
+  }
+
+  function handleSubmit(e) {
+    e.preventDefault();
+    const parsed = {
+      weight_kg: Number(weightKg),
+      len_ht_cm: Number(lenHtCm),
+      muac_cm: muacEligible && muacCm !== "" ? Number(muacCm) : null,
+    };
+
+    const check = validateMeasurementPlausibility(parsed, prevMeas, ageMonths);
+    setErrors(check.errors);
+    if (check.errors.length > 0) return;
+
+    if (check.warnings.length > 0 && guardianWarnings.length === 0) {
+      setGuardianWarnings(check.warnings);
+      return;
+    }
+
+    persistMeasurement(true);
+  }
+
+  const prevDateLabel = prevMeas ? formatHindiShortDate(prevMeas.date || prevMeas.measured_at) : "";
+  const canSubmit = weightKg.trim() !== "" && lenHtCm.trim() !== "" && !saving;
+
+  if (savedSuccess) {
+    return (
+      <section className="success-screen" role="status" aria-live="polite">
+        <CheckCircle2 size={64} aria-hidden="true" />
+        <h1 className="page-title">शाबाश! सहेज लिया गया</h1>
+        <p className="muted">{child.name_hi || child.name} का नया माप सुरक्षित हो गया है।</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="stack" style={{ paddingBottom: "88px" }} aria-labelledby="measure-form-title">
+      <div className="row-between">
+        <button
+          type="button"
+          className="secondary-btn"
+          onClick={onCancel}
+          style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+        >
+          <ArrowLeft size={18} aria-hidden="true" />
+          <span>रद्द करें</span>
+        </button>
+        <span className="info-pill">
+          {child.name_hi || child.name} ({ageMonths} माह)
+        </span>
+      </div>
+
+      <h1 id="measure-form-title" className="page-title">
+        माप दर्ज करें
+      </h1>
+
+      {/* Collapsed "कैसे मापें?" neutral guide */}
+      <div className="stack">
+        <button
+          type="button"
+          className="coach-toggle"
+          aria-expanded={showGuide}
+          onClick={() => setShowGuide((v) => !v)}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+            <HelpCircle size={18} aria-hidden="true" />
+            <span>कैसे मापें?</span>
+          </span>
+          {showGuide ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
+        </button>
+        {showGuide && (
+          <div className="coach-body">
+            {isUnder24m
+              ? "2 वर्ष से छोटे बच्चे को इन्फैंटोमीटर पर सीधा लिटाकर सिर और एड़ी मिलाकर लंबाई नापें।"
+              : "2 वर्ष या बड़े बच्चे को स्टैडियोमीटर पर सीधा खड़ा करके सिर, पीठ और एड़ी दीवार से मिलाकर ऊंचाई नापें।"}
+            {muacEligible
+              ? " बाएं हाथ के ऊपरी हिस्से के बीच में MUAC टेप से नापें।"
+              : " 6 माह से छोटे शिशु में MUAC नहीं लिया जाता।"}
+          </div>
+        )}
+      </div>
+
+      {/* Merged Voice + Form card */}
+      <div className="card stack">
+        <button
+          type="button"
+          className="secondary-btn"
+          onClick={handleVoiceCapture}
+          disabled={listening}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "8px",
+            background: "var(--brand-tint)",
+            color: "var(--brand-primary)",
+            boxShadow: "none",
+          }}
+        >
+          <Mic size={20} aria-hidden="true" />
+          <span>{listening ? "सुन रहे हैं..." : "बोलकर भरें"}</span>
+        </button>
+
+        {!showTypedVoice ? (
+          <button
+            type="button"
+            className="text-link-btn"
+            onClick={() => setShowTypedVoice(true)}
+          >
+            टाइप करके भरें
+          </button>
+        ) : (
+          <div className="row-between">
+            <input
+              type="text"
+              className="plain-input"
+              style={{ flex: 1 }}
+              value={voiceText}
+              onChange={(e) => setVoiceText(e.target.value)}
+              placeholder="उदा: वजन 7.4 किलो, लंबाई 74 सेमी"
+            />
+            <button type="button" className="secondary-btn" onClick={handleApplyTranscript}>
+              भरें
+            </button>
+          </div>
+        )}
+      </div>
+
+      <form id="measurement-form" onSubmit={handleSubmit} className="card stack">
+        <label className="field">
+          <span>वजन *</span>
+          <div className="input-wrap">
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.1"
+              min="1.0"
+              max="35.0"
+              required
+              value={weightKg}
+              onChange={(e) => {
+                setWeightKg(e.target.value);
+                setGuardianWarnings([]);
+              }}
+            />
+            <span className="input-unit">किग्रा</span>
+          </div>
+          {prevMeas?.weight_kg != null && (
+            <span className="muted">
+              पिछली बार: {prevMeas.weight_kg} किग्रा{prevDateLabel ? ` · ${prevDateLabel}` : ""}
+            </span>
+          )}
+        </label>
+
+        <label className="field">
+          <span>{isUnder24m ? "लिटाकर लंबाई *" : "खड़े होकर ऊंचाई *"}</span>
+          <div className="input-wrap">
+            <input
+              type="number"
+              inputMode="decimal"
+              step="0.1"
+              min="40.0"
+              max="130.0"
+              required
+              value={lenHtCm}
+              onChange={(e) => {
+                setLenHtCm(e.target.value);
+                setGuardianWarnings([]);
+              }}
+            />
+            <span className="input-unit">सेमी</span>
+          </div>
+          {prevMeas?.len_ht_cm != null && (
+            <span className="muted">
+              पिछली बार: {prevMeas.len_ht_cm} सेमी{prevDateLabel ? ` · ${prevDateLabel}` : ""}
+            </span>
+          )}
+        </label>
+
+        {muacEligible && (
+          <label className="field">
+            <span>MUAC</span>
+            <div className="input-wrap">
+              <input
+                type="number"
+                inputMode="decimal"
+                step="0.1"
+                min="7.0"
+                max="25.0"
+                value={muacCm}
+                onChange={(e) => setMuacCm(e.target.value)}
+              />
+              <span className="input-unit">सेमी</span>
+            </div>
+            {prevMeas?.muac_cm != null && (
+              <span className="muted">
+                पिछली बार: {prevMeas.muac_cm} सेमी{prevDateLabel ? ` · ${prevDateLabel}` : ""}
+              </span>
+            )}
+          </label>
+        )}
+
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={oedema}
+            onChange={(e) => setOedema(e.target.checked)}
+          />
+          <span>दोनों पैरों में सूजन है</span>
+        </label>
+
+        {errors.length > 0 && (
+          <div className="error-box" role="alert">
+            {errors.map((err, i) => (
+              <p key={i} style={{ margin: 0 }}>{err}</p>
+            ))}
+          </div>
+        )}
+
+        {guardianWarnings.length > 0 && (
+          <div className="warning-box" role="alert">
+            <strong>डेटा जांच:</strong>
+            {guardianWarnings.map((w, i) => (
+              <p key={i} style={{ margin: "4px 0 0" }}>{w}</p>
+            ))}
+            <p className="muted" style={{ marginTop: "4px" }}>
+              यदि माप सही है तो नीचे से दोबारा सहेजें।
+            </p>
+          </div>
+        )}
+      </form>
+
+      <div className="sticky-bar">
+        <button
+          type="submit"
+          form="measurement-form"
+          className="primary-btn"
+          disabled={!canSubmit}
+          style={!canSubmit ? { opacity: 0.55, cursor: "not-allowed" } : undefined}
+        >
+          {saving
+            ? "सहेजा जा रहा है..."
+            : guardianWarnings.length > 0
+              ? "हाँ, माप सही है — सहेजें"
+              : "माप सहेजें"}
+        </button>
+      </div>
+    </section>
+  );
+}
