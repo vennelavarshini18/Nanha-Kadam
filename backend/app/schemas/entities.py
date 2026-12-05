@@ -82,6 +82,19 @@ class MeasurementRead(BaseModel):
     deleted_at:Optional[datetime] = None
 
 
+class ReferralCreate(BaseModel):
+    child_id: str = Field(..., pattern=r"^chd_[A-Za-z0-9_-]+$")
+    criteria: str = Field(..., min_length=2, max_length=120)
+    facility_id: Optional[str] = Field(default="fac_nrc_01", max_length=64)
+    status: ReferralStatus = ReferralStatus.GENERATED
+
+
+class ReferralStatusUpdate(BaseModel):
+    status: ReferralStatus
+    admitted_on: Optional[date] = None
+    discharged_on: Optional[date] = None
+
+
 class ReferralRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import html
 import uuid
 from datetime import date, datetime, timezone
 from typing import Optional, Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from app.models.core import (
@@ -14,6 +16,7 @@ from app.models.core import (
     AshaNote,
     Attendance,
     Child,
+    Facility,
     Illness,
     Immunisation,
     Measurement,
@@ -26,7 +29,8 @@ from app.models.core import (
     Visit,
 )
 from app.models.derived import WardMetricsWeekly
-from app.models.enums import ActionStatus, Role
+from app.models.enums import ActionStatus, ReferralStatus, Role
+from app.models.hero import ReferralEvent
 from app.schemas import (
     ActionDoneRequest,
     ActionRead,
@@ -42,7 +46,9 @@ from app.schemas import (
     MeasurementCreate,
     MeasurementRead,
     QueueItemRead,
+    ReferralCreate,
     ReferralRead,
+    ReferralStatusUpdate,
     RiskEvaluateRequest,
     RiskEvaluateResponse,
     RiskRead,
@@ -684,6 +690,175 @@ def list_referrals(
         q = q.filter(Referral.ward_id == scoped_ward)
     rows = q.order_by(Referral.created.desc()).all()
     return [ReferralRead.model_validate(r) for r in rows]
+
+
+@api_router.post(
+    "/referral",
+    response_model=ReferralRead,
+    status_code=status.HTTP_201_CREATED,
+    tags=["referrals"],
+)
+def create_referral(
+    payload: ReferralCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ReferralRead:
+    child = db.get(Child, payload.child_id)
+    if child is None or child.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Child not found")
+    enforce_ward_scope(current_user, child.ward_id)
+
+    now_utc = datetime.now(timezone.utc)
+    ref_id = f"ref_{uuid.uuid4().hex[:10]}"
+    ref = Referral(
+        ref_id=ref_id,
+        child_id=child.child_id,
+        ward_id=child.ward_id,
+        facility_id=payload.facility_id,
+        created=now_utc,
+        criteria=payload.criteria,
+        status=payload.status.value,
+        client_uuid=str(uuid.uuid4()),
+        updated_at=now_utc,
+        version=1,
+    )
+    db.add(ref)
+    db.flush()
+    db.add(
+        ReferralEvent(
+            event_id=f"rev_{uuid.uuid4().hex[:10]}",
+            ref_id=ref_id,
+            ts=now_utc,
+            status=payload.status.value,
+            actor=current_user.user_id,
+        )
+    )
+    db.commit()
+    db.refresh(ref)
+    return ReferralRead.model_validate(ref)
+
+
+@api_router.patch(
+    "/referral/{ref_id}/status",
+    response_model=ReferralRead,
+    tags=["referrals"],
+)
+def update_referral_status(
+    ref_id: str,
+    payload: ReferralStatusUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ReferralRead:
+    ref = db.get(Referral, ref_id)
+    if ref is None or ref.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Referral not found")
+    enforce_ward_scope(current_user, ref.ward_id)
+
+    now_utc = datetime.now(timezone.utc)
+    ref.status = payload.status.value
+    if payload.admitted_on is not None:
+        ref.admitted_on = payload.admitted_on
+    elif payload.status == ReferralStatus.ADMITTED and ref.admitted_on is None:
+        ref.admitted_on = now_utc.date()
+
+    if payload.discharged_on is not None:
+        ref.discharged_on = payload.discharged_on
+    elif payload.status == ReferralStatus.DISCHARGED and ref.discharged_on is None:
+        ref.discharged_on = now_utc.date()
+
+    ref.version += 1
+    ref.updated_at = now_utc
+    db.add(
+        ReferralEvent(
+            event_id=f"rev_{uuid.uuid4().hex[:10]}",
+            ref_id=ref.ref_id,
+            ts=now_utc,
+            status=payload.status.value,
+            actor=current_user.user_id,
+        )
+    )
+    db.commit()
+    db.refresh(ref)
+    return ReferralRead.model_validate(ref)
+
+
+@api_router.get(
+    "/referral/{ref_id}/slip",
+    response_class=HTMLResponse,
+    tags=["referrals"],
+)
+def get_referral_slip(
+    ref_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    ref = db.get(Referral, ref_id)
+    if ref is None or ref.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Referral not found")
+    enforce_ward_scope(current_user, ref.ward_id)
+
+    child = db.get(Child, ref.child_id)
+    facility = db.get(Facility, ref.facility_id) if ref.facility_id else None
+    latest_meas = (
+        db.query(Measurement)
+        .filter(Measurement.child_id == ref.child_id, Measurement.deleted_at.is_(None))
+        .order_by(Measurement.date.desc())
+        .first()
+    )
+
+    child_name = html.escape((child.name_hi or child.name or ref.child_id) if child else ref.child_id)
+    sex_hi = "बालिका" if (child and child.sex == "F") else "बालक"
+    age_m = round(max(0, (ref.created.date() - child.dob).days) / 30.4375, 1) if child else 0
+    fac_name = html.escape((facility.name_hi or facility.name) if facility else "जिला पोषण पुनर्वास केंद्र (NRC)")
+    meas_line = (
+        f"वजन: {latest_meas.weight_kg} किग्रा | लंबाई/ऊंचाई: {latest_meas.len_ht_cm} सेमी"
+        + (f" | MUAC: {latest_meas.muac_cm} सेमी" if latest_meas.muac_cm is not None else "")
+        + (f" | WHZ: {latest_meas.z_wfh}" if latest_meas.z_wfh is not None else "")
+        if latest_meas
+        else "नवीनतम माप उपलब्ध नहीं"
+    )
+    status_hi_map = {
+        "GENERATED": "पर्ची तैयार",
+        "SENT": "भेजा गया",
+        "ADMITTED": "भर्ती",
+        "DISCHARGED": "छुट्टी",
+    }
+    status_hi = status_hi_map.get(ref.status, ref.status)
+
+    page = f"""<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8" />
+  <title>NRC रेफरल पर्ची — {child_name}</title>
+  <style>
+    body {{ font-family: 'Noto Sans Devanagari', sans-serif; max-width: 680px; margin: 24px auto; padding: 16px; color: #1f2937; }}
+    .slip {{ border: 2px solid #991b1b; border-radius: 12px; padding: 20px; }}
+    h1 {{ margin: 0 0 6px; color: #991b1b; font-size: 22px; }}
+    .meta {{ color: #4b5563; font-size: 14px; margin-bottom: 16px; }}
+    .row {{ margin: 10px 0; font-size: 16px; }}
+    .badge {{ display: inline-block; padding: 4px 10px; border-radius: 999px; background: #fee2e2; color: #991b1b; font-weight: 600; }}
+    @media print {{ .no-print {{ display: none; }} }}
+  </style>
+</head>
+<body>
+  <div class="slip">
+    <h1>नन्हा कदम — पोषण पुनर्वास केंद्र (NRC) रेफरल पर्ची</h1>
+    <div class="meta">रेफरल आईडी: {html.escape(ref.ref_id)} · दिनांक: {ref.created.date().isoformat()} · स्थिति: <span class="badge">{status_hi}</span></div>
+    <div class="row"><strong>बच्चे का नाम:</strong> {child_name} ({sex_hi}, {age_m} माह)</div>
+    <div class="row"><strong>वार्ड:</strong> {html.escape(ref.ward_id or "-")}</div>
+    <div class="row"><strong>रेफरल केंद्र:</strong> {fac_name}</div>
+    <div class="row"><strong>माप विवरण:</strong> {html.escape(meas_line)}</div>
+    <div class="row"><strong>रेफरल कारण:</strong> {html.escape(ref.criteria)}</div>
+    <div class="row" style="margin-top:16px; font-size:14px; color:#374151;">
+      NRC में 14 दिन का विशेष इलाज, पोषण और माँ के रहने-खाने की निःशुल्क सुविधा उपलब्ध है।
+    </div>
+    <div class="no-print" style="margin-top:16px;">
+      <button onclick="window.print()" style="padding:10px 18px; font-size:15px; cursor:pointer;">प्रिंट / PDF सहेजें</button>
+    </div>
+  </div>
+</body>
+</html>"""
+    return HTMLResponse(content=page, status_code=200)
 
 
 @api_router.get(

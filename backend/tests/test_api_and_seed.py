@@ -298,3 +298,51 @@ def test_ward_queue_endpoint(test_client_and_session) -> None:
     assert ranks == sorted(ranks)
     assert isinstance(q["overdue_followups"], list)
     assert isinstance(q["scheduled_weighings"], list)
+
+
+def test_referral_lifecycle_and_hindi_slip(test_client_and_session) -> None:
+    client, SessionLocal = test_client_and_session
+    aww3_token = _login(client, "usr_aww_3")
+    headers = {"Authorization": f"Bearer {aww3_token}"}
+
+    children = client.get("/api/v1/children", headers=headers).json()
+    target_cid = children[0]["child_id"]
+
+    # 1. Create referral (GENERATED)
+    r_create = client.post(
+        "/api/v1/referral",
+        headers=headers,
+        json={
+            "child_id": target_cid,
+            "criteria": "SAM_WITH_COMPLICATIONS",
+            "facility_id": "fac_nrc_01",
+        },
+    )
+    assert r_create.status_code == 201, r_create.text
+    ref_data = r_create.json()
+    ref_id = ref_data["ref_id"]
+    assert ref_data["status"] == "GENERATED"
+
+    # 2. Transition GENERATED -> SENT -> ADMITTED -> DISCHARGED
+    for next_status in ("SENT", "ADMITTED", "DISCHARGED"):
+        r_upd = client.patch(
+            f"/api/v1/referral/{ref_id}/status",
+            headers=headers,
+            json={"status": next_status},
+        )
+        assert r_upd.status_code == 200, r_upd.text
+        assert r_upd.json()["status"] == next_status
+
+    # Verify ReferralEvent audit trail
+    from app.models.hero import ReferralEvent
+
+    with SessionLocal() as db:
+        events = db.query(ReferralEvent).filter(ReferralEvent.ref_id == ref_id).all()
+        assert [e.status for e in events] == ["GENERATED", "SENT", "ADMITTED", "DISCHARGED"]
+
+    # 3. Render printable Hindi HTML slip
+    r_slip = client.get(f"/api/v1/referral/{ref_id}/slip", headers=headers)
+    assert r_slip.status_code == 200
+    assert "text/html" in r_slip.headers["content-type"]
+    assert "पोषण पुनर्वास केंद्र (NRC) रेफरल पर्ची" in r_slip.text
+    assert "SAM_WITH_COMPLICATIONS" in r_slip.text
