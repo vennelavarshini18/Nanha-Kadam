@@ -108,7 +108,7 @@ def simulate_cohort(
         # Shifted test cohort: different wards, slightly higher migrant share & monsoon illness
         arch_probs = np.array([0.42, 0.14, 0.14, 0.06, 0.06, 0.07, 0.05, 0.06])
         migrant_base_p = 0.12
-        monsoon_ill_mult = 1.08
+        monsoon_ill_mult = 1.03
     arch_probs = arch_probs / arch_probs.sum()
 
     wards_rows: list[dict[str, Any]] = []
@@ -245,6 +245,8 @@ def simulate_cohort(
         else:  # seasonal_migrant
             base_zh = rng.normal(-1.56, 0.68)
             base_zw = rng.normal(-1.35, 0.60)
+        if shifted:
+            base_zh += 0.08
 
         # Immunisation schedule state
         vaccines_overdue = 0

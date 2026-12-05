@@ -103,6 +103,13 @@
 ### 4.5 Offline Analytical-Only Parquet Tables (Never Loaded into App DB or Dexie)
 - **`data/synth/hidden_truth/truth.parquet`**: `cohort` (`String`), `child_id` (`String`), `month` (`Int64`), `true_wfh_z` (`Float64`), `true_weight` (`Float64`), `archetype` (`String`).
 - **`data/synth/errors.parquet`**: `error_id` (`String`), `meas_id` (`String`), `child_id` (`String`), `ward_id` (`String`), `error_type` (`String`), `field` (`String`), `clean_value` (`String`), `corrupted_value` (`String`), `entered_at` (`String`).
+- **`ml/features.parquet`**: Child-month feature table (`52,000` rows, `34` columns; zero hidden-truth columns):
+  - Keys/Split: `child_id` (`String`), `ward_id` (`String`), `month` (`Int64`), `split` (`train` | `test`).
+  - Demographics/Context: `age_days` (`Int64`), `sex` (`String`), `lbw` (`Boolean`), `migrant_flag` (`Boolean`), `wealth_quintile` (`Int64`), `sanitation_improved` (`Boolean`), `water_safe` (`Boolean`), `bpl_card` (`Boolean`), `season` (`String`).
+  - Anthropometry/Drift: `weight_kg` (`Float64`), `len_ht_cm` (`Float64`), `muac_cm` (`Float64`), `oedema` (`Boolean`), `z_wfh` (`Float64`), `z_wfa` (`Float64`), `z_hfa` (`Float64`), `wt_gain_1m` (`Float64`), `wt_gain_2m` (`Float64`), `z_wfh_delta_1m` (`Float64`), `flatline_2m` (`Boolean`).
+  - Signals: `thr_missed_streak_family` (`Int64`), `hcm_attendance_rate` (`Float64`), `hcm_missed_streak` (`Int64`), `diarrhoea_14d` (`Boolean`), `fever_14d` (`Boolean`), `illness_count_60d` (`Int64`), `vaccines_overdue_cnt` (`Int64`).
+  - Labels/State: `is_currently_green_t` (`Boolean`), `y_mam_sam_30d` (`Int64`), `y_mam_sam_60d` (`Int64`).
+- **`ml/baseline.parquet`**: WHO-only baseline on the exact `test` split (`12,000` rows, `7` columns): `child_id` (`String`), `month` (`Int64`), `l1_class` (`NORMAL` | `MAM` | `SAM`), `pred_mam_sam_who` (`Int64`), `y_mam_sam_30d` (`Int64`), `y_mam_sam_60d` (`Int64`), `is_currently_green_t` (`Boolean`).
 
 ---
 
