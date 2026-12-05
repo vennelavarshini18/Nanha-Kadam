@@ -1,0 +1,260 @@
+[
+  {
+    "feature": "child_id",
+    "reason_hi": "बच्चे की विशिष्ट पहचान संख्या (रिकॉर्ड संदर्भ)।",
+    "direction": "protective",
+    "category": "metadata"
+  },
+  {
+    "feature": "ward_id",
+    "reason_hi": "आंगनवाड़ी वार्ड का पहचान कोड।",
+    "direction": "protective",
+    "category": "metadata"
+  },
+  {
+    "feature": "month",
+    "reason_hi": "निगरानी माह का क्रमांक।",
+    "direction": "protective",
+    "category": "metadata"
+  },
+  {
+    "feature": "split",
+    "reason_hi": "डेटासेट विभाजन (प्रशिक्षण या परीक्षण)।",
+    "direction": "protective",
+    "category": "metadata"
+  },
+  {
+    "feature": "age_days",
+    "reason_hi": "बच्चे की वर्तमान उम्र (दिनों में), जो वृद्धि जोखिम के संवेदनशील दौर को दर्शाती है।",
+    "direction": "positive_risk",
+    "category": "anthropometry"
+  },
+  {
+    "feature": "sex",
+    "reason_hi": "बच्चे का लिंग, जिसके आधार पर डब्ल्यूएचओ (WHO) मानक तय होते हैं।",
+    "direction": "protective",
+    "category": "anthropometry"
+  },
+  {
+    "feature": "lbw",
+    "reason_hi": "जन्म के समय वजन कम (2.5 किलो से कम) था, जिससे शुरुआती कुपोषण का खतरा बढ़ता है।",
+    "direction": "positive_risk",
+    "category": "anthropometry"
+  },
+  {
+    "feature": "migrant_flag",
+    "reason_hi": "परिवार काम के लिए बाहर जाता रहता है, जिससे नियमित पोषण और जांच छूटने का डर है।",
+    "direction": "positive_risk",
+    "category": "household"
+  },
+  {
+    "feature": "wealth_quintile",
+    "reason_hi": "परिवार की बेहतर आर्थिक स्थिति बच्चे के नियमित पोषण में मदद करती है।",
+    "direction": "protective",
+    "category": "household"
+  },
+  {
+    "feature": "sanitation_improved",
+    "reason_hi": "घर में स्वच्छ शौचालय की सुविधा होने से दस्त और संक्रमण का खतरा कम रहता है।",
+    "direction": "protective",
+    "category": "household"
+  },
+  {
+    "feature": "water_safe",
+    "reason_hi": "पीने का साफ पानी उपलब्ध होने से पेट के संक्रमण और कुपोषण से बचाव होता है।",
+    "direction": "protective",
+    "category": "household"
+  },
+  {
+    "feature": "bpl_card",
+    "reason_hi": "परिवार बीपीएल (BPL) श्रेणी में है, जिसे अतिरिक्त पोषण सहायता की जरूरत हो सकती है।",
+    "direction": "positive_risk",
+    "category": "household"
+  },
+  {
+    "feature": "weight_kg",
+    "reason_hi": "बच्चे का वर्तमान वजन सामान्य से कम है।",
+    "direction": "positive_risk",
+    "category": "anthropometry"
+  },
+  {
+    "feature": "len_ht_cm",
+    "reason_hi": "बच्चे की लंबाई या ऊंचाई उसकी उम्र के अनुपात में कम है।",
+    "direction": "positive_risk",
+    "category": "anthropometry"
+  },
+  {
+    "feature": "muac_cm",
+    "reason_hi": "बांह की गोलाई (MUAC) कम होने से शरीर में कमजोरी और कुपोषण का संकेत मिलता है।",
+    "direction": "positive_risk",
+    "category": "anthropometry"
+  },
+  {
+    "feature": "oedema",
+    "reason_hi": "बच्चे के दोनों पैरों में सूजन (ओडीमा) है, जो गंभीर कुपोषण का सीधा संकेत है।",
+    "direction": "positive_risk",
+    "category": "anthropometry"
+  },
+  {
+    "feature": "z_wfh",
+    "reason_hi": "लंबाई के अनुपात में वजन (WHZ) मानक से नीचे जा रहा है।",
+    "direction": "positive_risk",
+    "category": "anthropometry"
+  },
+  {
+    "feature": "z_wfa",
+    "reason_hi": "उम्र के अनुसार बच्चे का वजन (WAZ) कम है।",
+    "direction": "positive_risk",
+    "category": "anthropometry"
+  },
+  {
+    "feature": "z_hfa",
+    "reason_hi": "उम्र के अनुसार बच्चे की लंबाई (HAZ) कम है।",
+    "direction": "positive_risk",
+    "category": "anthropometry"
+  },
+  {
+    "feature": "wt_gain_1m",
+    "reason_hi": "पिछले 1 महीने में वजन में बहुत कम या शून्य बढ़ोतरी हुई है।",
+    "direction": "positive_risk",
+    "category": "velocity"
+  },
+  {
+    "feature": "wt_gain_2m",
+    "reason_hi": "पिछले 2 महीनों में वजन बढ़ोतरी डब्ल्यूएचओ (WHO) की न्यूनतम दर से कम रही है।",
+    "direction": "positive_risk",
+    "category": "velocity"
+  },
+  {
+    "feature": "z_wfh_delta_1m",
+    "reason_hi": "पिछले महीने की तुलना में वजन-लंबाई स्कोर (z-score) में गिरावट आई है।",
+    "direction": "positive_risk",
+    "category": "velocity"
+  },
+  {
+    "feature": "flatline_2m",
+    "reason_hi": "पिछले 2 महीनों से बच्चे का वजन नहीं बढ़ा है।",
+    "direction": "positive_risk",
+    "category": "velocity"
+  },
+  {
+    "feature": "thr_missed_streak_family",
+    "reason_hi": "परिवार द्वारा लगातार पोषाहार (THR) नहीं लिया गया है।",
+    "direction": "positive_risk",
+    "category": "service_delivery"
+  },
+  {
+    "feature": "hcm_attendance_rate",
+    "reason_hi": "केंद्र पर नियमित उपस्थिति और गर्म पका भोजन (HCM) लेने से बच्चा सुरक्षित रहता है।",
+    "direction": "protective",
+    "category": "service_delivery"
+  },
+  {
+    "feature": "hcm_missed_streak",
+    "reason_hi": "केंद्र पर लगातार गर्म पका भोजन (HCM) छूटा है।",
+    "direction": "positive_risk",
+    "category": "service_delivery"
+  },
+  {
+    "feature": "diarrhoea_14d",
+    "reason_hi": "हाल के 14 दिनों में दस्त की शिकायत रही है।",
+    "direction": "positive_risk",
+    "category": "illness"
+  },
+  {
+    "feature": "fever_14d",
+    "reason_hi": "हाल के 14 दिनों में बच्चे को बुखार आया है।",
+    "direction": "positive_risk",
+    "category": "illness"
+  },
+  {
+    "feature": "illness_count_60d",
+    "reason_hi": "पिछले 60 दिनों में बच्चा कई बार बीमार पड़ा है।",
+    "direction": "positive_risk",
+    "category": "illness"
+  },
+  {
+    "feature": "vaccines_overdue_cnt",
+    "reason_hi": "बच्चे के निर्धारित टीके समय से बकाया (छूटे हुए) हैं।",
+    "direction": "positive_risk",
+    "category": "service_delivery"
+  },
+  {
+    "feature": "season",
+    "reason_hi": "मानसून या गर्मी के मौसम में दस्त और संक्रमण से वजन घटने का खतरा बढ़ता है।",
+    "direction": "positive_risk",
+    "category": "household"
+  },
+  {
+    "feature": "is_currently_green_t",
+    "reason_hi": "बच्चा वर्तमान में सामान्य (हरा) श्रेणी में है।",
+    "direction": "protective",
+    "category": "anthropometry"
+  },
+  {
+    "feature": "y_mam_sam_30d",
+    "reason_hi": "आने वाले 30 दिनों में कुपोषण में जाने की संभावना।",
+    "direction": "positive_risk",
+    "category": "metadata"
+  },
+  {
+    "feature": "y_mam_sam_60d",
+    "reason_hi": "आने वाले 60 दिनों में कुपोषण में जाने की संभावना।",
+    "direction": "positive_risk",
+    "category": "metadata"
+  },
+  {
+    "feature": "L1_SAM_WHZ",
+    "reason_hi": "लंबाई के अनुसार वजन -3 SD से कम है (गंभीर कुपोषण — लाल श्रेणी)।",
+    "direction": "positive_risk",
+    "category": "l1_l2_flag"
+  },
+  {
+    "feature": "L1_SAM_MUAC",
+    "reason_hi": "बांह की गोलाई (MUAC) 11.5 सेमी से कम है (गंभीर कुपोषण — लाल श्रेणी)।",
+    "direction": "positive_risk",
+    "category": "l1_l2_flag"
+  },
+  {
+    "feature": "L1_SAM_OEDEMA",
+    "reason_hi": "दोनों पैरों में सूजन (ओडीमा) है (गंभीर कुपोषण — लाल श्रेणी)।",
+    "direction": "positive_risk",
+    "category": "l1_l2_flag"
+  },
+  {
+    "feature": "L1_MAM_WHZ",
+    "reason_hi": "लंबाई के अनुसार वजन -2 SD से -3 SD के बीच है (मध्यम कुपोषण)।",
+    "direction": "positive_risk",
+    "category": "l1_l2_flag"
+  },
+  {
+    "feature": "L1_MAM_MUAC",
+    "reason_hi": "बांह की गोलाई (MUAC) 11.5 से 12.4 सेमी के बीच है (मध्यम कुपोषण)।",
+    "direction": "positive_risk",
+    "category": "l1_l2_flag"
+  },
+  {
+    "feature": "L2_FLATLINE",
+    "reason_hi": "लगातार दो माप में बच्चे का वजन नहीं बढ़ा है (वजन ठहराव अलर्ट)।",
+    "direction": "positive_risk",
+    "category": "l1_l2_flag"
+  },
+  {
+    "feature": "L2_SILENT_DROPOFF",
+    "reason_hi": "बच्चे का मासिक वजन और पोषाहार (THR) लगातार छूटा है।",
+    "direction": "positive_risk",
+    "category": "l1_l2_flag"
+  },
+  {
+    "feature": "L2_MISSED_VACCINE",
+    "reason_hi": "बच्चे का एक या अधिक जरूरी टीका समय से छूटा हुआ है।",
+    "direction": "positive_risk",
+    "category": "l1_l2_flag"
+  },
+  {
+    "feature": "L2_HCM_DROPOFF",
+    "reason_hi": "बच्चा लगातार 5 दिनों से केंद्र पर गर्म पके भोजन (HCM) के लिए नहीं आया है।",
+    "direction": "positive_risk",
+    "category": "l1_l2_flag"
+  }
+]

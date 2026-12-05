@@ -1,0 +1,206 @@
+{
+  "practice_cases": [
+    {
+      "case_id": "ABHYAS_CASE_01_0_6M",
+      "is_practice": true,
+      "age_pillar": "0–6m",
+      "age_band": "0_6M",
+      "child": {
+        "child_id": "chd_prac_01",
+        "name": "Gudiya",
+        "name_hi": "गुड़िया (अभ्यास)",
+        "sex": "F",
+        "age_months": 2,
+        "age_days": 62,
+        "birth_wt_kg": 2.1,
+        "lbw": true,
+        "weight_kg": 3.4,
+        "len_ht_cm": 53.0,
+        "meas_type": "LENGTH",
+        "muac_cm": null,
+        "oedema": false
+      },
+      "title_hi": "अभ्यास केस 1 (0–6 माह): कम वजन वाला नवजात शिशु",
+      "scenario_hi": "गुड़िया 2 महीने की बच्ची है जिसका जन्म के समय वजन 2.1 किलो (LBW) था। माँ बताती हैं कि दादी के कहने पर दिन में दो बार पानी और घुट्टी भी दे रही हैं। वर्तमान वजन 3.4 किलो और लंबाई 53.0 सेमी है।",
+      "expected_tier": "YELLOW",
+      "expected_action_codes": [
+        "ACT_0_6M_YELLOW_MAM_WHZ"
+      ],
+      "recommended_script_id": "SUN_01_EBF_0_6M",
+      "teaching_point_hi": "6 महीने से छोटे शिशु में MUAC नहीं नापा जाता; कम जन्म वजन (LBW) वाले शिशु को केवल स्तनपान और कंगारू मदर केयर की सलाह देनी चाहिए।"
+    },
+    {
+      "case_id": "ABHYAS_CASE_02_6_12M",
+      "is_practice": true,
+      "age_pillar": "6–12m",
+      "age_band": "6_24M",
+      "child": {
+        "child_id": "chd_prac_02",
+        "name": "Ansh",
+        "name_hi": "अंश (अभ्यास)",
+        "sex": "M",
+        "age_months": 8,
+        "age_days": 244,
+        "birth_wt_kg": 2.8,
+        "lbw": false,
+        "weight_kg": 7.1,
+        "len_ht_cm": 68.5,
+        "meas_type": "LENGTH",
+        "muac_cm": 12.6,
+        "oedema": false,
+        "comp_feed_started": false,
+        "overdue_vaccines": ["OPV-3", "PENTA-3"]
+      },
+      "title_hi": "अभ्यास केस 2 (6–12 माह): ऊपरी आहार शुरू न होना और छूटा टीका",
+      "scenario_hi": "अंश 8 महीने का लड़का है। अभी तक उसे केवल माँ का दूध ही मिल रहा है, घर का गाढ़ा ऊपरी आहार शुरू नहीं हुआ है। उसका 14 सप्ताह का पेंटा-3 और ओपीवी-3 टीका भी छूटा हुआ है।",
+      "expected_tier": "YELLOW",
+      "expected_action_codes": [
+        "ACT_6_24M_YELLOW_MISSED_VACCINE"
+      ],
+      "recommended_script_id": "SUN_02_COMP_FEED_6_8M",
+      "teaching_point_hi": "6 महीने पूरे होते ही गाढ़ा ऊपरी आहार शुरू करना अनिवार्य है और छूटे हुए टीके अगले VHND सत्र में लगवाने चाहिए।"
+    },
+    {
+      "case_id": "ABHYAS_CASE_03_12_24M",
+      "is_practice": true,
+      "age_pillar": "12–24m",
+      "age_band": "6_24M",
+      "child": {
+        "child_id": "chd_prac_03",
+        "name": "Kavya",
+        "name_hi": "काव्या (अभ्यास)",
+        "sex": "F",
+        "age_months": 19,
+        "age_days": 578,
+        "birth_wt_kg": 2.7,
+        "lbw": false,
+        "weight_kg": 8.6,
+        "prev_weight_kg": 8.6,
+        "len_ht_cm": 77.5,
+        "meas_type": "LENGTH",
+        "muac_cm": 12.2,
+        "oedema": false
+      },
+      "title_hi": "अभ्यास केस 3 (12–24 माह): लगातार 2 माह वजन ठहराव (Flatline)",
+      "scenario_hi": "19 महीने की काव्या का वजन पिछले महीने भी 8.6 किलो था और इस महीने भी 8.6 किलो ही है। बांह की गोलाई (MUAC) 12.2 सेमी है। सामान्य ऐप इसे हरी श्रेणी दिखा सकता है, लेकिन वजन ठहराव के कारण यह पीली (YELLOW) श्रेणी है।",
+      "expected_tier": "YELLOW",
+      "expected_action_codes": [
+        "ACT_6_24M_YELLOW_FLATLINE",
+        "ACT_6_24M_YELLOW_MAM_MUAC"
+      ],
+      "recommended_script_id": "SUN_06_FLATLINE_RECOVERY",
+      "teaching_point_hi": "लगातार 2 महीने वजन न बढ़ना और MUAC 12.2 सेमी होना शुरुआती खतरे का संकेत है—तुरंत गृह भेंट और पोषाहार परामर्श करें।"
+    },
+    {
+      "case_id": "ABHYAS_CASE_04_36_72M",
+      "is_practice": true,
+      "age_pillar": "36–72m",
+      "age_band": "36_72M",
+      "child": {
+        "child_id": "chd_prac_04",
+        "name": "Deepak",
+        "name_hi": "दीपक (अभ्यास)",
+        "sex": "M",
+        "age_months": 48,
+        "age_days": 1461,
+        "birth_wt_kg": 2.9,
+        "lbw": false,
+        "weight_kg": 13.8,
+        "len_ht_cm": 98.0,
+        "meas_type": "HEIGHT",
+        "muac_cm": 13.4,
+        "oedema": false,
+        "hcm_missed_streak": 5,
+        "symptoms": ["FEVER"]
+      },
+      "title_hi": "अभ्यास केस 4 (36–72 माह): 5 दिन केंद्र से अनुपस्थित और तेज बुखार",
+      "scenario_hi": "4 साल का दीपक लगातार 5 दिनों से आंगनवाड़ी केंद्र पर गर्म पके भोजन (HCM) के लिए नहीं आया है। पड़ोसी से पता चला कि उसे कल से बुखार है।",
+      "expected_tier": "YELLOW",
+      "expected_action_codes": [
+        "ACT_36_72M_YELLOW_HCM_ABSENCE_5D"
+      ],
+      "recommended_script_id": "SUN_08_PRESCHOOL_HCM_3_6Y",
+      "teaching_point_hi": "3–6 वर्ष के बच्चे का लगातार 5 दिन गर्म पके भोजन (HCM) से अनुपस्थित रहना ऑटोमेटिक गृह भेंट अलर्ट बनाता है।"
+    }
+  ],
+  "spot_the_error_quiz": [
+    {
+      "quiz_id": "QUIZ_01_SHRINKING_HEIGHT",
+      "error_type": "SHRINKING_HEIGHT",
+      "question_hi": "पिछले महीने 11 महीने के बच्चे की लंबाई 68.0 सेमी दर्ज थी। इस महीने दर्ज करते समय 62.0 सेमी टाइप हो गया। आपको क्या करना चाहिए?",
+      "options_hi": [
+        "62.0 सेमी को ही सेव कर दें",
+        "दोबारा सही लंबाई मापें क्योंकि बच्चे की लंबाई कभी घटती नहीं है",
+        "लंबाई को खाली छोड़ दें",
+        "पिछले महीने का रिकॉर्ड डिलीट कर दें"
+      ],
+      "correct_option_index": 1,
+      "explanation_hi": "बच्चे की लंबाई या ऊंचाई कभी कम नहीं होती। 68.0 से 62.0 सेमी होना माप या टाइपिंग की गलती है, इसलिए तुरंत दोबारा लंबाई मापकर सही मान दर्ज करें।"
+    },
+    {
+      "quiz_id": "QUIZ_02_DECIMAL_SHIFT",
+      "error_type": "DECIMAL_SHIFT",
+      "question_hi": "10 महीने के बच्चे का वजन दर्ज करते समय स्क्रीन पर 75.0 किलो दिख रहा है। यह किस प्रकार की त्रुटि है?",
+      "options_hi": [
+        "बच्चे का वजन बिल्कुल सही है",
+        "दशमलव की गलती (7.5 किलो की जगह 75.0 किलो)",
+        "बच्चे को तुरंत एनआरसी भेजना चाहिए",
+        "मशीन खराब नहीं है, आगे बढ़ें"
+      ],
+      "correct_option_index": 1,
+      "explanation_hi": "10 महीने के बच्चे का वजन लगभग 7.5 किलो होता है, 75.0 किलो नहीं। दशमलव (decimal) छूटने से डेटा खराब होता है—हमेशा 7.5 किलो जैसा सही मान जांचकर सेव करें।"
+    },
+    {
+      "quiz_id": "QUIZ_03_MUAC_UNDER_6M",
+      "error_type": "INVALID_MUAC_AGE",
+      "question_hi": "एक 3 महीने के शिशु की मासिक जांच में बांह की गोलाई (MUAC) टेप से मापकर ऐप में भरने की कोशिश की जा रही है। सही नियम क्या है?",
+      "options_hi": [
+        "3 महीने के शिशु का MUAC जरूर भरें",
+        "MUAC केवल 6 महीने (180 दिन) या उससे बड़े बच्चों में ही मापा जाता है",
+        "MUAC केवल लड़कों का मापा जाता है",
+        "MUAC हर हफ्ते मापना अनिवार्य है"
+      ],
+      "correct_option_index": 1,
+      "explanation_hi": "WHO और MoHFW दिशानिर्देशों के अनुसार MUAC केवल 6 महीने और उससे बड़े बच्चों के लिए मान्य है। 6 महीने से छोटे शिशुओं में वजन और लंबाई पर ध्यान दें।"
+    },
+    {
+      "quiz_id": "QUIZ_04_STANDING_UNDER_24M",
+      "error_type": "WRONG_MEAS_POSTURE",
+      "question_hi": "14 महीने के आरव की लंबाई/ऊंचाई मापने का सही तरीका क्या है?",
+      "options_hi": [
+        "दीवार के सहारे खड़ा करके (Standing Height)",
+        "इन्फैंटोमीटर पर लिटाकर (Recumbent Length)",
+        "गोद में उठाकर",
+        "बैठाकर"
+      ],
+      "correct_option_index": 1,
+      "explanation_hi": "24 महीने (2 वर्ष) से छोटे सभी बच्चों की लंबाई हमेशा लिटाकर (Recumbent Length) मापी जाती है। 24 महीने या उससे बड़े बच्चों की ऊंचाई खड़ी अवस्था में मापी जाती है।"
+    },
+    {
+      "quiz_id": "QUIZ_05_0_7_CM_OFFSET",
+      "error_type": "LENGTH_HEIGHT_CONVERSION",
+      "question_hi": "यदि किसी 18 महीने के बच्चे को लिटाने के बजाय गलती से खड़ा करके मापा गया और ऊंचाई 78.0 सेमी आई, तो WHO मानक के अनुसार उसकी सही लिटाई हुई लंबाई कितनी मानी जाएगी?",
+      "options_hi": [
+        "78.0 सेमी",
+        "77.3 सेमी (0.7 सेमी घटाकर)",
+        "78.7 सेमी (0.7 सेमी जोड़कर)",
+        "80.0 सेमी"
+      ],
+      "correct_option_index": 2,
+      "explanation_hi": "लिटाकर मापी गई लंबाई, खड़ी ऊंचाई से 0.7 सेमी अधिक होती है। इसलिए 24 महीने से छोटे बच्चे को खड़ा मापने पर 0.7 सेमी जोड़ते हैं (78.0 + 0.7 = 78.7 सेमी)।"
+    },
+    {
+      "quiz_id": "QUIZ_06_OEDEMA_RED_LINE",
+      "error_type": "OEDEMA_TRIAGE",
+      "question_hi": "एक बच्चे का वजन सामान्य दिख रहा है (WHZ -1.2), लेकिन उसके दोनों पैरों के ऊपर अंगूठे से दबाने पर गड्ढा (पिटिंग ओडीमा) बन रहा है। उसकी श्रेणी क्या होगी?",
+      "options_hi": [
+        "हरा (GREEN) क्योंकि वजन ठीक है",
+        "पीला (YELLOW)",
+        "लाल (RED — SAM) और तुरंत एनआरसी रेफरल",
+        "केवल अगले महीने दोबारा देखें"
+      ],
+      "correct_option_index": 2,
+      "explanation_hi": "दोनों पैरों में पिटिंग सूजन (ओडीमा) होने पर WHZ या MUAC चाहे जो भी हो, बच्चा तुरंत गंभीर कुपोषण (RED / SAM) श्रेणी में आता है और उसे 24 घंटे में एनआरसी रेफर करना अनिवार्य है।"
+    }
+  ]
+}

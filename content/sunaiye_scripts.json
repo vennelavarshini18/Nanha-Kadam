@@ -1,0 +1,92 @@
+[
+  {
+    "script_id": "SUN_01_EBF_0_6M",
+    "age_band": "0_6M",
+    "condition_tag": "EXCLUSIVE_BREASTFEEDING",
+    "title_hi": "पहले 6 महीने: सिर्फ माँ का दूध",
+    "script_hi": "नमस्ते बहन, आपका बच्चा अभी छह महीने से छोटा है। इस उम्र में बच्चे के लिए माँ का दूध ही पूरा भोजन और पूरा पानी है। गर्मी में भी ऊपर से पानी, घुट्टी, शहद या गाय-भैंस का दूध बिल्कुल न दें। बाहर का पानी या बोतल देने से बच्चे के पेट में संक्रमण और दस्त हो सकते हैं, जिससे वजन घटने लगता है। दिन और रात में जब भी बच्चा मांगे, कम से कम 8 से 10 बार दोनों तरफ से दूध पिलाएँ। माँ का गाढ़ा पीला दूध और नियमित स्तनपान बच्चे को ताकत देता है और बीमारियों से बचाता है।",
+    "key_takeaway_hi": "6 महीने तक सिर्फ माँ का दूध — पानी, घुट्टी या ऊपर का दूध बिल्कुल नहीं।",
+    "source": "National Guidelines on Infant and Young Child Feeding (IYCF), MoHFW",
+    "source_citation": "MoHFW IYCF Guidelines, Section 2.1: Exclusive Breastfeeding 0-6 Months"
+  },
+  {
+    "script_id": "SUN_02_COMP_FEED_6_8M",
+    "age_band": "6_24M",
+    "condition_tag": "COMPLEMENTARY_FEEDING_START",
+    "title_hi": "6 महीने पूरे: ऊपरी आहार की शुरुआत",
+    "script_hi": "बधाई हो बहन, आपका बच्चा अब छह महीने का हो गया है। अब केवल माँ के दूध से बच्चे की पूरी भूख नहीं मिटेगी, इसलिए आज से ही घर का बना गाढ़ा ऊपरी आहार शुरू करें। शुरुआत में दो से तीन चम्मच अच्छी तरह मसली हुई दाल, खिचड़ी, दलिया या मसला हुआ केला दें। ध्यान रहे कि खाना पानी जैसा पतला न हो—चम्मच से गिराने पर धीरे से गिरे, इतना गाढ़ा रखें। उसमें आधा चम्मच घी या तेल जरूर मिलाएँ ताकि बच्चे को पूरी ताकत मिले। साथ में माँ का दूध दो साल तक जारी रखें।",
+    "key_takeaway_hi": "6 महीने पूरे होते ही गाढ़ा ऊपरी आहार शुरू करें और उसमें आधा चम्मच घी/तेल मिलाएँ।",
+    "source": "National Guidelines on Infant and Young Child Feeding (IYCF), MoHFW",
+    "source_citation": "MoHFW IYCF Guidelines, Section 3.1: Timely Initiation of Complementary Feeding"
+  },
+  {
+    "script_id": "SUN_03_DIARRHOEA_FEEDING",
+    "age_band": "6_24M",
+    "condition_tag": "DIARRHOEA_RECOVERY",
+    "title_hi": "दस्त के दौरान और बाद में पोषण व ओआरएस",
+    "script_hi": "बहन, बच्चे को दस्त होने पर खाना या दूध बिल्कुल बंद न करें। दस्त में शरीर का पानी और ताकत तेजी से कम होती है। हर पतले दस्त के बाद साफ चम्मच से ओआरएस (ORS) का घोल थोड़ा-थोड़ा पिलाएँ और स्वास्थ्य कार्यकर्ता से मिली जिंक की गोली पूरे 14 दिन तक दें। बच्चे को बार-बार माँ का दूध और नरम खिचड़ी या दही-चावल देते रहें। जब दस्त ठीक हो जाए, तो अगले दो हफ्ते तक रोज़ाना एक अतिरिक्त कटोरी गाढ़ा खाना खिलाएँ ताकि कम हुआ वजन जल्दी वापस बढ़ सके।",
+    "key_takeaway_hi": "दस्त में ओआरएस + 14 दिन जिंक दें, दूध व खाना बंद न करें, और ठीक होने पर एक अतिरिक्त बार खिलाएँ।",
+    "source": "MoHFW Intensified Diarrhoea Control Fortnight (IDCF) & IYCF Guidelines",
+    "source_citation": "MoHFW IDCF Operational Guidelines: ORS, Zinc, and Continued Feeding"
+  },
+  {
+    "script_id": "SUN_04_HANDWASH_WATER",
+    "age_band": "6_24M",
+    "condition_tag": "HYGIENE_SAFE_WATER",
+    "title_hi": "साफ हाथ और सुरक्षित पानी से बीमारी से बचाव",
+    "script_hi": "बहन, कई बार बच्चे को अच्छा खाना मिलने के बाद भी बार-बार दस्त या बुखार के कारण वजन नहीं बढ़ पाता। इसका बड़ा कारण गंदे हाथ या असुरक्षित पानी होता है। बच्चे को खाना खिलाने से पहले, खाना बनाने से पहले और बच्चे का मल साफ करने के बाद अपने हाथ साबुन और साफ पानी से कम से कम बीस सेकंड जरूर धोएँ। बच्चे के पीने का पानी साफ बर्तन में ढककर रखें और उबला या स्वच्छ पानी ही पिलाएँ। साफ-सफाई रखने से बच्चा बीमार कम पड़ेगा और तेजी से बढ़ेगा।",
+    "key_takeaway_hi": "खाना खिलाने से पहले साबुन से हाथ धोएँ और ढका हुआ साफ पानी ही पिलाएँ।",
+    "source": "Mission Saksham Anganwadi and Poshan 2.0 Scheme Guidelines, MoWCD",
+    "source_citation": "Poshan 2.0 Guidelines: WASH, Safe Drinking Water and Hygiene Counselling"
+  },
+  {
+    "script_id": "SUN_05_NRC_COUNSELLING",
+    "age_band": "6_24M",
+    "condition_tag": "SAM_NRC_REFERRAL",
+    "title_hi": "एनआरसी (NRC) भर्ती: बच्चे की जान और सेहत के लिए जरूरी",
+    "script_hi": "बहन, घबराइए मत, हम आपके साथ हैं। अभी बच्चे का वजन और बांह की नाप बहुत कम है, जिससे उसे गंभीर कमजोरी का खतरा है। घर पर केवल साधारण खाने से अभी उसका वजन इतनी जल्दी नहीं संभल पाएगा। पास के सरकारी अस्पताल में पोषण पुनर्वास केंद्र (NRC) बना है, जहाँ डॉक्टर और नर्स चौबीसों घंटे बच्चे की देखभाल करते हैं। वहाँ विशेष दूध और दवाइयाँ मुफ्त मिलती हैं, माँ के रहने-खाने की भी व्यवस्था होती है और सरकार की तरफ से मजदूरी सहायता भी मिलती है। केवल 14 दिन की देखभाल से बच्चा फिर से स्वस्थ होकर हँसने-खेलने लगेगा।",
+    "key_takeaway_hi": "एनआरसी में मुफ्त इलाज, विशेष पोषण और माँ के रहने-खाने की पूरी सुविधा मिलती है।",
+    "source": "Operational Guidelines on Facility Based Management of Children with Severe Acute Malnutrition, MoHFW",
+    "source_citation": "MoHFW Facility-Based SAM Guidelines: Family Counselling & Wage Compensation"
+  },
+  {
+    "script_id": "SUN_06_FLATLINE_RECOVERY",
+    "age_band": "6_24M",
+    "condition_tag": "WEIGHT_FLATLINE",
+    "title_hi": "वजन रुकने पर ध्यान: थोड़ा बदलाव, बड़ा असर",
+    "script_hi": "बहन, पिछले दो महीनों से आपके बच्चे का वजन एक ही जगह रुका हुआ है। अभी बच्चा गंभीर स्थिति में नहीं है, लेकिन यह शुरुआती चेतावनी है जिसे हम अभी घर पर ही ठीक कर सकते हैं। आंगनवाड़ी से मिलने वाला पोषाहार (THR) पूरे परिवार में न बाँटें, बल्कि सिर्फ इसी बच्चे के लिए अलग पकाएँ। दिन में चार से पांच बार थोड़ी-थोड़ी मात्रा में गाढ़ा खाना—जैसे दाल-चावल, मूंगफली या सत्तू का हलवा, और मौसमी फल या सब्जी दें। पंद्रह दिन बाद हम फिर से वजन और बांह की नाप देखेंगे।",
+    "key_takeaway_hi": "THR सिर्फ बच्चे को दें, दिन में 4–5 बार गाढ़ा आहार खिलाएँ और 15 दिन में दोबारा वजन कराएँ।",
+    "source": "Protocol for Management of Malnutrition in Children, MoWCD & MoHFW",
+    "source_citation": "MoWCD/MoHFW Protocol for Management of Malnutrition: Growth Faltering Home Visits"
+  },
+  {
+    "script_id": "SUN_07_LBW_NEWBORN",
+    "age_band": "0_6M",
+    "condition_tag": "LBW_CARE",
+    "title_hi": "कम वजन वाले नवजात की विशेष देखभाल",
+    "script_hi": "बहन, जन्म के समय आपके शिशु का वजन ढाई किलो से कम रहा है, इसलिए शुरुआती महीनों में इसे थोड़ी ज्यादा देखभाल की जरूरत है। शिशु को ठंड से बचाने के लिए माँ की छाती से चिपकाकर रखें, जिसे कंगारू मदर केयर कहते हैं। इससे बच्चे के शरीर का तापमान सही रहता है और वजन तेजी से बढ़ता है। हर दो घंटे में स्तनपान कराएँ, और अगर बच्चा सो रहा हो तो हल्के से जगाकर दूध पिलाएँ। सात दिन तक नहलाने के बजाय साफ सूती कपड़े से पोंछें और हर महीने केंद्र पर वजन जरूर कराएँ।",
+    "key_takeaway_hi": "कम वजन वाले शिशु को कंगारू मदर केयर से गर्म रखें और हर 2 घंटे में स्तनपान कराएँ।",
+    "source": "Home Based Newborn Care (HBNC) & IYCF Operational Guidelines, MoHFW",
+    "source_citation": "MoHFW HBNC Guidelines: Low Birth Weight Care & Kangaroo Mother Care"
+  },
+  {
+    "script_id": "SUN_08_PRESCHOOL_HCM_3_6Y",
+    "age_band": "36_72M",
+    "condition_tag": "HCM_ATTENDANCE_NUTRITION",
+    "title_hi": "3 से 6 साल: आंगनवाड़ी केंद्र में नियमित भोजन और पढ़ाई",
+    "script_hi": "बहन, तीन से छह साल की उम्र में बच्चे का शरीर और दिमाग दोनों बहुत तेजी से बढ़ते हैं। जब बच्चा आंगनवाड़ी केंद्र पर रोज़ आता है, तो उसे ताजा गर्म पका भोजन (HCM), सुबह का नाश्ता और खेल-खेल में सीखने का मौका मिलता है। पिछले कुछ दिनों से बच्चा केंद्र नहीं आ रहा है, जिससे उसका पोषण और सीखना दोनों छूट रहे हैं। अगर घर में कोई बीमारी या परेशानी है तो हमें बताएँ, और कल से बच्चे को समय पर केंद्र जरूर भेजें।",
+    "key_takeaway_hi": "बच्चे को रोज़ आंगनवाड़ी केंद्र भेजें ताकि उसे गर्म पका भोजन और पूर्व-प्राथमिक शिक्षा मिले।",
+    "source": "Mission Saksham Anganwadi and Poshan 2.0 Scheme Guidelines, MoWCD",
+    "source_citation": "Poshan 2.0 Guidelines: Hot Cooked Meal (HCM) & Early Childhood Care 3-6 Years"
+  },
+  {
+    "script_id": "SUN_09_VACCINE_TIMELY",
+    "age_band": "6_24M",
+    "condition_tag": "IMMUNIZATION_ADHERENCE",
+    "title_hi": "समय पर टीकाकरण: गंभीर बीमारियों से सुरक्षा कवच",
+    "script_hi": "बहन, टीकाकरण बच्चे को खसरा, दिमागी बुखार (JE), निमोनिया और काली खांसी जैसी जानलेवा बीमारियों से बचाता है। जब बच्चे को समय पर टीका नहीं लगता, तो वह जल्दी बीमार पड़ता है और बीमारी के बाद उसका वजन भी गिर जाता है। आपके बच्चे का अगला टीका अभी बकाया है। अगले ग्राम स्वास्थ्य, स्वच्छता एवं पोषण दिवस (VHND) पर टीकाकरण कार्ड लेकर जरूर आएँ। टीके के बाद हल्का बुखार आना सामान्य है और यह बताता है कि शरीर में बीमारी से लड़ने की ताकत बन रही है।",
+    "key_takeaway_hi": "बकाया टीका अगले VHND सत्र में जरूर लगवाएँ — यह कुपोषण और गंभीर रोग से बचाता है।",
+    "source": "Universal Immunization Programme (UIP) Operational Guidelines, MoHFW",
+    "source_citation": "MoHFW National Immunization Schedule (NIS) & VHND Mobilization Guidelines"
+  }
+]
