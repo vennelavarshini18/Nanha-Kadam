@@ -25,8 +25,10 @@ from app.models.core import (
     Risk,
     RiskReason,
     Thr,
+    TrainingProgress,
     User,
     Visit,
+    Ward,
 )
 from app.models.derived import WardMetricsWeekly
 from app.models.enums import ActionStatus, ReferralStatus, Role
@@ -36,6 +38,7 @@ from app.schemas import (
     ActionRead,
     AshaNoteRead,
     AttendanceRead,
+    AwwReadinessItem,
     ChildCreate,
     ChildRead,
     ChildTimelineResponse,
@@ -53,13 +56,23 @@ from app.schemas import (
     RiskEvaluateResponse,
     RiskRead,
     RiskReasonRead,
+    SameMinuteBulkItem,
     ScheduledWeighingRead,
+    ShrinkingHeightItem,
+    SupervisorDqResponse,
+    SupervisorReadinessResponse,
+    SupervisorSummaryResponse,
+    SupervisorThrResponse,
+    SupervisorThrWardItem,
     SyncPullResponse,
     SyncPushRequest,
     SyncPushResponse,
     SyncRecord,
+    TerminalDigitHeapingItem,
     ThrRead,
+    TierCounts,
     TimelineEvent,
+    TrainingModuleItem,
     VoiceExtractRequest,
     VoiceMeasurementExtraction,
     WardMetricsWeeklyRead,
@@ -989,6 +1002,14 @@ def get_ward_queue(
     )
 
 
+def _require_supervisor(current_user: User) -> None:
+    if current_user.role == "AWW":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Supervisor endpoint requires MUKHYA_SEVIKA or ADMIN role",
+        )
+
+
 @api_router.get(
     "/supervisor/wards",
     response_model=list[WardMetricsWeeklyRead],
@@ -999,13 +1020,354 @@ def list_supervisor_wards(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[WardMetricsWeeklyRead]:
-    if current_user.role == "AWW":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Supervisor endpoint requires MUKHYA_SEVIKA or ADMIN role",
-        )
+    _require_supervisor(current_user)
     q = db.query(WardMetricsWeekly)
     if week:
         q = q.filter(WardMetricsWeekly.week == week)
     rows = q.order_by(WardMetricsWeekly.ward_id.asc()).all()
     return [WardMetricsWeeklyRead.model_validate(r) for r in rows]
+
+
+@api_router.get(
+    "/supervisor/summary",
+    response_model=SupervisorSummaryResponse,
+    tags=["supervisor"],
+)
+def get_supervisor_summary(
+    ward_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SupervisorSummaryResponse:
+    _require_supervisor(current_user)
+
+    child_q = db.query(Child).filter(
+        Child.deleted_at.is_(None),
+        Child.is_practice.is_(False),
+    )
+    if ward_id:
+        child_q = child_q.filter(Child.ward_id == ward_id)
+    children = child_q.all()
+    cids = [c.child_id for c in children]
+
+    tier_counts = TierCounts()
+    if cids:
+        risk_rows = (
+            db.query(Risk)
+            .filter(Risk.child_id.in_(cids))
+            .order_by(Risk.asof.desc())
+            .all()
+        )
+        latest_risk: dict[str, Risk] = {}
+        for r in risk_rows:
+            if r.child_id not in latest_risk:
+                latest_risk[r.child_id] = r
+        for cid in cids:
+            r_obj = latest_risk.get(cid)
+            if r_obj is None:
+                tier_counts.UNSCORED += 1
+            elif r_obj.tier == "GREEN":
+                tier_counts.GREEN += 1
+            elif r_obj.tier == "YELLOW":
+                tier_counts.YELLOW += 1
+            elif r_obj.tier == "RED":
+                tier_counts.RED += 1
+            else:
+                tier_counts.UNSCORED += 1
+
+    esc_q = (
+        db.query(Action)
+        .join(Child, Action.child_id == Child.child_id)
+        .filter(
+            Action.deleted_at.is_(None),
+            Action.status == ActionStatus.ESCALATED.value,
+        )
+    )
+    if ward_id:
+        esc_q = esc_q.filter(Child.ward_id == ward_id)
+    escalated_actions = esc_q.count()
+
+    ref_q = db.query(Referral).filter(
+        Referral.deleted_at.is_(None),
+        Referral.status.in_([ReferralStatus.GENERATED.value, ReferralStatus.SENT.value]),
+    )
+    if ward_id:
+        ref_q = ref_q.filter(Referral.ward_id == ward_id)
+    unconfirmed_refs = ref_q.order_by(Referral.created.desc()).all()
+    unconfirmed_count = len(unconfirmed_refs)
+
+    return SupervisorSummaryResponse(
+        total_children=len(children),
+        tier_counts=tier_counts,
+        escalated_actions=escalated_actions,
+        unconfirmed_nrc_count=unconfirmed_count,
+        has_unconfirmed_nrc_banner=unconfirmed_count > 0,
+        banner_msg_hi=(
+            f"{unconfirmed_count} गंभीर कुपोषित बच्चों का NRC में भर्ती सत्यापन शेष है।"
+            if unconfirmed_count > 0
+            else None
+        ),
+        unconfirmed_nrc_referrals=[ReferralRead.model_validate(r) for r in unconfirmed_refs],
+    )
+
+
+@api_router.get(
+    "/supervisor/dq",
+    response_model=SupervisorDqResponse,
+    tags=["supervisor"],
+)
+def get_supervisor_dq(
+    ward_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SupervisorDqResponse:
+    _require_supervisor(current_user)
+
+    # 1. Same-minute bulk entries from MeasurementAudit
+    audit_q = (
+        db.query(MeasurementAudit, Measurement.ward_id, Measurement.weight_kg)
+        .join(Measurement, MeasurementAudit.meas_id == Measurement.meas_id)
+        .filter(Measurement.deleted_at.is_(None))
+    )
+    if ward_id:
+        audit_q = audit_q.filter(Measurement.ward_id == ward_id)
+    audit_rows = audit_q.order_by(MeasurementAudit.entered_at.asc()).all()
+
+    minute_buckets: dict[tuple[str, datetime], list[tuple[str, Optional[str]]]] = {}
+    weights_by_worker: dict[str, list[tuple[Optional[str], float]]] = {}
+    for audit, m_ward, m_wt in audit_rows:
+        ts_utc = _to_utc(audit.entered_at)
+        minute_key = ts_utc.replace(second=0, microsecond=0)
+        minute_buckets.setdefault((audit.entered_by, minute_key), []).append((audit.meas_id, m_ward))
+        weights_by_worker.setdefault(audit.entered_by, []).append((m_ward, float(m_wt)))
+
+    same_minute_bulk: list[SameMinuteBulkItem] = []
+    for (uid, minute_dt), items in sorted(minute_buckets.items(), key=lambda kv: kv[0][1], reverse=True):
+        if len(items) >= 3:
+            same_minute_bulk.append(
+                SameMinuteBulkItem(
+                    user_id=uid,
+                    ward_id=items[0][1],
+                    minute_utc=minute_dt,
+                    count=len(items),
+                    meas_ids=[it[0] for it in items],
+                )
+            )
+
+    # 2. Shrinking heights across child measurement trajectories
+    meas_q = db.query(Measurement).filter(Measurement.deleted_at.is_(None))
+    if ward_id:
+        meas_q = meas_q.filter(Measurement.ward_id == ward_id)
+    all_meas = meas_q.order_by(
+        Measurement.child_id.asc(),
+        Measurement.date.asc(),
+        Measurement.measured_at.asc(),
+    ).all()
+
+    shrinking_heights: list[ShrinkingHeightItem] = []
+    prev_by_child: dict[str, Measurement] = {}
+    for m in all_meas:
+        prev = prev_by_child.get(m.child_id)
+        if prev is not None and float(m.len_ht_cm) < float(prev.len_ht_cm) - 0.5:
+            shrinking_heights.append(
+                ShrinkingHeightItem(
+                    child_id=m.child_id,
+                    ward_id=m.ward_id,
+                    prev_meas_id=prev.meas_id,
+                    curr_meas_id=m.meas_id,
+                    prev_cm=round(float(prev.len_ht_cm), 1),
+                    curr_cm=round(float(m.len_ht_cm), 1),
+                    delta_cm=round(float(m.len_ht_cm) - float(prev.len_ht_cm), 1),
+                    date=m.date,
+                )
+            )
+        prev_by_child[m.child_id] = m
+
+    # 3. Terminal-digit heaping (weights ending in .0 or .5 > 80% with >= 5 entries)
+    terminal_digit_heaping: list[TerminalDigitHeapingItem] = []
+    for uid, wt_items in sorted(weights_by_worker.items()):
+        if len(wt_items) < 5:
+            continue
+        heaped = sum(1 for _, w in wt_items if round((round(w, 1) * 10) % 5) == 0)
+        rate = round(heaped / len(wt_items), 4)
+        terminal_digit_heaping.append(
+            TerminalDigitHeapingItem(
+                user_id=uid,
+                ward_id=wt_items[0][0],
+                total_measurements=len(wt_items),
+                heaped_count=heaped,
+                heaping_rate=rate,
+                flagged=rate > 0.8,
+            )
+        )
+
+    return SupervisorDqResponse(
+        same_minute_bulk=same_minute_bulk,
+        shrinking_heights=shrinking_heights,
+        terminal_digit_heaping=terminal_digit_heaping,
+        total_same_minute_batches=len(same_minute_bulk),
+        total_shrinking_heights=len(shrinking_heights),
+        total_heaping_flagged=sum(1 for t in terminal_digit_heaping if t.flagged),
+    )
+
+
+@api_router.get(
+    "/supervisor/thr",
+    response_model=SupervisorThrResponse,
+    tags=["supervisor"],
+)
+def get_supervisor_thr(
+    period: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SupervisorThrResponse:
+    _require_supervisor(current_user)
+
+    target_period = period
+    if target_period is None:
+        latest_thr = db.query(Thr.period).order_by(Thr.period.desc()).first()
+        target_period = latest_thr[0] if latest_thr else None
+
+    wards = db.query(Ward).order_by(Ward.ward_no.asc(), Ward.ward_id.asc()).all()
+    thr_rows = (
+        db.query(Thr).filter(Thr.period == target_period, Thr.entitled.is_(True)).all()
+        if target_period
+        else []
+    )
+    thr_by_ward: dict[str, list[Thr]] = {}
+    for t in thr_rows:
+        if t.ward_id:
+            thr_by_ward.setdefault(t.ward_id, []).append(t)
+
+    ward_items: list[SupervisorThrWardItem] = []
+    tot_entitled = 0
+    tot_collected = 0
+    tot_stockout = 0
+    tot_family_absent = 0
+    tot_migrated = 0
+    tot_other = 0
+
+    for w in wards:
+        rows = thr_by_ward.get(w.ward_id, [])
+        entitled_n = len(rows)
+        collected_n = sum(1 for r in rows if r.collected)
+        missed = [r for r in rows if not r.collected]
+        stockout_n = sum(1 for r in missed if r.miss_reason == "STOCKOUT")
+        family_absent_n = sum(1 for r in missed if r.miss_reason == "FAMILY_ABSENT")
+        migrated_n = sum(1 for r in missed if r.miss_reason == "MIGRATED")
+        other_n = len(missed) - stockout_n - family_absent_n - migrated_n
+        denom = entitled_n - stockout_n
+        uptake = round(collected_n / denom, 4) if denom > 0 else 0.0
+
+        ward_items.append(
+            SupervisorThrWardItem(
+                ward_id=w.ward_id,
+                ward_no=w.ward_no,
+                ward_name=w.name,
+                entitled_count=entitled_n,
+                collected_count=collected_n,
+                uptake_rate=uptake,
+                stockout_count=stockout_n,
+                family_absent_count=family_absent_n,
+                migrated_count=migrated_n,
+                other_missed_count=other_n,
+            )
+        )
+        tot_entitled += entitled_n
+        tot_collected += collected_n
+        tot_stockout += stockout_n
+        tot_family_absent += family_absent_n
+        tot_migrated += migrated_n
+        tot_other += other_n
+
+    return SupervisorThrResponse(
+        period=target_period,
+        total_entitled=tot_entitled,
+        total_collected=tot_collected,
+        total_stockout=tot_stockout,
+        total_family_absent=tot_family_absent,
+        total_migrated=tot_migrated,
+        total_other_missed=tot_other,
+        wards=ward_items,
+    )
+
+
+@api_router.get(
+    "/supervisor/readiness",
+    response_model=SupervisorReadinessResponse,
+    tags=["supervisor"],
+)
+def get_supervisor_readiness(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SupervisorReadinessResponse:
+    _require_supervisor(current_user)
+
+    awws = (
+        db.query(User)
+        .filter(User.role == Role.AWW.value)
+        .order_by(User.ward_id.asc(), User.user_id.asc())
+        .all()
+    )
+    tp_rows = (
+        db.query(TrainingProgress)
+        .order_by(TrainingProgress.user_id.asc(), TrainingProgress.module.asc(), TrainingProgress.attempt.asc())
+        .all()
+    )
+    tp_by_user: dict[str, list[TrainingProgress]] = {}
+    for tp in tp_rows:
+        tp_by_user.setdefault(tp.user_id, []).append(tp)
+
+    aww_items: list[AwwReadinessItem] = []
+    abhyas_count = 0
+    training_done_count = 0
+
+    for u in awws:
+        u_tps = tp_by_user.get(u.user_id, [])
+        modules_seen: dict[str, TrainingProgress] = {}
+        for tp in u_tps:
+            modules_seen[tp.module] = tp
+        modules_total = len(modules_seen)
+        modules_completed = sum(1 for tp in modules_seen.values() if tp.status == "COMPLETED")
+        avg_score = (
+            round(sum(float(tp.score) for tp in modules_seen.values()) / modules_total, 2)
+            if modules_total > 0
+            else 0.0
+        )
+        abhyas_done = bool(u.abhyas_completed)
+        if abhyas_done:
+            abhyas_count += 1
+        if u.training_status == "COMPLETED":
+            training_done_count += 1
+
+        aww_items.append(
+            AwwReadinessItem(
+                user_id=u.user_id,
+                name=u.name,
+                name_hi=u.name_hi,
+                ward_id=u.ward_id,
+                training_status=u.training_status,
+                badge_on=bool(u.badge_on),
+                abhyas_completed=abhyas_done,
+                modules_total=modules_total,
+                modules_completed=modules_completed,
+                avg_score=avg_score,
+                training_progress=[
+                    TrainingModuleItem(
+                        module=tp.module,
+                        module_name=tp.module_name,
+                        attempt=tp.attempt,
+                        status=tp.status,
+                        score=float(tp.score),
+                        completed_on=tp.completed_on,
+                    )
+                    for tp in u_tps
+                ],
+            )
+        )
+
+    return SupervisorReadinessResponse(
+        total_awws=len(aww_items),
+        abhyas_completed_count=abhyas_count,
+        training_completed_count=training_done_count,
+        awws=aww_items,
+    )
