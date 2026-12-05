@@ -1,6 +1,28 @@
-from datetime import date, datetime
-from fastapi import APIRouter, HTTPException, Query, status
+"""FastAPI v1 endpoints for auth, sync, children, measurements, voice, risk, actions, referrals, and supervisor."""
 
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime, timezone
+from typing import Optional, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session
+
+from app.models.core import (
+    Action,
+    AshaNote,
+    Attendance,
+    Child,
+    Illness,
+    Immunisation,
+    Measurement,
+    Referral,
+    User,
+    Visit,
+)
+from app.models.derived import WardMetricsWeekly
+from app.models.enums import Role
 from app.schemas import (
     ActionRead,
     ChildCreate,
@@ -12,51 +34,188 @@ from app.schemas import (
     ReferralRead,
     RiskEvaluateRequest,
     RiskEvaluateResponse,
+    RiskRead,
+    RiskReasonRead,
     SyncPullResponse,
     SyncPushRequest,
     SyncPushResponse,
+    SyncRecord,
     VoiceExtractRequest,
     VoiceMeasurementExtraction,
     WardMetricsWeeklyRead,
 )
+from app.services.auth import (
+    authenticate_user,
+    create_access_token,
+    enforce_ward_scope,
+    get_current_user,
+    get_db,
+)
+from app.services.risk_engine import evaluate_child_risk, score_measurement_who
+from app.services.voice_extractor import extract_voice_measurement
 
 api_router = APIRouter()
 
+_SYNC_MODEL_MAP: dict[str, tuple[Any, str]] = {
+    "children": (Child, "child_id"),
+    "measurements": (Measurement, "meas_id"),
+    "attendance": (Attendance, "attendance_id"),
+    "illness": (Illness, "ill_id"),
+    "immunisation": (Immunisation, "imm_id"),
+    "visits": (Visit, "visit_id"),
+    "asha_notes": (AshaNote, "note_id"),
+    "actions": (Action, "action_id"),
+    "referrals": (Referral, "ref_id"),
+}
+
+
+def _to_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _parse_payload_value(col_type: Any, val: Any) -> Any:
+    if val is None:
+        return None
+    type_name = type(col_type).__name__.lower()
+    if "date" in type_name and "time" not in type_name and isinstance(val, str):
+        return date.fromisoformat(val[:10])
+    if "datetime" in type_name and isinstance(val, str):
+        return datetime.fromisoformat(val.replace("Z", "+00:00"))
+    return val
+
 
 @api_router.post("/auth/login", response_model=LoginResponse, tags=["auth"])
-def auth_login(payload: LoginRequest) -> LoginResponse:
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Auth login not implemented in schema-only milestone",
+def auth_login(payload: LoginRequest, db: Session = Depends(get_db)) -> LoginResponse:
+    user = authenticate_user(db, payload.user_id, payload.pin)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid user_id or pin",
+        )
+    token = create_access_token(
+        {"sub": user.user_id, "role": user.role, "ward_id": user.ward_id}
+    )
+    return LoginResponse(
+        access_token=token,
+        role=Role(user.role),
+        ward_id=user.ward_id,
     )
 
 
 @api_router.post("/sync/push", response_model=SyncPushResponse, tags=["sync"])
-def sync_push(payload: SyncPushRequest) -> SyncPushResponse:
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Sync push not implemented in schema-only milestone",
+def sync_push(
+    payload: SyncPushRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SyncPushResponse:
+    accepted = 0
+    conflicts: list[str] = []
+
+    for rec in payload.records:
+        model_cls, pk_field = _SYNC_MODEL_MAP[rec.table]
+        # Enforce AWW ward boundary on pushed records if ward_id present
+        rec_ward = rec.payload.get("ward_id")
+        if current_user.role == "AWW" and rec_ward and rec_ward != current_user.ward_id:
+            conflicts.append(rec.client_uuid)
+            continue
+
+        existing = db.query(model_cls).filter(model_cls.client_uuid == rec.client_uuid).first()
+        if existing is None and pk_field in rec.payload:
+            existing = db.query(model_cls).filter(getattr(model_cls, pk_field) == rec.payload[pk_field]).first()
+
+        incoming_ts = _to_utc(rec.updated_at)
+        if existing is not None:
+            existing_ts = _to_utc(existing.updated_at)
+            # LWW conflict resolution: higher version wins, tie-break on later UTC updated_at
+            if rec.version < existing.version or (
+                rec.version == existing.version and incoming_ts <= existing_ts
+            ):
+                conflicts.append(rec.client_uuid)
+                continue
+            for col in model_cls.__table__.columns:
+                if col.name in rec.payload:
+                    setattr(existing, col.name, _parse_payload_value(col.type, rec.payload[col.name]))
+            existing.client_uuid = rec.client_uuid
+            existing.version = rec.version
+            existing.updated_at = incoming_ts
+            existing.deleted_at = _to_utc(rec.deleted_at) if rec.deleted_at else None
+            accepted += 1
+        else:
+            kwargs: dict[str, Any] = {}
+            for col in model_cls.__table__.columns:
+                if col.name in rec.payload:
+                    kwargs[col.name] = _parse_payload_value(col.type, rec.payload[col.name])
+            kwargs["client_uuid"] = rec.client_uuid
+            kwargs["version"] = rec.version
+            kwargs["updated_at"] = incoming_ts
+            kwargs["deleted_at"] = _to_utc(rec.deleted_at) if rec.deleted_at else None
+            db.add(model_cls(**kwargs))
+            accepted += 1
+
+    db.commit()
+    return SyncPushResponse(
+        accepted=accepted,
+        conflicts=conflicts,
+        server_ts=datetime.now(timezone.utc),
     )
 
 
 @api_router.get("/sync/pull", response_model=SyncPullResponse, tags=["sync"])
 def sync_pull(
-    since: datetime | None = Query(default=None),
+    since: Optional[datetime] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> SyncPullResponse:
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Sync pull not implemented in schema-only milestone",
+    records: list[SyncRecord] = []
+    since_utc = _to_utc(since) if since else None
+
+    for table_name, (model_cls, _) in _SYNC_MODEL_MAP.items():
+        q = db.query(model_cls)
+        if since_utc is not None:
+            q = q.filter(model_cls.updated_at > since_utc)
+        if current_user.role == "AWW" and hasattr(model_cls, "ward_id"):
+            q = q.filter(model_cls.ward_id == current_user.ward_id)
+        for row in q.all():
+            row_payload: dict[str, Any] = {}
+            for col in model_cls.__table__.columns:
+                if col.name in {"client_uuid", "updated_at", "version", "deleted_at"}:
+                    continue
+                val = getattr(row, col.name)
+                if isinstance(val, (date, datetime)):
+                    val = val.isoformat()
+                row_payload[col.name] = val
+            records.append(
+                SyncRecord(
+                    table=table_name,  # type: ignore[arg-type]
+                    client_uuid=row.client_uuid,
+                    updated_at=_to_utc(row.updated_at),
+                    version=row.version,
+                    deleted_at=_to_utc(row.deleted_at) if row.deleted_at else None,
+                    payload=row_payload,
+                )
+            )
+
+    return SyncPullResponse(
+        since=since,
+        records=records,
+        server_ts=datetime.now(timezone.utc),
     )
 
 
 @api_router.get("/children", response_model=list[ChildRead], tags=["children"])
 def list_children(
-    ward_id: str | None = Query(default=None),
+    ward_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> list[ChildRead]:
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Children list not implemented in schema-only milestone",
-    )
+    scoped_ward = enforce_ward_scope(current_user, ward_id)
+    q = db.query(Child).filter(Child.deleted_at.is_(None))
+    if scoped_ward:
+        q = q.filter(Child.ward_id == scoped_ward)
+    rows = q.order_by(Child.child_id.asc()).all()
+    return [ChildRead.model_validate(r) for r in rows]
 
 
 @api_router.post(
@@ -65,11 +224,28 @@ def list_children(
     status_code=status.HTTP_201_CREATED,
     tags=["children"],
 )
-def create_child(payload: ChildCreate) -> ChildRead:
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Child create not implemented in schema-only milestone",
+def create_child(
+    payload: ChildCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ChildRead:
+    enforce_ward_scope(current_user, payload.ward_id)
+    if db.get(Child, payload.child_id) is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Child already exists")
+
+    now_utc = datetime.now(timezone.utc)
+    child = Child(
+        **payload.model_dump(),
+        enrolled_at=now_utc,
+        status="ACTIVE",
+        client_uuid=str(uuid.uuid4()),
+        updated_at=now_utc,
+        version=1,
     )
+    db.add(child)
+    db.commit()
+    db.refresh(child)
+    return ChildRead.model_validate(child)
 
 
 @api_router.post(
@@ -78,11 +254,56 @@ def create_child(payload: ChildCreate) -> ChildRead:
     status_code=status.HTTP_201_CREATED,
     tags=["measurements"],
 )
-def create_measurement(payload: MeasurementCreate) -> MeasurementRead:
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Measurement create not implemented in schema-only milestone",
+def create_measurement(
+    payload: MeasurementCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MeasurementRead:
+    child = db.get(Child, payload.child_id)
+    if child is None or child.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Child not found")
+    enforce_ward_scope(current_user, child.ward_id)
+
+    scored = score_measurement_who(
+        weight_kg=round(payload.weight_kg, 1),
+        len_ht_cm=round(payload.len_ht_cm, 1),
+        sex=child.sex,
+        age_days=payload.age_days,
+        meas_type=payload.meas_type.value,
+        muac_cm=round(payload.muac_cm, 1) if payload.muac_cm is not None else None,
+        oedema=payload.oedema,
     )
+    now_utc = datetime.now(timezone.utc)
+    meas = Measurement(
+        meas_id=payload.meas_id,
+        child_id=payload.child_id,
+        ward_id=child.ward_id,
+        date=payload.date,
+        measured_at=now_utc,
+        age_days=payload.age_days,
+        age_months=round(payload.age_days / 30.4375, 1),
+        weight_kg=round(payload.weight_kg, 1),
+        len_ht_cm=round(payload.len_ht_cm, 1),
+        meas_type=payload.meas_type.value,
+        muac_cm=round(payload.muac_cm, 1) if payload.muac_cm is not None else None,
+        oedema=payload.oedema,
+        z_wfh=scored["z_wfh"],
+        z_wfa=scored["z_wfa"],
+        z_hfa=scored["z_hfa"],
+        z_muac=scored["z_muac"],
+        l1_class=scored["l1_class"],
+        is_scripted=child.is_scripted,
+        is_practice=child.is_practice,
+        client_uuid=str(uuid.uuid4()),
+        updated_at=now_utc,
+        version=1,
+    )
+    db.add(meas)
+    db.flush()
+    evaluate_child_risk(db, child.child_id, payload.date, persist=True)
+    db.commit()
+    db.refresh(meas)
+    return MeasurementRead.model_validate(meas)
 
 
 @api_router.post(
@@ -90,10 +311,16 @@ def create_measurement(payload: MeasurementCreate) -> MeasurementRead:
     response_model=VoiceMeasurementExtraction,
     tags=["voice"],
 )
-def extract_voice(payload: VoiceExtractRequest) -> VoiceMeasurementExtraction:
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Voice extract not implemented in schema-only milestone",
+def extract_voice(
+    payload: VoiceExtractRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> VoiceMeasurementExtraction:
+    return extract_voice_measurement(
+        db=db,
+        user_id=current_user.user_id,
+        transcript_hi=payload.transcript_hi,
+        asr_conf=payload.asr_conf,
     )
 
 
@@ -102,32 +329,53 @@ def extract_voice(payload: VoiceExtractRequest) -> VoiceMeasurementExtraction:
     response_model=RiskEvaluateResponse,
     tags=["risk"],
 )
-def evaluate_risk(payload: RiskEvaluateRequest) -> RiskEvaluateResponse:
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Risk evaluate not implemented in schema-only milestone",
+def evaluate_risk(
+    payload: RiskEvaluateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RiskEvaluateResponse:
+    child = db.get(Child, payload.child_id)
+    if child is None or child.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Child not found")
+    enforce_ward_scope(current_user, child.ward_id)
+
+    risk_obj, reason_objs = evaluate_child_risk(db, payload.child_id, payload.asof, persist=True)
+    db.commit()
+    return RiskEvaluateResponse(
+        risk=RiskRead.model_validate(risk_obj),
+        reasons=[RiskReasonRead.model_validate(r) for r in reason_objs],
     )
 
 
 @api_router.get("/actions", response_model=list[ActionRead], tags=["actions"])
 def list_actions(
-    ward_id: str | None = Query(default=None),
-    asof: date | None = Query(default=None),
+    ward_id: Optional[str] = Query(default=None),
+    asof: Optional[date] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> list[ActionRead]:
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Actions list not implemented in schema-only milestone",
-    )
+    scoped_ward = enforce_ward_scope(current_user, ward_id)
+    q = db.query(Action).join(Child, Action.child_id == Child.child_id).filter(Action.deleted_at.is_(None))
+    if scoped_ward:
+        q = q.filter(Child.ward_id == scoped_ward)
+    if asof:
+        q = q.filter(Action.due >= asof)
+    rows = q.order_by(Action.due.asc()).all()
+    return [ActionRead.model_validate(r) for r in rows]
 
 
 @api_router.get("/referrals", response_model=list[ReferralRead], tags=["referrals"])
 def list_referrals(
-    ward_id: str | None = Query(default=None),
+    ward_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> list[ReferralRead]:
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Referrals list not implemented in schema-only milestone",
-    )
+    scoped_ward = enforce_ward_scope(current_user, ward_id)
+    q = db.query(Referral).filter(Referral.deleted_at.is_(None))
+    if scoped_ward:
+        q = q.filter(Referral.ward_id == scoped_ward)
+    rows = q.order_by(Referral.created.desc()).all()
+    return [ReferralRead.model_validate(r) for r in rows]
 
 
 @api_router.get(
@@ -136,9 +384,17 @@ def list_referrals(
     tags=["supervisor"],
 )
 def list_supervisor_wards(
-    week: str | None = Query(default=None),
+    week: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> list[WardMetricsWeeklyRead]:
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Supervisor wards not implemented in schema-only milestone",
-    )
+    if current_user.role == "AWW":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Supervisor endpoint requires MUKHYA_SEVIKA or ADMIN role",
+        )
+    q = db.query(WardMetricsWeekly)
+    if week:
+        q = q.filter(WardMetricsWeekly.week == week)
+    rows = q.order_by(WardMetricsWeekly.ward_id.asc()).all()
+    return [WardMetricsWeeklyRead.model_validate(r) for r in rows]

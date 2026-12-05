@@ -1,5 +1,6 @@
+from __future__ import annotations
 from datetime import date, datetime
-from typing import Any
+from typing import Optional, Any
 
 from sqlalchemy import (
     Boolean,
@@ -29,7 +30,7 @@ class VoiceLog(Base):
     asr_conf: Mapped[float] = mapped_column(Float, nullable=False)
     extracted_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    corrected_fields: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    corrected_fields: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
 
 
 class GpsPing(Base):

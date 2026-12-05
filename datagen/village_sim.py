@@ -304,14 +304,21 @@ def generate_village(seed: int, asof_date: date) -> tuple[dict[str, pd.DataFrame
                 }
             )
 
-    scripted_list = demo_scenarios if isinstance(demo_scenarios, list) and demo_scenarios else _default_scripted_cast()
+    scripted_raw = (
+        demo_scenarios.get("scripted_cast", [])
+        if isinstance(demo_scenarios, dict)
+        else (demo_scenarios if isinstance(demo_scenarios, list) else [])
+    )
+    scripted_list = scripted_raw or _default_scripted_cast()
     for sc in scripted_list:
+        raw_wid = str(sc.get("ward_id", ""))
+        w_no = int(sc["ward_no"]) if "ward_no" in sc else (int(raw_wid.split("_")[-1]) if raw_wid.split("_")[-1].isdigit() else 3)
         all_specs.append(
             {
                 "child_id": sc.get("child_id", f"chd_scripted_{len(all_specs)}"),
-                "ward_no": int(sc.get("ward_no", 3)),
+                "ward_no": w_no,
                 "age_months_asof": float(sc.get("age_months", 14.0)),
-                "cond": str(sc.get("scenario", "early_drift")),
+                "cond": str(sc.get("scenario", sc.get("role_in_demo", "early_drift"))),
                 "is_scripted": True,
                 "name": sc.get("name", "Scripted Child"),
                 "name_hi": sc.get("name_hi", "डेमो बच्चा"),
@@ -377,7 +384,9 @@ def generate_village(seed: int, asof_date: date) -> tuple[dict[str, pd.DataFrame
 
         # Immunisation
         for dose in uip_schedule:
-            due_dt = dob + timedelta(days=int(round(dose["due_months"] * MONTH_DAYS)))
+            due_age_m = dose.get("due_months", dose.get("due_age_months", 0))
+            due_days = int(dose["due_days"]) if "due_days" in dose else int(round(due_age_m * MONTH_DAYS))
+            due_dt = dob + timedelta(days=due_days)
             if due_dt <= asof_date:
                 is_given = cond == "stable" or rng.random() < 0.80
                 given_dt = (due_dt + timedelta(days=int(rng.integers(0, 15)))) if is_given else None
@@ -392,7 +401,7 @@ def generate_village(seed: int, asof_date: date) -> tuple[dict[str, pd.DataFrame
                         "ward_id": wid,
                         "dose_code": dose["dose_code"],
                         "dose_name": dose["name_hi"],
-                        "due_age_months": dose["due_months"],
+                        "due_age_months": due_age_m,
                         "due_date": due_dt.isoformat(),
                         "given_date": given_dt.isoformat() if given_dt else None,
                         "status": "GIVEN" if is_given else "OVERDUE",

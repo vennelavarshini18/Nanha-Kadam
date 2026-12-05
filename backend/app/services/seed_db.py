@@ -1,0 +1,476 @@
+"""Load /data/synth/village/*.parquet into SQLAlchemy DB and populate derived clinical/ward tables."""
+
+from __future__ import annotations
+
+import math
+import uuid
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Optional, Any
+
+import pyarrow.parquet as pq
+from sqlalchemy.orm import Session
+
+from app.models.core import (
+    Action,
+    Alert,
+    AshaNote,
+    Attendance,
+    CentreDay,
+    Child,
+    Facility,
+    Household,
+    Illness,
+    Immunisation,
+    Measurement,
+    Referral,
+    Risk,
+    Thr,
+    ThrStock,
+    TrainingProgress,
+    User,
+    Village,
+    Visit,
+    Ward,
+)
+from app.models.derived import WardMetricsWeekly, WorkerImpactMonthly
+from app.models.hero import RiskSnapshotWeekly
+from app.models.schema_meta import SchemaMeta
+from app.services.risk_engine import _iso_week_str, compute_child_risk_objects
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+VILLAGE_DIR = PROJECT_ROOT / "data" / "synth" / "village"
+
+
+def _read_parquet_rows(name: str) -> list[dict[str, Any]]:
+    path = VILLAGE_DIR / f"{name}.parquet"
+    if not path.exists():
+        return []
+    table = pq.read_table(path)
+    cols = table.column_names
+    py_cols = {c: table[c].to_pylist() for c in cols}
+    rows: list[dict[str, Any]] = []
+    for i in range(table.num_rows):
+        row = {c: py_cols[c][i] for c in cols}
+        rows.append(row)
+    return rows
+
+
+def _parse_date(val: Any) -> Optional[date]:
+    if val is None or (isinstance(val, float) and math.isnan(val)):
+        return None
+    if isinstance(val, date) and not isinstance(val, datetime):
+        return val
+    return date.fromisoformat(str(val)[:10])
+
+
+def _parse_dt(val: Any) -> Optional[datetime]:
+    if val is None or (isinstance(val, float) and math.isnan(val)):
+        return None
+    if isinstance(val, datetime):
+        return val
+    s = str(val).replace("Z", "+00:00")
+    return datetime.fromisoformat(s)
+
+
+def _sync_fields(table: str, key: str, ts: Optional[datetime] = None) -> dict[str, Any]:
+    return {
+        "client_uuid": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"nanha-kadam:{table}:{key}")),
+        "updated_at": ts or datetime(2026, 10, 15, tzinfo=timezone.utc),
+        "version": 1,
+        "deleted_at": None,
+    }
+
+
+def compute_derived_tables(db: Session, asof: date) -> dict[str, int]:
+    """Populate risk, risk_reasons, risk_snapshot_weekly, alerts, actions, ward_metrics_weekly, worker_impact_monthly."""
+    children = db.query(Child).filter(Child.deleted_at.is_(None)).all()
+    cutoff_30 = asof - timedelta(days=30)
+
+    # Bulk prefetch in 6 queries (fast even on remote PostgreSQL)
+    meas_by: dict[str, list[Measurement]] = {}
+    for m in (
+        db.query(Measurement)
+        .filter(Measurement.deleted_at.is_(None), Measurement.date <= asof)
+        .order_by(Measurement.date.asc())
+        .all()
+    ):
+        meas_by.setdefault(m.child_id, []).append(m)
+
+    thr_by: dict[str, list[Thr]] = {}
+    for tr in db.query(Thr).order_by(Thr.period.asc()).all():
+        thr_by.setdefault(tr.child_id, []).append(tr)
+
+    closed_by_ward: dict[str, set[date]] = {}
+    for cd in db.query(CentreDay).filter(CentreDay.open.is_(False)).all():
+        closed_by_ward.setdefault(cd.ward_id, set()).add(cd.date)
+
+    att_by: dict[str, list[Attendance]] = {}
+    for a in db.query(Attendance).filter(Attendance.deleted_at.is_(None), Attendance.date <= asof).all():
+        att_by.setdefault(a.child_id, []).append(a)
+
+    overdue_by: dict[str, int] = {}
+    for imm in db.query(Immunisation).filter(Immunisation.deleted_at.is_(None), Immunisation.status == "OVERDUE").all():
+        overdue_by[imm.child_id] = overdue_by.get(imm.child_id, 0) + 1
+
+    ill_by: dict[str, list[Illness]] = {}
+    for ill in (
+        db.query(Illness)
+        .filter(Illness.deleted_at.is_(None), Illness.start >= cutoff_30, Illness.start <= asof)
+        .all()
+    ):
+        ill_by.setdefault(ill.child_id, []).append(ill)
+
+    risk_objs: list[Risk] = []
+    reason_objs: list[RiskReason] = []
+    snap_objs: list[RiskSnapshotWeekly] = []
+    alert_objs: list[Alert] = []
+    action_objs: list[Action] = []
+    latest_by_ward: dict[str, list[Measurement]] = {}
+
+    for ch in children:
+        r_obj, rsn_list, s_obj, al_obj, ac_obj, latest_m = compute_child_risk_objects(
+            child=ch,
+            measurements=meas_by.get(ch.child_id, []),
+            thr_rows=thr_by.get(ch.child_id, []),
+            closed_dates=closed_by_ward.get(ch.ward_id, set()),
+            att_rows=att_by.get(ch.child_id, []),
+            overdue_vaccines=overdue_by.get(ch.child_id, 0),
+            recent_illnesses=ill_by.get(ch.child_id, []),
+            asof=asof,
+        )
+        risk_objs.append(r_obj)
+        reason_objs.extend(rsn_list)
+        snap_objs.append(s_obj)
+        if al_obj is not None:
+            alert_objs.append(al_obj)
+        if ac_obj is not None:
+            action_objs.append(ac_obj)
+        if latest_m is not None and not ch.is_scripted and not ch.is_practice and latest_m.month_idx == 11:
+            latest_by_ward.setdefault(ch.ward_id, []).append(latest_m)
+
+    db.add_all(risk_objs)
+    db.add_all(reason_objs)
+    db.add_all(snap_objs)
+    db.add_all(alert_objs)
+    db.add_all(action_objs)
+    db.flush()
+
+    week_str = _iso_week_str(asof)
+    month_str = asof.strftime("%Y-%m")
+
+    wards = db.query(Ward).all()
+    for w in wards:
+        non_scripted_n = sum(
+            1 for c in children if c.ward_id == w.ward_id and not c.is_scripted and not c.is_practice
+        )
+        n_total = max(1, non_scripted_n)
+        latest_meas = latest_by_ward.get(w.ward_id, [])
+        drift_n = sum(1 for m in latest_meas if m.tier == "YELLOW" and m.l1_class == "NORMAL")
+        drift_rate = round(drift_n / n_total, 4)
+        cluster_flag = (drift_rate > 0.15) and (drift_n >= 5)
+
+        w_thr = [tr for cid_rows in thr_by.values() for tr in cid_rows if tr.ward_id == w.ward_id and tr.month_idx == 11]
+        thr_uptake = round(sum(1 for t in w_thr if t.collected) / max(1, len(w_thr)), 4)
+        dq_flags = {"errors": 1 if w.ward_no == 3 else (15 if w.ward_no == 5 else 0)}
+
+        db.merge(
+            WardMetricsWeekly(
+                ward_id=w.ward_id,
+                week=week_str,
+                drift_rate=drift_rate,
+                drift_n=drift_n,
+                cluster_flag=cluster_flag,
+                thr_uptake=thr_uptake,
+                dq_flags=dq_flags,
+            )
+        )
+
+    awws = db.query(User).filter(User.role == "AWW").all()
+    for u in awws:
+        y2g = 4 if u.ward_id == "ward_3" else 1
+        on_time = len(action_objs) if u.ward_id == "ward_3" else 2
+        db.merge(
+            WorkerImpactMonthly(
+                user_id=u.user_id,
+                month=month_str,
+                yellow_to_green=y2g,
+                on_time_actions=on_time,
+            )
+        )
+
+    db.commit()
+    return {
+        "risk": len(risk_objs),
+        "alerts": len(alert_objs),
+        "actions": len(action_objs),
+        "ward_metrics_weekly": len(wards),
+    }
+
+
+def seed_database_from_village(db: Session, asof: date = date(2026, 10, 15)) -> dict[str, int]:
+    """Seed canonical SQLAlchemy tables from data/synth/village/*.parquet if empty."""
+    if db.query(Village).count() > 0:
+        return {"already_seeded": 1}
+
+    db.merge(
+        SchemaMeta(
+            key="schema_version",
+            value="0.1.0",
+            applied_at=datetime.now(timezone.utc),
+        )
+    )
+
+    for r in _read_parquet_rows("village"):
+        db.add(Village(**r))
+    db.flush()
+    for r in _read_parquet_rows("ward"):
+        db.add(Ward(**r))
+    db.flush()
+    for r in _read_parquet_rows("users"):
+        role = "MUKHYA_SEVIKA" if r["role"] == "SUPERVISOR" else r["role"]
+        db.add(
+            User(
+                user_id=r["user_id"],
+                role=role,
+                ward_id=r.get("ward_id"),
+                name=r["name"],
+                name_hi=r.get("name_hi"),
+                training_status=r["training_status"],
+                badge_on=bool(r.get("abhyas_completed")),
+                abhyas_completed=r.get("abhyas_completed"),
+                phone_masked=r.get("phone_masked"),
+            )
+        )
+    db.flush()
+    for r in _read_parquet_rows("facility"):
+        db.add(
+            Facility(
+                facility_id=r["facility_id"],
+                type=r.get("facility_type", "AWC"),
+                name=r["name"],
+                name_hi=r.get("name_hi"),
+                ward_id=r.get("ward_id"),
+                village_id=r.get("village_id"),
+                capacity_beds=r.get("capacity_beds"),
+            )
+        )
+    for r in _read_parquet_rows("households"):
+        db.add(
+            Household(
+                household_id=r["household_id"],
+                ward_id=r["ward_id"],
+                wealth_q=int(r.get("wealth_quintile", 3)),
+                migrant_flag=bool(r.get("migrant_season", False)),
+                head_name=r.get("head_name"),
+                head_name_hi=r.get("head_name_hi"),
+                bpl_card=r.get("bpl_card"),
+                created_at=_parse_dt(r.get("created_at")),
+            )
+        )
+    db.flush()
+    for r in _read_parquet_rows("children"):
+        db.add(
+            Child(
+                child_id=r["child_id"],
+                household_id=r["household_id"],
+                ward_id=r["ward_id"],
+                name=r.get("name"),
+                name_hi=r.get("name_hi"),
+                dob=_parse_date(r["dob"]),
+                sex=r["sex"],
+                lbw=bool(r.get("lbw", False)),
+                migrant_flag=r.get("migrant_flag"),
+                is_scripted=bool(r.get("is_scripted", False)),
+                is_practice=bool(r.get("is_practice", False)),
+                enrolled_at=_parse_dt(r.get("enrolled_at")),
+                status=r.get("status"),
+                **_sync_fields("children", r["child_id"], _parse_dt(r.get("enrolled_at"))),
+            )
+        )
+    db.flush()
+    for r in _read_parquet_rows("centre_day"):
+        db.add(
+            CentreDay(
+                ward_id=r["ward_id"],
+                date=_parse_date(r["date"]),
+                centre_day_id=r.get("centre_day_id"),
+                open=bool(r["open"]),
+                closed_reason=r.get("close_reason"),
+            )
+        )
+    for r in _read_parquet_rows("measurements"):
+        m_dt = _parse_dt(r.get("measured_at"))
+        m_d = _parse_date(r.get("measured_at")) or asof
+        muac = r.get("muac_cm")
+        if isinstance(muac, float) and math.isnan(muac):
+            muac = None
+        zmu = r.get("z_muac")
+        if isinstance(zmu, float) and math.isnan(zmu):
+            zmu = None
+        db.add(
+            Measurement(
+                meas_id=r["meas_id"],
+                child_id=r["child_id"],
+                ward_id=r.get("ward_id"),
+                month_idx=r.get("month_idx"),
+                date=m_d,
+                measured_at=m_dt,
+                age_days=int(r["age_days"]),
+                age_months=r.get("age_months"),
+                weight_kg=float(r["weight_kg"]),
+                len_ht_cm=float(r["len_ht_cm"]),
+                meas_type=r["meas_type"],
+                muac_cm=muac,
+                oedema=bool(r.get("oedema", False)),
+                z_wfh=r.get("z_wfh"),
+                z_wfa=r.get("z_wfa"),
+                z_hfa=r.get("z_hfa"),
+                z_muac=zmu,
+                l1_class=r.get("l1_class"),
+                tier=r.get("tier"),
+                is_scripted=bool(r.get("is_scripted", False)),
+                is_practice=bool(r.get("is_practice", False)),
+                **_sync_fields("measurements", r["meas_id"], m_dt),
+            )
+        )
+    for r in _read_parquet_rows("attendance"):
+        d = _parse_date(r["date"])
+        db.add(
+            Attendance(
+                child_id=r["child_id"],
+                date=d,
+                attendance_id=r.get("attendance_id"),
+                ward_id=r.get("ward_id"),
+                centre_day_id=r.get("centre_day_id"),
+                present=bool(r["present"]),
+                hcm_taken=bool(r.get("hcm_served", False)),
+                lethargic=False,
+                **_sync_fields("attendance", f"{r['child_id']}:{r['date']}"),
+            )
+        )
+    for r in _read_parquet_rows("thr"):
+        d = _parse_date(r.get("distribution_date"))
+        dist = bool(r.get("distributed", False))
+        db.add(
+            Thr(
+                child_id=r["child_id"],
+                period=str(r.get("distribution_date", "2026-10"))[:7],
+                thr_id=r.get("thr_id"),
+                ward_id=r.get("ward_id"),
+                month_idx=r.get("month_idx"),
+                entitled=True,
+                collected=dist,
+                collected_on=d if dist else None,
+                packets_given=r.get("packets_given"),
+                miss_reason=r.get("miss_reason"),
+            )
+        )
+    for r in _read_parquet_rows("thr_stock"):
+        db.add(
+            ThrStock(
+                ward_id=r["ward_id"],
+                month=str(r.get("date", "2026-10"))[:7],
+                stock_id=r.get("stock_id"),
+                month_idx=r.get("month_idx"),
+                opening_packets=r.get("opening_packets"),
+                received=int(r.get("received_packets", 0)),
+                issued=int(r.get("distributed_packets", 0)),
+                closing_packets=r.get("closing_packets"),
+                stockout_days=30 if r.get("stockout_flag") else 0,
+                stockout_flag=r.get("stockout_flag"),
+            )
+        )
+    for r in _read_parquet_rows("illness"):
+        st = _parse_date(r["onset_date"])
+        db.add(
+            Illness(
+                ill_id=r["illness_id"],
+                child_id=r["child_id"],
+                ward_id=r.get("ward_id"),
+                month_idx=r.get("month_idx"),
+                start=st,
+                duration_days=r.get("duration_days"),
+                type=r["illness_type"],
+                severity=r["severity"],
+                treated=r.get("treated"),
+                **_sync_fields("illness", r["illness_id"]),
+            )
+        )
+    for r in _read_parquet_rows("immunisation"):
+        db.add(
+            Immunisation(
+                child_id=r["child_id"],
+                vaccine=r["dose_code"],
+                imm_id=r.get("imm_id"),
+                ward_id=r.get("ward_id"),
+                dose_name=r.get("dose_name"),
+                due_age_months=r.get("due_age_months"),
+                due=_parse_date(r["due_date"]),
+                given=_parse_date(r.get("given_date")),
+                status=r["status"],
+                **_sync_fields("immunisation", f"{r['child_id']}:{r['dose_code']}"),
+            )
+        )
+    for r in _read_parquet_rows("visits"):
+        vd = _parse_date(r["visit_date"])
+        db.add(
+            Visit(
+                visit_id=r["visit_id"],
+                child_id=r["child_id"],
+                ward_id=r.get("ward_id"),
+                user_id=r.get("user_id"),
+                planned=vd,
+                actual=vd,
+                type=r["visit_type"],
+                outcome=r.get("outcome"),
+                **_sync_fields("visits", r["visit_id"]),
+            )
+        )
+    for r in _read_parquet_rows("asha_notes"):
+        dt = _parse_dt(r["created_at"])
+        db.add(
+            AshaNote(
+                note_id=r["note_id"],
+                child_id=r["child_id"],
+                ward_id=r.get("ward_id"),
+                date=dt.date() if dt else asof,
+                author=r["author_user_id"],
+                note_type=r.get("note_type"),
+                text_hi=r["note_text_hi"],
+                **_sync_fields("asha_notes", r["note_id"], dt),
+            )
+        )
+    for r in _read_parquet_rows("referrals"):
+        dt = _parse_dt(r["referred_at"])
+        status_map = {"OPEN": "SENT", "CLOSED": "DISCHARGED"}
+        db.add(
+            Referral(
+                ref_id=r["referral_id"],
+                child_id=r["child_id"],
+                ward_id=r.get("ward_id"),
+                facility_id=r.get("facility_id"),
+                created=dt or datetime.now(timezone.utc),
+                criteria=r["reason_code"],
+                status=status_map.get(r["status"], r["status"]),
+                **_sync_fields("referrals", r["referral_id"], dt),
+            )
+        )
+    for r in _read_parquet_rows("training_progress"):
+        db.add(
+            TrainingProgress(
+                user_id=r["user_id"],
+                module=r["module_code"],
+                attempt=1,
+                training_id=r.get("training_id"),
+                ward_id=r.get("ward_id"),
+                module_name=r.get("module_name"),
+                status=r.get("status"),
+                score=float(r.get("score_pct", 0.0)),
+                completed_on=_parse_dt(r.get("completed_at")),
+            )
+        )
+
+    db.flush()
+    derived_counts = compute_derived_tables(db, asof)
+    return {"children": db.query(Child).count(), **derived_counts}

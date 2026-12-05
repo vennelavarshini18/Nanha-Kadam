@@ -1,3 +1,4 @@
+from typing import Optional
 from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -49,8 +50,8 @@ class ActionRead(BaseModel):
     action_code: str
     due: date
     status: ActionStatus
-    resolved_at: datetime | None = None
+    resolved_at:Optional[datetime] = None
     client_uuid: str
     updated_at: datetime
     version: int
-    deleted_at: datetime | None = None
+    deleted_at:Optional[datetime] = None

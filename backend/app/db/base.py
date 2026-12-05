@@ -1,3 +1,4 @@
+from typing import Optional
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -30,7 +31,7 @@ class SyncMixin:
         onupdate=utc_now,
     )
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    deleted_at: Mapped[datetime | None] = mapped_column(
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
         default=None,

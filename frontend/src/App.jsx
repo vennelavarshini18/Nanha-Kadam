@@ -1,24 +1,193 @@
-import { useEffect, useState } from "react";
-import { db } from "./db/dexie.js";
-import { resetDemoData, seedIfEmpty } from "./db/seed.js";
+import { useCallback, useEffect, useState } from "react";
+import { Settings } from "lucide-react";
+import AbhyasView from "./components/AbhyasView.jsx";
+import AwwHome from "./components/AwwHome.jsx";
+import BottomNav from "./components/BottomNav.jsx";
+import { FootprintLogo } from "./components/BrandIllustrations.jsx";
+import ChildTimeline from "./components/ChildTimeline.jsx";
+import FirstRunIntro from "./components/FirstRunIntro.jsx";
+import LoginView from "./components/LoginView.jsx";
+import MeasurementForm from "./components/MeasurementForm.jsx";
+import SettingsSheet from "./components/SettingsSheet.jsx";
+import SupervisorDashboard from "./components/SupervisorDashboard.jsx";
+import SyncPanel from "./components/SyncPanel.jsx";
+import { db, ensureDbReady } from "./db/dexie.js";
+import { loadSeedBundle, resetDemoData } from "./db/seed.js";
+import { t } from "./lib/i18n.js";
+import { evaluateChildRisk, TIER_ORDER } from "./lib/riskEngine.js";
 
-const schemaVersion = import.meta.env.SCHEMA_VERSION ?? "0.1.0";
+function readStorage(key, fallback) {
+  try {
+    return window.localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage errors in restricted/private mode
+  }
+}
 
 export default function App() {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
-  const [seedInfo, setSeedInfo] = useState({ status: "loading", childCount: 0, scope: "AWW", wardId: "ward_3" });
-  const [resetting, setResetting] = useState(false);
+  const [session, setSession] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [wardInfo, setWardInfo] = useState(null);
+  const [evaluatedChildren, setEvaluatedChildren] = useState([]);
+  const [detailsMap, setDetailsMap] = useState({});
+  const [view, setView] = useState({ screen: "HOME", childId: null });
+  const [awwTab, setAwwTab] = useState("QUEUE");
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [syncPanelOpen, setSyncPanelOpen] = useState(false);
+  const [showIntro, setShowIntro] = useState(() => readStorage("nk_intro_seen", "0") !== "1");
+  const [textSize, setTextSize] = useState(() => readStorage("nk_text_size", "md"));
+  const [highContrast, setHighContrast] = useState(
+    () => readStorage("nk_high_contrast", "0") === "1",
+  );
 
   useEffect(() => {
-    seedIfEmpty({ scope: "AWW", wardId: "ward_3" })
-      .then((info) => {
-        setSeedInfo({ status: "ready", ...info });
-      })
-      .catch((err) => {
-        console.error("Failed to initialize IndexedDB seed:", err);
-        setSeedInfo((prev) => ({ ...prev, status: "error", error: err.message }));
-      });
+    document.documentElement.dataset.textSize = textSize;
+    writeStorage("nk_text_size", textSize);
+  }, [textSize]);
+
+  useEffect(() => {
+    document.documentElement.dataset.contrast = highContrast ? "high" : "normal";
+    writeStorage("nk_high_contrast", highContrast ? "1" : "0");
+  }, [highContrast]);
+
+  const navigateTo = useCallback((nextView) => {
+    setView(nextView);
+    try {
+      window.history.pushState({ view: nextView }, "");
+    } catch {
+      // Ignore history errors
+    }
   }, []);
+
+  useEffect(() => {
+    const onPopState = (event) => {
+      if (settingsOpen) {
+        setSettingsOpen(false);
+        return;
+      }
+      if (syncPanelOpen) {
+        setSyncPanelOpen(false);
+        return;
+      }
+      if (event.state?.view) {
+        setView(event.state.view);
+      } else {
+        setView({ screen: "HOME", childId: null });
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [settingsOpen, syncPanelOpen]);
+
+  const refreshFromDb = useCallback(async (activeSession) => {
+    await ensureDbReady();
+    const syncCount = await db.sync_queue.where("status").equals("PENDING").count();
+    setPendingSyncCount(syncCount);
+
+    if (!activeSession) return;
+
+    const [wards, households, children, measurements, attendance, thr, illness, immunisation, ashaNotes] =
+      await Promise.all([
+        db.ward.toArray(),
+        db.households.toArray(),
+        db.children.toArray(),
+        db.measurements.toArray(),
+        db.attendance.toArray(),
+        db.thr.toArray(),
+        db.illness.toArray(),
+        db.immunisation.toArray(),
+        db.asha_notes.toArray(),
+      ]);
+
+    const currentWard =
+      wards.find((w) => w.ward_id === activeSession.wardId) || wards[0] || null;
+    setWardInfo(currentWard);
+
+    const hhMap = Object.fromEntries(households.map((h) => [h.household_id, h]));
+    const groupByChild = (rows) => {
+      const map = {};
+      for (const r of rows) {
+        if (!map[r.child_id]) map[r.child_id] = [];
+        map[r.child_id].push(r);
+      }
+      return map;
+    };
+
+    const measBy = groupByChild(measurements);
+    const attBy = groupByChild(attendance);
+    const thrBy = groupByChild(thr);
+    const illBy = groupByChild(illness);
+    const immBy = groupByChild(immunisation);
+    const notesBy = groupByChild(ashaNotes);
+
+    const nextDetails = {};
+    const evaluated = children
+      .filter((c) => !c.deleted_at)
+      .map((child) => {
+        const cMeas = measBy[child.child_id] || [];
+        const cAtt = attBy[child.child_id] || [];
+        const cThr = thrBy[child.child_id] || [];
+        const cIll = illBy[child.child_id] || [];
+        const cImm = immBy[child.child_id] || [];
+        const cNotes = notesBy[child.child_id] || [];
+
+        const risk = evaluateChildRisk({
+          child,
+          measurements: cMeas,
+          attendance: cAtt,
+          thr: cThr,
+          illness: cIll,
+          immunisation: cImm,
+        });
+
+        nextDetails[child.child_id] = {
+          child,
+          household: hhMap[child.household_id] || null,
+          risk,
+          measurements: cMeas,
+          attendance: cAtt,
+          thr: cThr,
+          illness: cIll,
+          immunisation: cImm,
+          ashaNotes: cNotes,
+        };
+        return { child, risk };
+      });
+
+    setDetailsMap(nextDetails);
+    setEvaluatedChildren(evaluated);
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        await ensureDbReady();
+        const scope = (await db.meta.get("active_scope"))?.value;
+        const wardId = (await db.meta.get("active_ward_id"))?.value || null;
+        const count = await db.children.count();
+        if (scope && count > 0) {
+          const restored = { scope, wardId: scope === "AWW" ? wardId || "ward_3" : null };
+          setSession(restored);
+          await refreshFromDb(restored);
+        }
+      } catch (err) {
+        console.error("Startup DB check failed:", err);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [refreshFromDb]);
 
   useEffect(() => {
     const updateStatus = () => setIsOnline(navigator.onLine);
@@ -30,57 +199,174 @@ export default function App() {
     };
   }, []);
 
-  async function handleDemoReset() {
-    setResetting(true);
+  async function handleLogin({ scope, wardId }) {
+    setLoading(true);
     try {
-      const info = await resetDemoData();
-      setSeedInfo({ status: "ready", ...info });
+      await loadSeedBundle({ scope, wardId });
+      const nextSession = { scope, wardId };
+      setSession(nextSession);
+      setView({ screen: "HOME", childId: null });
+      await refreshFromDb(nextSession);
+    } catch (err) {
+      console.error("Login seed load failed:", err);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleDemoReset() {
+    if (!session) return;
+    setLoading(true);
+    try {
+      await resetDemoData(session);
+      setView({ screen: "HOME", childId: null });
+      await refreshFromDb(session);
     } catch (err) {
       console.error("Demo reset failed:", err);
     } finally {
-      setResetting(false);
+      setLoading(false);
     }
   }
 
-  async function handleSwitchBundle(scope, wardId) {
-    setResetting(true);
-    try {
-      const info = await resetDemoData({ scope, wardId });
-      setSeedInfo({ status: "ready", ...info });
-    } catch (err) {
-      console.error("Bundle switch failed:", err);
-    } finally {
-      setResetting(false);
+  function handleQuickVoiceMeasure() {
+    const topChild = [...evaluatedChildren].sort(
+      (a, b) => TIER_ORDER[a.risk.tier] - TIER_ORDER[b.risk.tier],
+    )[0];
+    if (topChild) {
+      navigateTo({ screen: "MEASURE", childId: topChild.child.child_id });
     }
   }
+
+  const selectedDetail = view.childId ? detailsMap[view.childId] : null;
+  const statusDotClass = !isOnline ? "dot-offline" : pendingSyncCount > 0 ? "dot-pending" : "dot-safe";
+  const statusText = !isOnline
+    ? t("statusOffline")
+    : pendingSyncCount > 0
+      ? `${pendingSyncCount} ${t("statusPending")}`
+      : t("statusSafe");
 
   return (
     <main className="shell">
-      <header className="status-row">
-        <span className={`status-badge ${isOnline ? "online" : "offline"}`} role="status">
-          {isOnline ? "ऑनलाइन" : "ऑफ़लाइन"}
-        </span>
-      </header>
-      <section className="welcome" aria-labelledby="app-title">
-        <p className="eyebrow">आंगनवाड़ी सहयोग</p>
-        <h1 id="app-title">नन्हा कदम</h1>
-        <p>बच्चों के स्वस्थ विकास के लिए आपका साथी।</p>
-        <p className="schema-version">स्कीमा संस्करण: {schemaVersion}</p>
-        <p className="schema-version">
-          डेटा: {seedInfo.status === "ready" ? `${seedInfo.scope} (${seedInfo.wardId || "all"}) — ${seedInfo.childCount} बच्चे` : seedInfo.status}
-        </p>
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginTop: "0.75rem" }}>
-          <button type="button" onClick={handleDemoReset} disabled={resetting}>
-            {resetting ? "रीसेट हो रहा है..." : "डेमो रीसेट"}
+      <header className="top-bar">
+        <div className="brand-lockup">
+          <FootprintLogo size={30} />
+          <div className="brand-block">
+            <strong className="brand-title">नन्हा कदम</strong>
+            <span className="brand-sub">
+              {session
+                ? session.scope === "AWW"
+                  ? wardInfo?.name_hi || "वार्ड 3"
+                  : "मुख्य सेविका · 5 वार्ड"
+                : "आँगनवाड़ी सहयोग"}
+            </span>
+          </div>
+        </div>
+
+        <div className="top-actions">
+          <button
+            type="button"
+            className="status-pill-btn"
+            onClick={() => setSyncPanelOpen(true)}
+          >
+            <span className={`status-dot ${statusDotClass}`} aria-hidden="true" />
+            <span>{statusText}</span>
           </button>
-          <button type="button" onClick={() => handleSwitchBundle("AWW", "ward_3")} disabled={resetting}>
-            AWW (Ward 3)
-          </button>
-          <button type="button" onClick={() => handleSwitchBundle("MUKHYA_SEVIKA", null)} disabled={resetting}>
-            Supervisor (All 5)
+
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={t("settingsTitle")}
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings size={20} aria-hidden="true" />
           </button>
         </div>
-      </section>
+      </header>
+
+      {!isOnline && (
+        <div className="offline-banner" role="status">
+          {t("offlineBanner")}
+        </div>
+      )}
+
+      {!session ? (
+        <LoginView onLogin={handleLogin} loading={loading} />
+      ) : view.screen === "DETAIL" && selectedDetail ? (
+        <ChildTimeline
+          {...selectedDetail}
+          onBack={() => navigateTo({ screen: "HOME", childId: null })}
+          onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
+        />
+      ) : view.screen === "MEASURE" && selectedDetail ? (
+        <MeasurementForm
+          child={selectedDetail.child}
+          prevMeas={selectedDetail.risk.latestMeas}
+          onCancel={() => navigateTo({ screen: "DETAIL", childId: selectedDetail.child.child_id })}
+          onSaved={async () => {
+            await refreshFromDb(session);
+            navigateTo({ screen: "HOME", childId: null });
+          }}
+        />
+      ) : session.scope === "MUKHYA_SEVIKA" ? (
+        <SupervisorDashboard
+          evaluatedChildren={evaluatedChildren}
+          detailsMap={detailsMap}
+          onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
+        />
+      ) : awwTab === "ABHYAS" ? (
+        <AbhyasView />
+      ) : (
+        <AwwHome
+          evaluatedChildren={evaluatedChildren}
+          detailsMap={detailsMap}
+          wardInfo={wardInfo}
+          activeTab={awwTab}
+          onTabChange={setAwwTab}
+          onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
+          onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
+          onRefresh={() => refreshFromDb(session)}
+        />
+      )}
+
+      {session?.scope === "AWW" && view.screen === "HOME" && (
+        <BottomNav
+          activeTab={awwTab}
+          onChange={(nextTab) => setAwwTab(nextTab)}
+          onVoiceClick={handleQuickVoiceMeasure}
+        />
+      )}
+
+      <SyncPanel
+        open={syncPanelOpen}
+        isOnline={isOnline}
+        pendingCount={pendingSyncCount}
+        onClose={() => setSyncPanelOpen(false)}
+      />
+
+      <SettingsSheet
+        open={settingsOpen}
+        textSize={textSize}
+        onChangeTextSize={setTextSize}
+        highContrast={highContrast}
+        onToggleContrast={setHighContrast}
+        hasSession={Boolean(session)}
+        loading={loading}
+        onDemoReset={handleDemoReset}
+        onSwitchRole={() => {
+          setSession(null);
+          setView({ screen: "HOME", childId: null });
+        }}
+        onClose={() => setSettingsOpen(false)}
+      />
+
+      {showIntro && (
+        <FirstRunIntro
+          onDone={() => {
+            writeStorage("nk_intro_seen", "1");
+            setShowIntro(false);
+          }}
+        />
+      )}
     </main>
   );
 }
