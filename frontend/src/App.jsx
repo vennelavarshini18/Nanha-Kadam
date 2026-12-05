@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Settings } from "lucide-react";
 import AbhyasView from "./components/AbhyasView.jsx";
+import ActionDetail from "./components/ActionDetail.jsx";
 import AwwHome from "./components/AwwHome.jsx";
 import BottomNav from "./components/BottomNav.jsx";
 import { FootprintLogo } from "./components/BrandIllustrations.jsx";
@@ -97,7 +98,7 @@ export default function App() {
 
     if (!activeSession) return;
 
-    const [wards, households, children, measurements, attendance, thr, illness, immunisation, ashaNotes] =
+    const [wards, households, children, measurements, attendance, thr, illness, immunisation, ashaNotes, actions] =
       await Promise.all([
         db.ward.toArray(),
         db.households.toArray(),
@@ -108,6 +109,7 @@ export default function App() {
         db.illness.toArray(),
         db.immunisation.toArray(),
         db.asha_notes.toArray(),
+        db.actions.toArray(),
       ]);
 
     const currentWard =
@@ -130,6 +132,7 @@ export default function App() {
     const illBy = groupByChild(illness);
     const immBy = groupByChild(immunisation);
     const notesBy = groupByChild(ashaNotes);
+    const actionsBy = groupByChild(actions);
 
     const nextDetails = {};
     const evaluated = children
@@ -161,6 +164,7 @@ export default function App() {
           illness: cIll,
           immunisation: cImm,
           ashaNotes: cNotes,
+          actions: actionsBy[child.child_id] || [],
         };
         return { child, risk };
       });
@@ -296,6 +300,18 @@ export default function App() {
           {...selectedDetail}
           onBack={() => navigateTo({ screen: "HOME", childId: null })}
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
+          onOpenAction={(childId) => navigateTo({ screen: "ACTION", childId })}
+        />
+      ) : view.screen === "ACTION" && selectedDetail ? (
+        <ActionDetail
+          child={selectedDetail.child}
+          risk={selectedDetail.risk}
+          actions={selectedDetail.actions}
+          onBack={() => navigateTo({ screen: "DETAIL", childId: selectedDetail.child.child_id })}
+          onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
+          onUpdated={async () => {
+            await refreshFromDb(session);
+          }}
         />
       ) : view.screen === "MEASURE" && selectedDetail ? (
         <MeasurementForm

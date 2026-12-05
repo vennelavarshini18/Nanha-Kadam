@@ -103,7 +103,13 @@ export default function MeasurementForm({
       const today = nowIso.slice(0, 10);
       const measId = createId(ID_PREFIXES.measurements);
       const meta = buildSyncMeta({ updated_at: nowIso });
-      const zWfh = estimateApproxWfhZ(wt, ht, prevMeas);
+      const ageDays = ageDaysFromDob(child.dob, today);
+      const measType = isUnder24m ? "LENGTH" : "HEIGHT";
+      const zWfh = estimateApproxWfhZ(wt, ht, prevMeas, {
+        sex: child.sex || "M",
+        ageDays,
+        measType,
+      });
 
       const provisionalMeas = {
         meas_id: measId,
@@ -112,11 +118,11 @@ export default function MeasurementForm({
         month_idx: (prevMeas?.month_idx ?? 0) + 1,
         date: today,
         measured_at: nowIso,
-        age_days: ageDaysFromDob(child.dob, today),
+        age_days: ageDays,
         age_months: ageMonthsFromDob(child.dob, today),
         weight_kg: wt,
         len_ht_cm: ht,
-        meas_type: isUnder24m ? "LENGTH" : "HEIGHT",
+        meas_type: measType,
         muac_cm: muac,
         oedema,
         z_wfh: zWfh,
@@ -174,11 +180,52 @@ export default function MeasurementForm({
         },
       ];
 
-      await db.transaction("rw", db.measurements, db.measurement_audit, db.sync_queue, async () => {
-        await db.measurements.put(provisionalMeas);
-        await db.measurement_audit.put(auditRow);
-        await db.sync_queue.bulkPut(syncRows);
+      const openOrDoneActions = (
+        await db.actions.where("child_id").equals(child.child_id).toArray()
+      ).filter((a) => a.status === "OPEN" || a.status === "DONE");
+
+      const updatedActions = openOrDoneActions.map((a) => {
+        const actMeta = buildSyncMeta({
+          updated_at: nowIso,
+          version: (a.version ?? 1) + 1,
+          client_uuid: a.client_uuid,
+        });
+        return {
+          ...a,
+          status: "RE_MEASURED",
+          resolved_at: nowIso,
+          ...actMeta,
+        };
       });
+
+      for (const act of updatedActions) {
+        syncRows.push({
+          queue_id: createId(ID_PREFIXES.sync_queue),
+          table: "actions",
+          record_id: act.action_id,
+          operation: "UPSERT",
+          status: "PENDING",
+          created_at: nowIso,
+          payload: act,
+          ...meta,
+        });
+      }
+
+      await db.transaction(
+        "rw",
+        db.measurements,
+        db.measurement_audit,
+        db.actions,
+        db.sync_queue,
+        async () => {
+          await db.measurements.put(provisionalMeas);
+          await db.measurement_audit.put(auditRow);
+          if (updatedActions.length > 0) {
+            await db.actions.bulkPut(updatedActions);
+          }
+          await db.sync_queue.bulkPut(syncRows);
+        },
+      );
 
       setSavedSuccess(true);
       setTimeout(() => {
@@ -263,7 +310,7 @@ export default function MeasurementForm({
           <div className="coach-body">
             {isUnder24m
               ? "2 वर्ष से छोटे बच्चे को इन्फैंटोमीटर पर सीधा लिटाकर सिर और एड़ी मिलाकर लंबाई नापें।"
-              : "2 वर्ष या बड़े बच्चे को स्टैडियोमीटर पर सीधा खड़ा करके सिर, पीठ और एड़ी दीवार से मिलाकर ऊंचाई नापें।"}
+              : "2 वर्ष या बड़े बच्चे को स्टैडियोमीटर पर सीधा खड़ा करके सिर, पीठ और एड़ी दीवार से मिलाकर ऊंचाई नापें। (यदि लेटकर नापी जाए तो ऊंचाई से 0.7 सेमी कम करके मानक तुलना होती है।)"}
             {muacEligible
               ? " बाएं हाथ के ऊपरी हिस्से के बीच में MUAC टेप से नापें।"
               : " 6 माह से छोटे शिशु में MUAC नहीं लिया जाता।"}
