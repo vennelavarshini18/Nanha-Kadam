@@ -1,9 +1,16 @@
 import { useEffect, useState } from "react";
+import { ensureDbReady } from "./db/dexie.js";
 
 const schemaVersion = import.meta.env.SCHEMA_VERSION ?? "0.1.0";
 
 export default function App() {
   const [isOnline, setIsOnline] = useState(navigator.onLine);
+
+  useEffect(() => {
+    ensureDbReady().catch((err) => {
+      console.error("Failed to initialize IndexedDB:", err);
+    });
+  }, []);
 
   useEffect(() => {
     const updateStatus = () => setIsOnline(navigator.onLine);
