@@ -123,6 +123,12 @@ class WardMetricsWeeklyRead(BaseModel):
     dq_flags: dict[str, int] = Field(default_factory=dict)
 
 
+class DemoResetResponse(BaseModel):
+    status: str = "reset"
+    asof: date
+    counts: dict[str, int] = Field(default_factory=dict)
+
+
 class UserRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

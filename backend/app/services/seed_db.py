@@ -11,6 +11,7 @@ from typing import Optional, Any
 import pyarrow.parquet as pq
 from sqlalchemy.orm import Session
 
+from app.db.base import Base
 from app.models.core import (
     Action,
     Alert,
@@ -208,9 +209,17 @@ def compute_derived_tables(db: Session, asof: date) -> dict[str, int]:
     }
 
 
-def seed_database_from_village(db: Session, asof: date = date(2026, 10, 15)) -> dict[str, int]:
-    """Seed canonical SQLAlchemy tables from data/synth/village/*.parquet if empty."""
-    if db.query(Village).count() > 0:
+def seed_database_from_village(
+    db: Session,
+    asof: date = date(2026, 10, 15),
+    reset: bool = False,
+) -> dict[str, int]:
+    """Seed canonical SQLAlchemy tables from data/synth/village/*.parquet if empty or reset=True."""
+    if reset:
+        for table in reversed(Base.metadata.sorted_tables):
+            db.execute(table.delete())
+        db.flush()
+    elif db.query(Village).count() > 0:
         return {"already_seeded": 1}
 
     db.merge(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import os
 import uuid
 from datetime import date, datetime, timezone
 from typing import Optional, Any
@@ -42,6 +43,7 @@ from app.schemas import (
     ChildCreate,
     ChildRead,
     ChildTimelineResponse,
+    DemoResetResponse,
     GroundedActionAdviceRead,
     GuidelineSnippetRead,
     IllnessRead,
@@ -95,6 +97,7 @@ from app.services.risk_engine import (
     mark_action_done,
     score_measurement_who,
 )
+from app.services.seed_db import seed_database_from_village
 from app.services.voice_extractor import extract_voice_measurement
 
 api_router = APIRouter()
@@ -1415,3 +1418,22 @@ def get_supervisor_readiness(
         training_completed_count=training_done_count,
         awws=aww_items,
     )
+
+
+@api_router.post(
+    "/demo/reset",
+    response_model=DemoResetResponse,
+    tags=["demo"],
+)
+def demo_reset(
+    asof: date = Query(default=date(2026, 10, 15)),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DemoResetResponse:
+    if os.getenv("DEMO_MODE", "true").lower() not in {"1", "true", "yes"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo reset is disabled outside DEMO_MODE",
+        )
+    counts = seed_database_from_village(db, asof=asof, reset=True)
+    return DemoResetResponse(status="reset", asof=asof, counts=counts)

@@ -1,6 +1,7 @@
 from app.schemas.entities import (
     ChildCreate,
     ChildRead,
+    DemoResetResponse,
     LoginRequest,
     LoginResponse,
     MeasurementCreate,
@@ -67,6 +68,7 @@ __all__ = [
     "ChildCreate",
     "ChildRead",
     "ChildTimelineResponse",
+    "DemoResetResponse",
     "GroundedActionAdviceRead",
     "GuidelineSnippetRead",
     "IllnessRead",
