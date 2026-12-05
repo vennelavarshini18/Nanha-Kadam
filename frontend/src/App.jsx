@@ -16,6 +16,7 @@ import { db, ensureDbReady } from "./db/dexie.js";
 import { loadSeedBundle, resetDemoData } from "./db/seed.js";
 import { t } from "./lib/i18n.js";
 import { evaluateChildRisk, TIER_ORDER } from "./lib/riskEngine.js";
+import { syncNow } from "./lib/syncClient.js";
 
 function readStorage(key, fallback) {
   try {
@@ -38,6 +39,9 @@ export default function App() {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [lastSyncAt, setLastSyncAt] = useState(null);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMessage, setSyncMessage] = useState("");
   const [wardInfo, setWardInfo] = useState(null);
   const [evaluatedChildren, setEvaluatedChildren] = useState([]);
   const [detailsMap, setDetailsMap] = useState({});
@@ -95,6 +99,8 @@ export default function App() {
     await ensureDbReady();
     const syncCount = await db.sync_queue.where("status").equals("PENDING").count();
     setPendingSyncCount(syncCount);
+    const savedSyncTs = (await db.meta.get("last_sync_at"))?.value || null;
+    setLastSyncAt(savedSyncTs);
 
     if (!activeSession) return;
 
@@ -193,15 +199,34 @@ export default function App() {
     })();
   }, [refreshFromDb]);
 
+  const handleSyncNow = useCallback(async () => {
+    if (!session) return;
+    setSyncing(true);
+    setSyncMessage("");
+    try {
+      const result = await syncNow(session);
+      setSyncMessage(result.message || "");
+      await refreshFromDb(session);
+    } finally {
+      setSyncing(false);
+    }
+  }, [session, refreshFromDb]);
+
   useEffect(() => {
-    const updateStatus = () => setIsOnline(navigator.onLine);
-    window.addEventListener("online", updateStatus);
-    window.addEventListener("offline", updateStatus);
-    return () => {
-      window.removeEventListener("online", updateStatus);
-      window.removeEventListener("offline", updateStatus);
+    const onOnline = () => {
+      setIsOnline(true);
+      if (session) {
+        handleSyncNow();
+      }
     };
-  }, []);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [session, handleSyncNow]);
 
   async function handleLogin({ scope, wardId }) {
     setLoading(true);
@@ -317,9 +342,14 @@ export default function App() {
         <MeasurementForm
           child={selectedDetail.child}
           prevMeas={selectedDetail.risk.latestMeas}
+          isOnline={isOnline}
+          session={session}
           onCancel={() => navigateTo({ screen: "DETAIL", childId: selectedDetail.child.child_id })}
           onSaved={async () => {
             await refreshFromDb(session);
+            if (navigator.onLine) {
+              await handleSyncNow();
+            }
             navigateTo({ screen: "HOME", childId: null });
           }}
         />
@@ -356,6 +386,10 @@ export default function App() {
         open={syncPanelOpen}
         isOnline={isOnline}
         pendingCount={pendingSyncCount}
+        lastSyncAt={lastSyncAt}
+        syncing={syncing}
+        syncMessage={syncMessage}
+        onRetrySync={handleSyncNow}
         onClose={() => setSyncPanelOpen(false)}
       />
 

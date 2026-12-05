@@ -1,14 +1,15 @@
 import { useState } from "react";
-import { ArrowLeft, CheckCircle2, ChevronDown, ChevronUp, HelpCircle, Mic } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ChevronDown, ChevronUp, HelpCircle, Mic, WifiOff } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import {
   ageDaysFromDob,
   ageMonthsFromDob,
   estimateApproxWfhZ,
   evaluateChildRisk,
-  parseHindiVoiceUtterance,
   validateMeasurementPlausibility,
 } from "../lib/riskEngine.js";
+import { extractVoiceFields } from "../lib/syncClient.js";
+import VoiceConfirmModal from "./VoiceConfirmModal.jsx";
 
 function formatHindiShortDate(iso) {
   if (!iso) return "";
@@ -25,6 +26,8 @@ function formatHindiShortDate(iso) {
 export default function MeasurementForm({
   child,
   prevMeas,
+  isOnline = navigator.onLine,
+  session = null,
   onSaved,
   onCancel,
 }) {
@@ -40,13 +43,34 @@ export default function MeasurementForm({
   const [showTypedVoice, setShowTypedVoice] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [listening, setListening] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [voiceDraft, setVoiceDraft] = useState(null);
   const [entryMethod, setEntryMethod] = useState("TYPED");
   const [guardianWarnings, setGuardianWarnings] = useState([]);
   const [errors, setErrors] = useState([]);
   const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
+  async function processTranscript(transcript, method = "VOICE") {
+    if (!transcript.trim()) return;
+    setExtracting(true);
+    try {
+      const extracted = await extractVoiceFields({
+        transcript,
+        session,
+        childRef: child.name_hi || child.name || "",
+      });
+      setVoiceDraft({ transcript, extracted, method });
+    } finally {
+      setExtracting(false);
+    }
+  }
+
   function handleVoiceCapture() {
+    if (!isOnline) {
+      setShowTypedVoice(true);
+      return;
+    }
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) {
       setShowTypedVoice(true);
@@ -64,13 +88,8 @@ export default function MeasurementForm({
     recognition.onresult = (event) => {
       const transcript = event.results?.[0]?.[0]?.transcript || "";
       setVoiceText(transcript);
-      const parsed = parseHindiVoiceUtterance(transcript);
-      if (parsed.weight_kg !== null) setWeightKg(String(parsed.weight_kg));
-      if (parsed.len_ht_cm !== null) setLenHtCm(String(parsed.len_ht_cm));
-      if (parsed.muac_cm !== null && muacEligible) setMuacCm(String(parsed.muac_cm));
-      if (parsed.oedema) setOedema(true);
-      setEntryMethod("VOICE");
       setListening(false);
+      processTranscript(transcript, "VOICE");
     };
     recognition.onerror = () => {
       setListening(false);
@@ -83,12 +102,7 @@ export default function MeasurementForm({
 
   function handleApplyTranscript() {
     if (!voiceText.trim()) return;
-    const parsed = parseHindiVoiceUtterance(voiceText);
-    if (parsed.weight_kg !== null) setWeightKg(String(parsed.weight_kg));
-    if (parsed.len_ht_cm !== null) setLenHtCm(String(parsed.len_ht_cm));
-    if (parsed.muac_cm !== null && muacEligible) setMuacCm(String(parsed.muac_cm));
-    if (parsed.oedema) setOedema(true);
-    setEntryMethod("VOICE");
+    processTranscript(voiceText, "VOICE");
   }
 
   async function persistMeasurement(guardianAccepted) {
@@ -166,16 +180,6 @@ export default function MeasurementForm({
           status: "PENDING",
           created_at: nowIso,
           payload: provisionalMeas,
-          ...meta,
-        },
-        {
-          queue_id: createId(ID_PREFIXES.sync_queue),
-          table: "measurement_audit",
-          record_id: measId,
-          operation: "UPSERT",
-          status: "PENDING",
-          created_at: nowIso,
-          payload: auditRow,
           ...meta,
         },
       ];
@@ -320,26 +324,35 @@ export default function MeasurementForm({
 
       {/* Merged Voice + Form card */}
       <div className="card stack">
-        <button
-          type="button"
-          className="secondary-btn"
-          onClick={handleVoiceCapture}
-          disabled={listening}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "8px",
-            background: "var(--brand-tint)",
-            color: "var(--brand-primary)",
-            boxShadow: "none",
-          }}
-        >
-          <Mic size={20} aria-hidden="true" />
-          <span>{listening ? "सुन रहे हैं..." : "बोलकर भरें"}</span>
-        </button>
+        {!isOnline ? (
+          <div className="offline-banner" style={{ display: "flex", alignItems: "center", gap: "8px", boxShadow: "none" }}>
+            <WifiOff size={18} aria-hidden="true" />
+            <span>आवाज़ के लिए इंटरनेट चाहिए</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={handleVoiceCapture}
+            disabled={listening || extracting}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "8px",
+              background: "var(--brand-tint)",
+              color: "var(--brand-primary)",
+              boxShadow: "none",
+            }}
+          >
+            <Mic size={20} aria-hidden="true" />
+            <span>
+              {listening ? "सुन रहे हैं..." : extracting ? "मान निकाले जा रहे हैं..." : "बोलकर भरें"}
+            </span>
+          </button>
+        )}
 
-        {!showTypedVoice ? (
+        {!showTypedVoice && isOnline ? (
           <button
             type="button"
             className="text-link-btn"
@@ -357,8 +370,13 @@ export default function MeasurementForm({
               onChange={(e) => setVoiceText(e.target.value)}
               placeholder="उदा: वजन 7.4 किलो, लंबाई 74 सेमी"
             />
-            <button type="button" className="secondary-btn" onClick={handleApplyTranscript}>
-              भरें
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={handleApplyTranscript}
+              disabled={extracting}
+            >
+              {extracting ? "..." : "भरें"}
             </button>
           </div>
         )}
@@ -467,6 +485,24 @@ export default function MeasurementForm({
           </div>
         )}
       </form>
+
+      {voiceDraft && (
+        <VoiceConfirmModal
+          transcript={voiceDraft.transcript}
+          extracted={voiceDraft.extracted}
+          muacEligible={muacEligible}
+          onCancel={() => setVoiceDraft(null)}
+          onConfirm={(confirmed) => {
+            if (confirmed.weightKg !== "") setWeightKg(confirmed.weightKg);
+            if (confirmed.lenHtCm !== "") setLenHtCm(confirmed.lenHtCm);
+            if (confirmed.muacCm !== "" && muacEligible) setMuacCm(confirmed.muacCm);
+            setOedema(confirmed.oedema);
+            setEntryMethod(voiceDraft.method);
+            setGuardianWarnings([]);
+            setVoiceDraft(null);
+          }}
+        />
+      )}
 
       <div className="sticky-bar">
         <button
