@@ -18,3 +18,8 @@ village:
   hero_ward_age_split:
     age_3_to_6: 29
     age_0_to_3: 16
+nfhs5_up_targets:
+  wasting_pct: 17.3
+  severe_wasting_pct: 7.3
+  underweight_pct: 32.1
+  tolerance_pct: 1.0
