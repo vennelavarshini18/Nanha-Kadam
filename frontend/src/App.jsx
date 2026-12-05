@@ -9,6 +9,7 @@ import ChildTimeline from "./components/ChildTimeline.jsx";
 import FirstRunIntro from "./components/FirstRunIntro.jsx";
 import LoginView from "./components/LoginView.jsx";
 import MeasurementForm from "./components/MeasurementForm.jsx";
+import ReferralSlip from "./components/ReferralSlip.jsx";
 import SettingsSheet from "./components/SettingsSheet.jsx";
 import SupervisorDashboard from "./components/SupervisorDashboard.jsx";
 import SyncPanel from "./components/SyncPanel.jsx";
@@ -104,19 +105,33 @@ export default function App() {
 
     if (!activeSession) return;
 
-    const [wards, households, children, measurements, attendance, thr, illness, immunisation, ashaNotes, actions] =
-      await Promise.all([
-        db.ward.toArray(),
-        db.households.toArray(),
-        db.children.toArray(),
-        db.measurements.toArray(),
-        db.attendance.toArray(),
-        db.thr.toArray(),
-        db.illness.toArray(),
-        db.immunisation.toArray(),
-        db.asha_notes.toArray(),
-        db.actions.toArray(),
-      ]);
+    const [
+      wards,
+      households,
+      children,
+      measurements,
+      attendance,
+      thr,
+      illness,
+      immunisation,
+      ashaNotes,
+      actions,
+      visits,
+      referrals,
+    ] = await Promise.all([
+      db.ward.toArray(),
+      db.households.toArray(),
+      db.children.toArray(),
+      db.measurements.toArray(),
+      db.attendance.toArray(),
+      db.thr.toArray(),
+      db.illness.toArray(),
+      db.immunisation.toArray(),
+      db.asha_notes.toArray(),
+      db.actions.toArray(),
+      db.visits.toArray(),
+      db.referrals.toArray(),
+    ]);
 
     const currentWard =
       wards.find((w) => w.ward_id === activeSession.wardId) || wards[0] || null;
@@ -139,6 +154,8 @@ export default function App() {
     const immBy = groupByChild(immunisation);
     const notesBy = groupByChild(ashaNotes);
     const actionsBy = groupByChild(actions);
+    const visitsBy = groupByChild(visits);
+    const referralsBy = groupByChild(referrals);
 
     const nextDetails = {};
     const evaluated = children
@@ -171,6 +188,8 @@ export default function App() {
           immunisation: cImm,
           ashaNotes: cNotes,
           actions: actionsBy[child.child_id] || [],
+          visits: visitsBy[child.child_id] || [],
+          referrals: referralsBy[child.child_id] || [],
         };
         return { child, risk };
       });
@@ -326,15 +345,31 @@ export default function App() {
           onBack={() => navigateTo({ screen: "HOME", childId: null })}
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
           onOpenAction={(childId) => navigateTo({ screen: "ACTION", childId })}
+          onOpenReferral={(childId) => navigateTo({ screen: "REFERRAL", childId })}
+          onRefresh={() => refreshFromDb(session)}
         />
       ) : view.screen === "ACTION" && selectedDetail ? (
         <ActionDetail
           child={selectedDetail.child}
+          household={selectedDetail.household}
           risk={selectedDetail.risk}
           actions={selectedDetail.actions}
           onBack={() => navigateTo({ screen: "DETAIL", childId: selectedDetail.child.child_id })}
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
+          onOpenReferral={(childId) => navigateTo({ screen: "REFERRAL", childId })}
           onUpdated={async () => {
+            await refreshFromDb(session);
+          }}
+        />
+      ) : view.screen === "REFERRAL" && selectedDetail ? (
+        <ReferralSlip
+          child={selectedDetail.child}
+          household={selectedDetail.household}
+          wardInfo={wardInfo}
+          risk={selectedDetail.risk}
+          referrals={selectedDetail.referrals}
+          onBack={() => navigateTo({ screen: "DETAIL", childId: selectedDetail.child.child_id })}
+          onSaved={async () => {
             await refreshFromDb(session);
           }}
         />

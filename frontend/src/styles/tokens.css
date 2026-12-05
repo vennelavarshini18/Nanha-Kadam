@@ -799,3 +799,25 @@ select:focus-visible {
   width: 24px;
   background: var(--brand-primary);
 }
+
+@media print {
+  body {
+    background: #ffffff;
+  }
+  .shell {
+    max-width: 100%;
+    padding: 0;
+    box-shadow: none;
+  }
+  .top-bar,
+  .bottom-nav,
+  .sticky-bar,
+  .offline-banner,
+  .no-print {
+    display: none !important;
+  }
+  .print-slip {
+    box-shadow: none;
+    border: 1px solid #d1d5db;
+  }
+}
