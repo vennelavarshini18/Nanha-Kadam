@@ -1,0 +1,482 @@
+[
+  {
+    "child_id": "chd_test_00000",
+    "month": 2,
+    "reasons": [
+      {
+        "feature": "z_hfa",
+        "reason_code": "RSN_Z_HFA",
+        "contribution": 0.0623,
+        "reason_hi": "उम्र के अनुसार बच्चे की लंबाई (HAZ) कम है।"
+      },
+      {
+        "feature": "thr_missed_streak_family",
+        "reason_code": "RSN_THR_MISSED_STREAK_FAMILY",
+        "contribution": 0.0186,
+        "reason_hi": "परिवार द्वारा लगातार पोषाहार (THR) नहीं लिया गया है।"
+      },
+      {
+        "feature": "wt_gain_2m",
+        "reason_code": "RSN_WT_GAIN_2M",
+        "contribution": 0.0106,
+        "reason_hi": "पिछले 2 महीनों में वजन बढ़ोतरी डब्ल्यूएचओ (WHO) की न्यूनतम दर से कम रही है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00000",
+    "month": 3,
+    "reasons": [
+      {
+        "feature": "z_hfa",
+        "reason_code": "RSN_Z_HFA",
+        "contribution": 0.0619,
+        "reason_hi": "उम्र के अनुसार बच्चे की लंबाई (HAZ) कम है।"
+      },
+      {
+        "feature": "z_wfh_delta_1m",
+        "reason_code": "RSN_Z_WFH_DELTA_1M",
+        "contribution": 0.0604,
+        "reason_hi": "पिछले महीने की तुलना में वजन-लंबाई स्कोर (z-score) में गिरावट आई है।"
+      },
+      {
+        "feature": "bpl_card",
+        "reason_code": "RSN_BPL_CARD",
+        "contribution": 0.0007,
+        "reason_hi": "परिवार बीपीएल (BPL) श्रेणी में है, जिसे अतिरिक्त पोषण सहायता की जरूरत हो सकती है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00000",
+    "month": 4,
+    "reasons": [
+      {
+        "feature": "z_hfa",
+        "reason_code": "RSN_Z_HFA",
+        "contribution": 0.0735,
+        "reason_hi": "उम्र के अनुसार बच्चे की लंबाई (HAZ) कम है।"
+      },
+      {
+        "feature": "thr_missed_streak_family",
+        "reason_code": "RSN_THR_MISSED_STREAK_FAMILY",
+        "contribution": 0.0217,
+        "reason_hi": "परिवार द्वारा लगातार पोषाहार (THR) नहीं लिया गया है।"
+      },
+      {
+        "feature": "illness_count_60d",
+        "reason_code": "RSN_ILLNESS_COUNT_60D",
+        "contribution": 0.011,
+        "reason_hi": "पिछले 60 दिनों में बच्चा कई बार बीमार पड़ा है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00000",
+    "month": 5,
+    "reasons": [
+      {
+        "feature": "z_hfa",
+        "reason_code": "RSN_Z_HFA",
+        "contribution": 0.0594,
+        "reason_hi": "उम्र के अनुसार बच्चे की लंबाई (HAZ) कम है।"
+      },
+      {
+        "feature": "z_wfh_delta_1m",
+        "reason_code": "RSN_Z_WFH_DELTA_1M",
+        "contribution": 0.0362,
+        "reason_hi": "पिछले महीने की तुलना में वजन-लंबाई स्कोर (z-score) में गिरावट आई है।"
+      },
+      {
+        "feature": "illness_count_60d",
+        "reason_code": "RSN_ILLNESS_COUNT_60D",
+        "contribution": 0.0162,
+        "reason_hi": "पिछले 60 दिनों में बच्चा कई बार बीमार पड़ा है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00000",
+    "month": 6,
+    "reasons": [
+      {
+        "feature": "z_hfa",
+        "reason_code": "RSN_Z_HFA",
+        "contribution": 0.1097,
+        "reason_hi": "उम्र के अनुसार बच्चे की लंबाई (HAZ) कम है।"
+      },
+      {
+        "feature": "muac_cm",
+        "reason_code": "RSN_MUAC_CM",
+        "contribution": 0.0741,
+        "reason_hi": "बांह की गोलाई (MUAC) कम होने से शरीर में कमजोरी और कुपोषण का संकेत मिलता है।"
+      },
+      {
+        "feature": "illness_count_60d",
+        "reason_code": "RSN_ILLNESS_COUNT_60D",
+        "contribution": 0.026,
+        "reason_hi": "पिछले 60 दिनों में बच्चा कई बार बीमार पड़ा है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00000",
+    "month": 7,
+    "reasons": [
+      {
+        "feature": "z_hfa",
+        "reason_code": "RSN_Z_HFA",
+        "contribution": 0.0674,
+        "reason_hi": "उम्र के अनुसार बच्चे की लंबाई (HAZ) कम है।"
+      },
+      {
+        "feature": "wt_gain_2m",
+        "reason_code": "RSN_WT_GAIN_2M",
+        "contribution": 0.0106,
+        "reason_hi": "पिछले 2 महीनों में वजन बढ़ोतरी डब्ल्यूएचओ (WHO) की न्यूनतम दर से कम रही है।"
+      },
+      {
+        "feature": "wt_gain_1m",
+        "reason_code": "RSN_WT_GAIN_1M",
+        "contribution": 0.003,
+        "reason_hi": "पिछले 1 महीने में वजन में बहुत कम या शून्य बढ़ोतरी हुई है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00000",
+    "month": 8,
+    "reasons": [
+      {
+        "feature": "z_hfa",
+        "reason_code": "RSN_Z_HFA",
+        "contribution": 0.0572,
+        "reason_hi": "उम्र के अनुसार बच्चे की लंबाई (HAZ) कम है।"
+      },
+      {
+        "feature": "z_wfh_delta_1m",
+        "reason_code": "RSN_Z_WFH_DELTA_1M",
+        "contribution": 0.0274,
+        "reason_hi": "पिछले महीने की तुलना में वजन-लंबाई स्कोर (z-score) में गिरावट आई है।"
+      },
+      {
+        "feature": "season",
+        "reason_code": "RSN_SEASON",
+        "contribution": 0.0153,
+        "reason_hi": "मानसून या गर्मी के मौसम में दस्त और संक्रमण से वजन घटने का खतरा बढ़ता है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00000",
+    "month": 9,
+    "reasons": [
+      {
+        "feature": "z_hfa",
+        "reason_code": "RSN_Z_HFA",
+        "contribution": 0.0595,
+        "reason_hi": "उम्र के अनुसार बच्चे की लंबाई (HAZ) कम है।"
+      },
+      {
+        "feature": "z_wfh_delta_1m",
+        "reason_code": "RSN_Z_WFH_DELTA_1M",
+        "contribution": 0.0282,
+        "reason_hi": "पिछले महीने की तुलना में वजन-लंबाई स्कोर (z-score) में गिरावट आई है।"
+      },
+      {
+        "feature": "season",
+        "reason_code": "RSN_SEASON",
+        "contribution": 0.0143,
+        "reason_hi": "मानसून या गर्मी के मौसम में दस्त और संक्रमण से वजन घटने का खतरा बढ़ता है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00001",
+    "month": 2,
+    "reasons": [
+      {
+        "feature": "z_wfh",
+        "reason_code": "RSN_Z_WFH",
+        "contribution": 7.9708,
+        "reason_hi": "लंबाई के अनुपात में वजन (WHZ) मानक से नीचे जा रहा है।"
+      },
+      {
+        "feature": "muac_cm",
+        "reason_code": "RSN_MUAC_CM",
+        "contribution": 1.5435,
+        "reason_hi": "बांह की गोलाई (MUAC) कम होने से शरीर में कमजोरी और कुपोषण का संकेत मिलता है।"
+      },
+      {
+        "feature": "z_wfa",
+        "reason_code": "RSN_Z_WFA",
+        "contribution": 0.5039,
+        "reason_hi": "उम्र के अनुसार बच्चे का वजन (WAZ) कम है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00001",
+    "month": 3,
+    "reasons": [
+      {
+        "feature": "z_wfh",
+        "reason_code": "RSN_Z_WFH",
+        "contribution": 7.9803,
+        "reason_hi": "लंबाई के अनुपात में वजन (WHZ) मानक से नीचे जा रहा है।"
+      },
+      {
+        "feature": "muac_cm",
+        "reason_code": "RSN_MUAC_CM",
+        "contribution": 1.684,
+        "reason_hi": "बांह की गोलाई (MUAC) कम होने से शरीर में कमजोरी और कुपोषण का संकेत मिलता है।"
+      },
+      {
+        "feature": "z_wfa",
+        "reason_code": "RSN_Z_WFA",
+        "contribution": 0.5239,
+        "reason_hi": "उम्र के अनुसार बच्चे का वजन (WAZ) कम है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00001",
+    "month": 4,
+    "reasons": [
+      {
+        "feature": "z_wfh",
+        "reason_code": "RSN_Z_WFH",
+        "contribution": 8.0018,
+        "reason_hi": "लंबाई के अनुपात में वजन (WHZ) मानक से नीचे जा रहा है।"
+      },
+      {
+        "feature": "muac_cm",
+        "reason_code": "RSN_MUAC_CM",
+        "contribution": 1.631,
+        "reason_hi": "बांह की गोलाई (MUAC) कम होने से शरीर में कमजोरी और कुपोषण का संकेत मिलता है।"
+      },
+      {
+        "feature": "z_wfa",
+        "reason_code": "RSN_Z_WFA",
+        "contribution": 0.523,
+        "reason_hi": "उम्र के अनुसार बच्चे का वजन (WAZ) कम है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00001",
+    "month": 5,
+    "reasons": [
+      {
+        "feature": "z_wfh",
+        "reason_code": "RSN_Z_WFH",
+        "contribution": 7.8986,
+        "reason_hi": "लंबाई के अनुपात में वजन (WHZ) मानक से नीचे जा रहा है।"
+      },
+      {
+        "feature": "muac_cm",
+        "reason_code": "RSN_MUAC_CM",
+        "contribution": 1.6743,
+        "reason_hi": "बांह की गोलाई (MUAC) कम होने से शरीर में कमजोरी और कुपोषण का संकेत मिलता है।"
+      },
+      {
+        "feature": "z_wfa",
+        "reason_code": "RSN_Z_WFA",
+        "contribution": 0.523,
+        "reason_hi": "उम्र के अनुसार बच्चे का वजन (WAZ) कम है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00001",
+    "month": 6,
+    "reasons": [
+      {
+        "feature": "z_wfh",
+        "reason_code": "RSN_Z_WFH",
+        "contribution": 7.9582,
+        "reason_hi": "लंबाई के अनुपात में वजन (WHZ) मानक से नीचे जा रहा है।"
+      },
+      {
+        "feature": "muac_cm",
+        "reason_code": "RSN_MUAC_CM",
+        "contribution": 1.6885,
+        "reason_hi": "बांह की गोलाई (MUAC) कम होने से शरीर में कमजोरी और कुपोषण का संकेत मिलता है।"
+      },
+      {
+        "feature": "z_wfa",
+        "reason_code": "RSN_Z_WFA",
+        "contribution": 0.5243,
+        "reason_hi": "उम्र के अनुसार बच्चे का वजन (WAZ) कम है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00001",
+    "month": 7,
+    "reasons": [
+      {
+        "feature": "z_wfh",
+        "reason_code": "RSN_Z_WFH",
+        "contribution": 7.8837,
+        "reason_hi": "लंबाई के अनुपात में वजन (WHZ) मानक से नीचे जा रहा है।"
+      },
+      {
+        "feature": "muac_cm",
+        "reason_code": "RSN_MUAC_CM",
+        "contribution": 1.4754,
+        "reason_hi": "बांह की गोलाई (MUAC) कम होने से शरीर में कमजोरी और कुपोषण का संकेत मिलता है।"
+      },
+      {
+        "feature": "z_wfa",
+        "reason_code": "RSN_Z_WFA",
+        "contribution": 0.4973,
+        "reason_hi": "उम्र के अनुसार बच्चे का वजन (WAZ) कम है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00001",
+    "month": 8,
+    "reasons": [
+      {
+        "feature": "z_wfh",
+        "reason_code": "RSN_Z_WFH",
+        "contribution": 7.983,
+        "reason_hi": "लंबाई के अनुपात में वजन (WHZ) मानक से नीचे जा रहा है।"
+      },
+      {
+        "feature": "muac_cm",
+        "reason_code": "RSN_MUAC_CM",
+        "contribution": 1.6813,
+        "reason_hi": "बांह की गोलाई (MUAC) कम होने से शरीर में कमजोरी और कुपोषण का संकेत मिलता है।"
+      },
+      {
+        "feature": "z_wfa",
+        "reason_code": "RSN_Z_WFA",
+        "contribution": 0.5248,
+        "reason_hi": "उम्र के अनुसार बच्चे का वजन (WAZ) कम है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00001",
+    "month": 9,
+    "reasons": [
+      {
+        "feature": "z_wfh",
+        "reason_code": "RSN_Z_WFH",
+        "contribution": 7.9049,
+        "reason_hi": "लंबाई के अनुपात में वजन (WHZ) मानक से नीचे जा रहा है।"
+      },
+      {
+        "feature": "muac_cm",
+        "reason_code": "RSN_MUAC_CM",
+        "contribution": 1.6671,
+        "reason_hi": "बांह की गोलाई (MUAC) कम होने से शरीर में कमजोरी और कुपोषण का संकेत मिलता है।"
+      },
+      {
+        "feature": "z_wfa",
+        "reason_code": "RSN_Z_WFA",
+        "contribution": 0.5271,
+        "reason_hi": "उम्र के अनुसार बच्चे का वजन (WAZ) कम है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00002",
+    "month": 2,
+    "reasons": [
+      {
+        "feature": "z_hfa",
+        "reason_code": "RSN_Z_HFA",
+        "contribution": 0.0954,
+        "reason_hi": "उम्र के अनुसार बच्चे की लंबाई (HAZ) कम है।"
+      },
+      {
+        "feature": "z_wfh_delta_1m",
+        "reason_code": "RSN_Z_WFH_DELTA_1M",
+        "contribution": 0.0369,
+        "reason_hi": "पिछले महीने की तुलना में वजन-लंबाई स्कोर (z-score) में गिरावट आई है।"
+      },
+      {
+        "feature": "len_ht_cm",
+        "reason_code": "RSN_LEN_HT_CM",
+        "contribution": 0.0132,
+        "reason_hi": "बच्चे की लंबाई या ऊंचाई उसकी उम्र के अनुपात में कम है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00002",
+    "month": 3,
+    "reasons": [
+      {
+        "feature": "z_hfa",
+        "reason_code": "RSN_Z_HFA",
+        "contribution": 0.1018,
+        "reason_hi": "उम्र के अनुसार बच्चे की लंबाई (HAZ) कम है।"
+      },
+      {
+        "feature": "len_ht_cm",
+        "reason_code": "RSN_LEN_HT_CM",
+        "contribution": 0.0296,
+        "reason_hi": "बच्चे की लंबाई या ऊंचाई उसकी उम्र के अनुपात में कम है।"
+      },
+      {
+        "feature": "age_days",
+        "reason_code": "RSN_AGE_DAYS",
+        "contribution": 0.0129,
+        "reason_hi": "बच्चे की वर्तमान उम्र (दिनों में), जो वृद्धि जोखिम के संवेदनशील दौर को दर्शाती है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00002",
+    "month": 4,
+    "reasons": [
+      {
+        "feature": "z_hfa",
+        "reason_code": "RSN_Z_HFA",
+        "contribution": 0.0955,
+        "reason_hi": "उम्र के अनुसार बच्चे की लंबाई (HAZ) कम है।"
+      },
+      {
+        "feature": "z_wfh_delta_1m",
+        "reason_code": "RSN_Z_WFH_DELTA_1M",
+        "contribution": 0.0276,
+        "reason_hi": "पिछले महीने की तुलना में वजन-लंबाई स्कोर (z-score) में गिरावट आई है।"
+      },
+      {
+        "feature": "len_ht_cm",
+        "reason_code": "RSN_LEN_HT_CM",
+        "contribution": 0.0269,
+        "reason_hi": "बच्चे की लंबाई या ऊंचाई उसकी उम्र के अनुपात में कम है।"
+      }
+    ]
+  },
+  {
+    "child_id": "chd_test_00002",
+    "month": 5,
+    "reasons": [
+      {
+        "feature": "z_hfa",
+        "reason_code": "RSN_Z_HFA",
+        "contribution": 0.0955,
+        "reason_hi": "उम्र के अनुसार बच्चे की लंबाई (HAZ) कम है।"
+      },
+      {
+        "feature": "z_wfh_delta_1m",
+        "reason_code": "RSN_Z_WFH_DELTA_1M",
+        "contribution": 0.0403,
+        "reason_hi": "पिछले महीने की तुलना में वजन-लंबाई स्कोर (z-score) में गिरावट आई है।"
+      },
+      {
+        "feature": "len_ht_cm",
+        "reason_code": "RSN_LEN_HT_CM",
+        "contribution": 0.0267,
+        "reason_hi": "बच्चे की लंबाई या ऊंचाई उसकी उम्र के अनुपात में कम है।"
+      }
+    ]
+  }
+]
