@@ -1,0 +1,246 @@
+import { db, upsertWithConflictResolution } from "../db/dexie.js";
+import { parseHindiVoiceUtterance } from "./riskEngine.js";
+
+const SYNCABLE_TABLES = new Set([
+  "children",
+  "measurements",
+  "attendance",
+  "illness",
+  "immunisation",
+  "visits",
+  "asha_notes",
+  "actions",
+  "referrals",
+]);
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+
+function apiUrl(path) {
+  return `${API_BASE}${path}`;
+}
+
+function normalizeUuid36(val) {
+  if (typeof val === "string") {
+    if (val.length === 36) return val;
+    if (val.startsWith("cli_") && val.length === 40) return val.slice(4);
+  }
+  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : "00000000-0000-4000-8000-000000000000";
+}
+
+function getDemoUserId(session) {
+  if (!session) return "usr_aww_3";
+  if (session.scope === "MUKHYA_SEVIKA") return "usr_sup_01";
+  const num = String(session.wardId || "ward_3").replace("ward_", "");
+  return `usr_aww_${num || "3"}`;
+}
+
+export async function getAuthToken(session) {
+  const cached = (await db.meta.get("auth_token"))?.value;
+  if (cached) return cached;
+
+  const userId = getDemoUserId(session);
+  const res = await fetch(apiUrl("/api/v1/auth/login"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ user_id: userId, pin: "1234" }),
+  });
+  if (!res.ok) {
+    throw new Error(`Auth login failed (${res.status})`);
+  }
+  const data = await res.json();
+  if (data?.access_token) {
+    await db.meta.put({ key: "auth_token", value: data.access_token });
+    return data.access_token;
+  }
+  throw new Error("Missing access_token");
+}
+
+/**
+ * Push pending sync_queue items to FastAPI /api/v1/sync/push and pull latest changes.
+ */
+export async function syncNow(session) {
+  if (!navigator.onLine) {
+    return {
+      ok: false,
+      offline: true,
+      accepted: 0,
+      message: "इंटरनेट नहीं है. आपका काम सुरक्षित है, बाद में सिंक होगा.",
+    };
+  }
+
+  const pendingRows = await db.sync_queue.where("status").equals("PENDING").toArray();
+  const validRows = pendingRows.filter((r) => SYNCABLE_TABLES.has(r.table));
+  const nonSyncableIds = pendingRows
+    .filter((r) => !SYNCABLE_TABLES.has(r.table))
+    .map((r) => r.queue_id);
+
+  // Clean up any non-syncable local audit rows that should not stay in outbound queue
+  if (nonSyncableIds.length > 0) {
+    await db.sync_queue.bulkDelete(nonSyncableIds);
+  }
+
+  let token;
+  try {
+    token = await getAuthToken(session);
+  } catch {
+    return {
+      ok: false,
+      offline: false,
+      accepted: 0,
+      message: "बैकएंड सर्वर उपलब्ध नहीं है — आपका डेटा डिवाइस में सुरक्षित है।",
+    };
+  }
+
+  try {
+    let accepted = 0;
+    if (validRows.length > 0) {
+      const records = validRows.map((r) => ({
+        table: r.table,
+        client_uuid: normalizeUuid36(r.client_uuid),
+        updated_at: r.updated_at || r.created_at || new Date().toISOString(),
+        version: r.version || 1,
+        deleted_at: r.deleted_at || null,
+        payload: {
+          ...(r.payload || {}),
+          client_uuid: normalizeUuid36(r.client_uuid),
+        },
+      }));
+
+      let pushRes = await fetch(apiUrl("/api/v1/sync/push"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ device_id: "pwa_device_1", records }),
+      });
+
+      if (pushRes.status === 401) {
+        await db.meta.delete("auth_token");
+        token = await getAuthToken(session);
+        pushRes = await fetch(apiUrl("/api/v1/sync/push"), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ device_id: "pwa_device_1", records }),
+        });
+      }
+
+      if (!pushRes.ok) {
+        throw new Error(`Sync push failed (${pushRes.status})`);
+      }
+
+      const pushData = await pushRes.json();
+      accepted = Number(pushData.accepted ?? 0);
+      const conflictSet = new Set(pushData.conflicts || []);
+
+      const nowIso = new Date().toISOString();
+      const updatedQueue = validRows.map((r) => {
+        const uuid = normalizeUuid36(r.client_uuid);
+        return {
+          ...r,
+          status: conflictSet.has(uuid) ? "CONFLICT" : "SYNCED",
+          synced_at: nowIso,
+        };
+      });
+      await db.sync_queue.bulkPut(updatedQueue);
+    }
+
+    const lastSync = (await db.meta.get("last_sync_at"))?.value;
+    const pullUrl = lastSync
+      ? `/api/v1/sync/pull?since=${encodeURIComponent(lastSync)}`
+      : "/api/v1/sync/pull";
+    const pullRes = await fetch(apiUrl(pullUrl), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (pullRes.ok) {
+      const pullData = await pullRes.json();
+      for (const rec of pullData.records || []) {
+        if (SYNCABLE_TABLES.has(rec.table) && rec.payload) {
+          await upsertWithConflictResolution(rec.table, {
+            ...rec.payload,
+            client_uuid: rec.client_uuid,
+            updated_at: rec.updated_at,
+            version: rec.version,
+            deleted_at: rec.deleted_at ?? null,
+          });
+        }
+      }
+      const serverTs = pullData.server_ts || new Date().toISOString();
+      await db.meta.put({ key: "last_sync_at", value: serverTs });
+      return {
+        ok: true,
+        accepted,
+        lastSyncAt: serverTs,
+        message: accepted > 0 ? `${accepted} रिकॉर्ड सिंक हो गए।` : "सभी रिकॉर्ड सिंक हैं।",
+      };
+    }
+
+    const fallbackTs = new Date().toISOString();
+    await db.meta.put({ key: "last_sync_at", value: fallbackTs });
+    return { ok: true, accepted, lastSyncAt: fallbackTs, message: "सिंक पूरा हुआ।" };
+  } catch {
+    return {
+      ok: false,
+      offline: false,
+      accepted: 0,
+      message: "सर्वर से संपर्क नहीं हो सका — आपका डेटा डिवाइस में सुरक्षित है।",
+    };
+  }
+}
+
+/**
+ * Call backend /api/v1/voice/extract when online, falling back gracefully to local parser.
+ */
+export async function extractVoiceFields({ transcript, session, childRef = "" }) {
+  const localParsed = parseHindiVoiceUtterance(transcript);
+  const computeUnclear = (obj) => {
+    const unclear = [...(obj.unclear_fields || [])];
+    if (obj.weight_kg == null && !unclear.includes("weight_kg")) unclear.push("weight_kg");
+    if (obj.len_ht_cm == null && !unclear.includes("len_ht_cm")) unclear.push("len_ht_cm");
+    return unclear;
+  };
+
+  if (!navigator.onLine) {
+    return {
+      source: "LOCAL",
+      child_ref: childRef,
+      ...localParsed,
+      unclear_fields: computeUnclear(localParsed),
+    };
+  }
+
+  try {
+    const token = await getAuthToken(session);
+    const res = await fetch(apiUrl("/api/v1/voice/extract"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        user_id: getDemoUserId(session),
+        transcript_hi: transcript,
+        asr_conf: 0.9,
+      }),
+    });
+    if (!res.ok) throw new Error(`Voice extract ${res.status}`);
+    const data = await res.json();
+    return {
+      source: "SERVER",
+      ...data,
+      unclear_fields: computeUnclear(data),
+    };
+  } catch {
+    return {
+      source: "LOCAL",
+      child_ref: childRef,
+      ...localParsed,
+      unclear_fields: computeUnclear(localParsed),
+    };
+  }
+}

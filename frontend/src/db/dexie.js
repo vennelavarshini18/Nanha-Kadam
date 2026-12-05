@@ -38,12 +38,24 @@ export function createId(prefix) {
   return `${prefix}_${uuid}`;
 }
 
+function createUuid36() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 /**
  * Build standard offline sync metadata fields for [sync] tables.
+ * client_uuid is strictly 36 characters to match backend SyncRecord validation.
  */
 export function buildSyncMeta(overrides = {}) {
   return {
-    client_uuid: overrides.client_uuid ?? createId("cli"),
+    client_uuid: overrides.client_uuid ?? createUuid36(),
     updated_at: overrides.updated_at ?? new Date().toISOString(),
     version: overrides.version ?? 1,
     deleted_at: overrides.deleted_at ?? null,

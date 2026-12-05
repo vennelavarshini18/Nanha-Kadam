@@ -12,6 +12,22 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, projectRoot, "");
   return {
     envDir: projectRoot,
+    server: {
+      proxy: {
+        "/api": {
+          target: env.VITE_API_TARGET || "http://127.0.0.1:8000",
+          changeOrigin: true,
+        },
+      },
+    },
+    preview: {
+      proxy: {
+        "/api": {
+          target: env.VITE_API_TARGET || "http://127.0.0.1:8000",
+          changeOrigin: true,
+        },
+      },
+    },
     define: {
       "import.meta.env.SCHEMA_VERSION": JSON.stringify(env.SCHEMA_VERSION || "0.1.0"),
     },
