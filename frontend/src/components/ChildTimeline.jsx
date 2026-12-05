@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2 } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, FileText, MapPin } from "lucide-react";
+import { GPS_BADGE_HI, recordSoftHomeVisit } from "../lib/geoHelper.js";
 import GrowthChart from "./GrowthChart.jsx";
 
 const TIER_UI = {
@@ -24,11 +25,35 @@ export default function ChildTimeline({
   illness,
   immunisation,
   ashaNotes,
+  visits = [],
   onBack,
   onOpenMeasure,
   onOpenAction,
+  onOpenReferral,
+  onRefresh,
 }) {
   const [detailTab, setDetailTab] = useState("HISTORY");
+  const [visitBadge, setVisitBadge] = useState("");
+  const [loggingVisit, setLoggingVisit] = useState(false);
+
+  const latestVisit = useMemo(
+    () =>
+      [...visits].sort((a, b) =>
+        String(b.actual || b.planned || "").localeCompare(String(a.actual || a.planned || "")),
+      )[0] || null,
+    [visits],
+  );
+
+  async function handleLogHomeVisit() {
+    setLoggingVisit(true);
+    try {
+      const { badgeText } = await recordSoftHomeVisit({ child, household });
+      setVisitBadge(badgeText);
+      if (onRefresh) await onRefresh();
+    } finally {
+      setLoggingVisit(false);
+    }
+  }
 
   const sortedMeas = useMemo(
     () =>
@@ -92,17 +117,50 @@ export default function ChildTimeline({
           <p className="muted" style={{ marginTop: "4px" }}>
             {risk.action.action_detail_hi}
           </p>
-          {onOpenAction && (
+          <div className="row-between" style={{ marginTop: "6px" }}>
+            {onOpenAction && (
+              <button
+                type="button"
+                className="text-link-btn"
+                style={{ paddingLeft: 0 }}
+                onClick={() => onOpenAction(child.child_id)}
+              >
+                कार्रवाई की स्थिति देखें
+              </button>
+            )}
+            {(risk.tier === "RED" || risk.action?.requires_referral) && onOpenReferral && (
+              <button
+                type="button"
+                className="text-link-btn"
+                style={{ display: "inline-flex", alignItems: "center", gap: "4px", color: "var(--tier-red)" }}
+                onClick={() => onOpenReferral(child.child_id)}
+              >
+                <FileText size={15} aria-hidden="true" />
+                <span>NRC रेफरल पर्ची</span>
+              </button>
+            )}
+          </div>
+        </div>
+        {risk.ageMode === "HOME_VISIT" && (
+          <div className="row-between" style={{ marginTop: "4px" }}>
             <button
               type="button"
-              className="text-link-btn"
-              style={{ marginTop: "4px", paddingLeft: 0 }}
-              onClick={() => onOpenAction(child.child_id)}
+              className="secondary-btn"
+              onClick={handleLogHomeVisit}
+              disabled={loggingVisit}
+              style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
             >
-              कार्रवाई की स्थिति देखें
+              <MapPin size={16} aria-hidden="true" />
+              <span>{loggingVisit ? "दर्ज हो रहा है..." : "गृह भेंट दर्ज करें"}</span>
             </button>
-          )}
-        </div>
+            {(visitBadge || latestVisit?.gps_status) && (
+              <span className="info-pill">
+                <MapPin size={14} aria-hidden="true" />
+                <span>{visitBadge || GPS_BADGE_HI[latestVisit.gps_status] || "भेंट दर्ज"}</span>
+              </span>
+            )}
+          </div>
+        )}
       </article>
 
       <div className="segmented-bar" style={{ gridTemplateColumns: "repeat(2, 1fr)" }} role="tablist">

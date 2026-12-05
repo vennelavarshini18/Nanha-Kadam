@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, Clock } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, Clock, FileText, MapPin } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
+import { recordSoftHomeVisit } from "../lib/geoHelper.js";
 
 const TIER_UI = {
   RED: { label: "तुरंत देखें", Icon: AlertTriangle },
@@ -10,13 +11,16 @@ const TIER_UI = {
 
 export default function ActionDetail({
   child,
+  household,
   risk,
   actions = [],
   onBack,
   onOpenMeasure,
+  onOpenReferral,
   onUpdated,
 }) {
   const [saving, setSaving] = useState(false);
+  const [gpsBadge, setGpsBadge] = useState("");
 
   const activeAction =
     [...actions]
@@ -26,6 +30,7 @@ export default function ActionDetail({
   const isDoneWaitingRemeasure = activeAction?.status === "DONE";
   const tierInfo = TIER_UI[risk.tier] || TIER_UI.GREEN;
   const TierIcon = tierInfo.Icon;
+  const showReferral = risk.tier === "RED" || Boolean(risk.action?.requires_referral);
 
   async function handleMarkDone() {
     setSaving(true);
@@ -67,6 +72,16 @@ export default function ActionDetail({
         await db.actions.put(actionRow);
         await db.sync_queue.put(syncRow);
       });
+
+      // Soft GPS visit confirmation for 0-3 Home Visit mode (never blocks saving)
+      if (risk.ageMode === "HOME_VISIT") {
+        const { badgeText } = await recordSoftHomeVisit({
+          child,
+          household,
+          outcome: "ACTION_DONE",
+        });
+        setGpsBadge(badgeText);
+      }
 
       await onUpdated();
     } catch (err) {
@@ -121,7 +136,26 @@ export default function ActionDetail({
             {risk.action.action_detail_hi}
           </p>
         </div>
+
+        {showReferral && onOpenReferral && (
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={() => onOpenReferral(child.child_id)}
+            style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
+          >
+            <FileText size={18} aria-hidden="true" />
+            <span>NRC रेफरल पर्ची बनाएँ</span>
+          </button>
+        )}
       </article>
+
+      {gpsBadge && (
+        <div className="card" style={{ display: "flex", alignItems: "center", gap: "8px", background: "var(--brand-tint)" }}>
+          <MapPin size={18} color="var(--brand-primary)" aria-hidden="true" />
+          <strong style={{ color: "var(--brand-primary)", fontSize: "15px" }}>{gpsBadge}</strong>
+        </div>
+      )}
 
       <div className="card stack">
         <div className="row-between">

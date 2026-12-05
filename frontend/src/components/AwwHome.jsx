@@ -174,12 +174,22 @@ export default function AwwHome({
     setRollSavedMsg("");
     try {
       const today = new Date().toISOString().slice(0, 10);
+      const nowIso = new Date().toISOString();
+      const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
       const wardId = wardInfo?.ward_id || centreList[0].child.ward_id;
       const syncRows = [];
+      const alertRows = [];
+      const actionRows = [];
+
+      const existingActions = await db.actions.where("status").equals("OPEN").toArray();
+      const openHcmChildren = new Set(
+        existingActions.filter((a) => a.trigger === "HCM_DROPOFF").map((a) => a.child_id),
+      );
+
       const attendanceRows = centreList.map(({ child }) => {
         const isAbsent = absentIds.has(child.child_id);
         const attendanceId = createId(ID_PREFIXES.attendance);
-        const meta = buildSyncMeta();
+        const meta = buildSyncMeta({ updated_at: nowIso });
         const row = {
           attendance_id: attendanceId,
           child_id: child.child_id,
@@ -197,20 +207,67 @@ export default function AwwHome({
           record_id: `${child.child_id}:${today}`,
           operation: "UPSERT",
           status: "PENDING",
-          created_at: meta.updated_at,
+          created_at: nowIso,
           payload: row,
           ...meta,
         });
+
+        const totalMissed = getMissedMealDays(child.child_id) + (isAbsent ? 1 : 0);
+        if (isAbsent && totalMissed >= 4) {
+          alertRows.push({
+            alert_id: createId(ID_PREFIXES.alerts),
+            child_id: child.child_id,
+            ward_id: wardId,
+            created: nowIso,
+            type: "HCM_DROPOFF",
+            tier: "YELLOW",
+            acknowledged_at: null,
+            escalated_to: null,
+          });
+          if (!openHcmChildren.has(child.child_id)) {
+            const actMeta = buildSyncMeta({ updated_at: nowIso });
+            const actRow = {
+              action_id: createId(ID_PREFIXES.actions),
+              child_id: child.child_id,
+              ward_id: wardId,
+              created: nowIso,
+              trigger: "HCM_DROPOFF",
+              tier: "YELLOW",
+              action_code: "ACT_36_72M_YELLOW_HCM_DROPOFF",
+              due: tomorrow,
+              status: "OPEN",
+              resolved_at: null,
+              ...actMeta,
+            };
+            actionRows.push(actRow);
+            syncRows.push({
+              queue_id: createId(ID_PREFIXES.sync_queue),
+              table: "actions",
+              record_id: actRow.action_id,
+              operation: "UPSERT",
+              status: "PENDING",
+              created_at: nowIso,
+              payload: actRow,
+              ...actMeta,
+            });
+          }
+        }
         return row;
       });
 
-      await db.transaction("rw", db.attendance, db.sync_queue, async () => {
+      await db.transaction("rw", db.attendance, db.alerts, db.actions, db.sync_queue, async () => {
         await db.attendance.bulkPut(attendanceRows);
+        if (alertRows.length > 0) await db.alerts.bulkPut(alertRows);
+        if (actionRows.length > 0) await db.actions.bulkPut(actionRows);
         await db.sync_queue.bulkPut(syncRows);
       });
 
+      const alertSuffix =
+        alertRows.length > 0
+          ? ` · ${alertRows.length} बच्चों के लिए कल सुबह गृह भेंट अलर्ट बना`
+          : "";
       setRollSavedMsg(
-        `शाबाश! उपस्थिति सहेजी गई (${centreList.length - absentIds.size} उपस्थित, ${absentIds.size} अनुपस्थित)`,
+        `शाबाश! उपस्थिति सहेजी गई (${centreList.length - absentIds.size} उपस्थित, ${absentIds.size} अनुपस्थित)${alertSuffix}`,
       );
       await onRefresh();
     } catch (err) {
