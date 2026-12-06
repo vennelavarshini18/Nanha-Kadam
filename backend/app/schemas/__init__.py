@@ -54,6 +54,11 @@ from app.schemas.timeline import (
     ThrRead,
     TimelineEvent,
 )
+from app.schemas.vaccines import (
+    ChildVaccinesResponse,
+    VaccineMarkRequest,
+    VaccineScheduleItemRead,
+)
 from app.schemas.voice import (
     VoiceExtractRequest,
     VoiceLogRead,
@@ -68,6 +73,7 @@ __all__ = [
     "ChildCreate",
     "ChildRead",
     "ChildTimelineResponse",
+    "ChildVaccinesResponse",
     "DemoResetResponse",
     "GroundedActionAdviceRead",
     "GuidelineSnippetRead",
@@ -105,6 +111,8 @@ __all__ = [
     "TimelineEvent",
     "TrainingModuleItem",
     "UserRead",
+    "VaccineMarkRequest",
+    "VaccineScheduleItemRead",
     "VoiceExtractRequest",
     "VoiceLogRead",
     "VoiceMeasurementExtraction",

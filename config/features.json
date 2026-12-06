@@ -1,0 +1,19 @@
+{
+  "cluster": true,
+  "vhsnd": true,
+  "vaccines": true,
+  "sunaiye": true,
+  "gps": true,
+  "impact": true,
+  "abhyas": true,
+  "readiness": true,
+  "dq_audit": true,
+  "thr_view": true,
+  "forecast": true,
+  "lethargy": true,
+  "replay": true,
+  "whatif": false,
+  "foods": false,
+  "route": false,
+  "muac_band": false
+}

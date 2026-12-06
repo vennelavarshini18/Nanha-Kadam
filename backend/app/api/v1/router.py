@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import os
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional, Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
@@ -32,7 +32,7 @@ from app.models.core import (
     Ward,
 )
 from app.models.derived import WardMetricsWeekly
-from app.models.enums import ActionStatus, ReferralStatus, Role
+from app.models.enums import ActionStatus, ImmunisationStatus, ReferralStatus, Role, Tier
 from app.models.hero import ReferralEvent
 from app.schemas import (
     ActionDoneRequest,
@@ -43,6 +43,7 @@ from app.schemas import (
     ChildCreate,
     ChildRead,
     ChildTimelineResponse,
+    ChildVaccinesResponse,
     DemoResetResponse,
     GroundedActionAdviceRead,
     GuidelineSnippetRead,
@@ -77,6 +78,8 @@ from app.schemas import (
     TierCounts,
     TimelineEvent,
     TrainingModuleItem,
+    VaccineMarkRequest,
+    VaccineScheduleItemRead,
     VoiceExtractRequest,
     VoiceMeasurementExtraction,
     WardMetricsWeeklyRead,
@@ -90,6 +93,7 @@ from app.services.auth import (
     get_db,
     set_user_pin,
 )
+from app.services.features import require_feature
 from app.services.l0_guardian import check_measurement_l0
 from app.services.rag import get_grounded_action_advice, retrieve_guidelines
 from app.services.risk_engine import (
@@ -99,6 +103,7 @@ from app.services.risk_engine import (
     score_measurement_who,
 )
 from app.services.seed_db import seed_database_from_village
+from app.services.vaccines import evaluate_child_schedule, load_uip_schedule
 from app.services.voice_extractor import extract_voice_measurement
 
 api_router = APIRouter()
@@ -1521,3 +1526,157 @@ def demo_reset(
         )
     counts = seed_database_from_village(db, asof=asof, reset=True)
     return DemoResetResponse(status="reset", asof=asof, counts=counts)
+
+
+def _build_child_vaccines_response(
+    db: Session,
+    child: Child,
+    eval_date: date,
+    risk_tier: Optional[Tier] = None,
+) -> ChildVaccinesResponse:
+    imm_rows = (
+        db.query(Immunisation)
+        .filter(
+            Immunisation.child_id == child.child_id,
+            Immunisation.deleted_at.is_(None),
+        )
+        .all()
+    )
+    items = evaluate_child_schedule(child.dob, imm_rows, eval_date)
+    overdue_n = sum(1 for i in items if i["status"] == ImmunisationStatus.OVERDUE.value)
+    due_n = sum(1 for i in items if i["status"] == ImmunisationStatus.DUE.value)
+    given_n = sum(1 for i in items if i["status"] == ImmunisationStatus.GIVEN.value)
+    upcoming_n = sum(1 for i in items if i["status"] == ImmunisationStatus.UPCOMING.value)
+    unknown_n = sum(1 for i in items if i["status"] == ImmunisationStatus.UNKNOWN.value)
+
+    if risk_tier is None:
+        latest_risk = (
+            db.query(Risk)
+            .filter(Risk.child_id == child.child_id)
+            .order_by(Risk.asof.desc())
+            .first()
+        )
+        if latest_risk is not None:
+            risk_tier = Tier(latest_risk.tier)
+
+    return ChildVaccinesResponse(
+        child_id=child.child_id,
+        asof=eval_date,
+        overdue_count=overdue_n,
+        due_count=due_n,
+        given_count=given_n,
+        upcoming_count=upcoming_n,
+        unknown_count=unknown_n,
+        referral_prompt_hi=(
+            "ANM/आशा से टीका तिथि तय करें। परिवार को अगले VHSND में लाने को कहें।"
+            if overdue_n > 0
+            else None
+        ),
+        referral_prompt_en=(
+            "Coordinate with ANM/ASHA to schedule overdue vaccines at the next VHSND."
+            if overdue_n > 0
+            else None
+        ),
+        risk_tier=risk_tier,
+        schedule=[VaccineScheduleItemRead(**item) for item in items],
+    )
+
+
+@api_router.get(
+    "/child/{child_id}/vaccines",
+    response_model=ChildVaccinesResponse,
+    tags=["vaccines"],
+)
+def get_child_vaccines(
+    child_id: str,
+    asof: Optional[date] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ChildVaccinesResponse:
+    require_feature("vaccines")
+    child = db.get(Child, child_id)
+    if child is None or child.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Child not found")
+    enforce_ward_scope(current_user, child.ward_id)
+    eval_date = asof or datetime.now(timezone.utc).date()
+    return _build_child_vaccines_response(db, child, eval_date)
+
+
+@api_router.post(
+    "/child/{child_id}/vaccines",
+    response_model=ChildVaccinesResponse,
+    tags=["vaccines"],
+)
+def mark_child_vaccine(
+    child_id: str,
+    payload: VaccineMarkRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ChildVaccinesResponse:
+    require_feature("vaccines")
+    child = db.get(Child, child_id)
+    if child is None or child.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Child not found")
+    enforce_ward_scope(current_user, child.ward_id)
+
+    now_utc = datetime.now(timezone.utc)
+    today = now_utc.date()
+    eval_date = payload.asof or today
+
+    given_date = payload.given
+    if payload.status == ImmunisationStatus.GIVEN and given_date is None:
+        given_date = today
+    if given_date is not None and given_date > today:
+        raise HTTPException(
+            status_code=422,
+            detail="Given date cannot be in the future",
+        )
+
+    sched_by_code = {d["dose_code"]: d for d in load_uip_schedule()}
+    dose_meta = sched_by_code.get(payload.vaccine)
+    computed_due = (
+        child.dob + timedelta(days=int(dose_meta.get("due_days", 0)))
+        if dose_meta and child.dob
+        else (given_date or today)
+    )
+
+    existing = db.get(Immunisation, (child_id, payload.vaccine))
+    if existing is not None:
+        existing.given = given_date
+        existing.status = payload.status.value
+        existing.source = payload.source.value
+        existing.recorded_by = current_user.user_id
+        existing.deleted_at = None
+        existing.updated_at = now_utc
+        existing.version = (existing.version or 1) + 1
+        if payload.client_uuid:
+            existing.client_uuid = payload.client_uuid
+    else:
+        db.add(
+            Immunisation(
+                child_id=child_id,
+                vaccine=payload.vaccine,
+                imm_id=f"imm_{uuid.uuid4().hex[:10]}",
+                ward_id=child.ward_id,
+                dose_name=dose_meta.get("vaccine_name") if dose_meta else payload.vaccine,
+                due_age_months=dose_meta.get("due_age_months") if dose_meta else None,
+                due=computed_due,
+                given=given_date,
+                status=payload.status.value,
+                source=payload.source.value,
+                recorded_by=current_user.user_id,
+                client_uuid=payload.client_uuid or str(uuid.uuid4()),
+                updated_at=now_utc,
+                version=1,
+            )
+        )
+    db.flush()
+
+    risk_obj, _ = evaluate_child_risk(db, child_id, eval_date, persist=True)
+    db.commit()
+    return _build_child_vaccines_response(
+        db,
+        child,
+        eval_date,
+        risk_tier=Tier(risk_obj.tier),
+    )

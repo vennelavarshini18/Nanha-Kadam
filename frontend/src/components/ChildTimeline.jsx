@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, FileText, MapPin } from "lucide-react";
 import { GPS_BADGE_HI, recordSoftHomeVisit } from "../lib/geoHelper.js";
 import { useLang } from "../lib/i18n.js";
+import { evaluateChildSchedule, isVaccinesEnabled, recordChildVaccine } from "../lib/vaccines.js";
 import GrowthChart from "./GrowthChart.jsx";
 
 const TIER_UI = {
@@ -11,9 +12,11 @@ const TIER_UI = {
 };
 
 const VACC_STATUS_LABEL = {
-  OVERDUE: { hi: "बकाया", en: "Overdue" },
-  PENDING: { hi: "आने वाला", en: "Upcoming" },
-  GIVEN: { hi: "लग चुका", en: "Given" },
+  OVERDUE: { hi: "बकाया", en: "Overdue", cls: "tier-inline tier-inline-RED" },
+  DUE: { hi: "नियत", en: "Due", cls: "tier-inline tier-inline-YELLOW" },
+  UPCOMING: { hi: "आने वाला", en: "Upcoming", cls: "info-pill" },
+  GIVEN: { hi: "लग चुका", en: "Given", cls: "tier-inline tier-inline-GREEN" },
+  UNKNOWN: { hi: "अज्ञात", en: "Unknown", cls: "info-pill" },
 };
 
 const GPS_BADGE_EN = {
@@ -33,6 +36,7 @@ export default function ChildTimeline({
   immunisation,
   ashaNotes,
   visits = [],
+  session = null,
   onBack,
   onOpenMeasure,
   onOpenAction,
@@ -40,9 +44,14 @@ export default function ChildTimeline({
   onRefresh,
 }) {
   const { lang, tr, pickName } = useLang();
+  const vaccinesEnabled = isVaccinesEnabled();
   const [detailTab, setDetailTab] = useState("HISTORY");
   const [visitBadge, setVisitBadge] = useState("");
   const [loggingVisit, setLoggingVisit] = useState(false);
+  const [editingDoseCode, setEditingDoseCode] = useState(null);
+  const [markDate, setMarkDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [markSource, setMarkSource] = useState("CARD");
+  const [savingVaccine, setSavingVaccine] = useState(false);
 
   const latestVisit = useMemo(
     () =>
@@ -72,13 +81,36 @@ export default function ChildTimeline({
   );
 
   const sortedVaccines = useMemo(() => {
-    const order = { OVERDUE: 0, PENDING: 1, GIVEN: 2 };
-    return [...immunisation].sort(
+    if (!vaccinesEnabled) return [];
+    const evaluated = evaluateChildSchedule({
+      dob: child.dob,
+      records: immunisation,
+      asof: "2026-10-15",
+    });
+    const order = { OVERDUE: 0, DUE: 1, UNKNOWN: 2, UPCOMING: 3, GIVEN: 4 };
+    return [...evaluated].sort(
       (a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9),
     );
-  }, [immunisation]);
+  }, [child.dob, immunisation, vaccinesEnabled]);
 
-  const overdueVaccines = immunisation.filter((i) => i.status === "OVERDUE");
+  const overdueVaccines = sortedVaccines.filter((i) => i.status === "OVERDUE");
+
+  async function handleSaveVaccine(dose) {
+    setSavingVaccine(true);
+    try {
+      await recordChildVaccine({
+        child,
+        dose,
+        givenDate: markDate,
+        source: markSource,
+        session,
+      });
+      setEditingDoseCode(null);
+      if (onRefresh) await onRefresh();
+    } finally {
+      setSavingVaccine(false);
+    }
+  }
   const missedThr = thr.filter((t) => t.collected === false);
   const recentAbsent = attendance.filter((a) => a.present === false).length;
   const tierInfo = TIER_UI[risk.tier] || TIER_UI.GREEN;
@@ -187,53 +219,124 @@ export default function ChildTimeline({
         )}
       </article>
 
-      <div className="segmented-bar" style={{ gridTemplateColumns: "repeat(2, 1fr)" }} role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={detailTab === "HISTORY"}
-          className={`seg-btn ${detailTab === "HISTORY" ? "active" : ""}`}
-          onClick={() => setDetailTab("HISTORY")}
-        >
-          {tr("इतिहास और ग्राफ", "History & Chart")}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={detailTab === "VACCINES"}
-          className={`seg-btn ${detailTab === "VACCINES" ? "active" : ""}`}
-          onClick={() => setDetailTab("VACCINES")}
-        >
-          {tr(`टीकाकरण (${overdueVaccines.length} बकाया)`, `Vaccines (${overdueVaccines.length} overdue)`)}
-        </button>
-      </div>
+      {vaccinesEnabled && (
+        <div className="segmented-bar" style={{ gridTemplateColumns: "repeat(2, 1fr)" }} role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={detailTab === "HISTORY"}
+            className={`seg-btn ${detailTab === "HISTORY" ? "active" : ""}`}
+            onClick={() => setDetailTab("HISTORY")}
+          >
+            {tr("इतिहास और ग्राफ", "History & Chart")}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={detailTab === "VACCINES"}
+            className={`seg-btn ${detailTab === "VACCINES" ? "active" : ""}`}
+            onClick={() => setDetailTab("VACCINES")}
+          >
+            {tr(`टीकाकरण (${overdueVaccines.length} बकाया)`, `Vaccines (${overdueVaccines.length} overdue)`)}
+          </button>
+        </div>
+      )}
 
-      {detailTab === "VACCINES" ? (
+      {vaccinesEnabled && detailTab === "VACCINES" ? (
         <div className="card stack">
           <h3>{tr("टीकाकरण सूची", "Immunisation Schedule")}</h3>
+          {overdueVaccines.length > 0 && (
+            <div className="action-box" role="note">
+              <strong>{tr("ANM / आशा समन्वय", "ANM / ASHA Coordination")}</strong>
+              <p className="muted" style={{ marginTop: "4px" }}>
+                {tr(
+                  "ANM/आशा से टीका तिथि तय करें। परिवार को अगले VHSND में लाने को कहें।",
+                  "Coordinate with ANM/ASHA to schedule overdue vaccines at the next VHSND.",
+                )}
+              </p>
+            </div>
+          )}
           {sortedVaccines.length === 0 ? (
             <p className="muted">{tr("कोई टीकाकरण रिकॉर्ड उपलब्ध नहीं है।", "No immunisation records available.")}</p>
           ) : (
             <div className="timeline-list">
-              {sortedVaccines.map((v) => (
-                <div key={v.imm_id || `${v.child_id}_${v.vaccine}`} className="timeline-row">
-                  <div className="row-between">
-                    <strong>{v.dose_name || v.vaccine}</strong>
-                    <span
-                      className={
-                        v.status === "OVERDUE"
-                          ? "tier-inline tier-inline-YELLOW"
-                          : "muted"
-                      }
-                    >
-                      {VACC_STATUS_LABEL[v.status]?.[lang] || v.status}
-                    </span>
+              {sortedVaccines.map((v) => {
+                const badge = VACC_STATUS_LABEL[v.status] || { hi: v.status, en: v.status, cls: "info-pill" };
+                const isEditing = editingDoseCode === v.dose_code;
+                return (
+                  <div key={v.imm_id || v.dose_code} className="timeline-row">
+                    <div className="row-between">
+                      <div>
+                        <strong>{lang === "en" ? v.vaccine_name : v.name_hi}</strong>
+                        {v.source === "WORKER_REPORT" && (
+                          <span className="muted" style={{ marginLeft: "6px", fontSize: "12px" }}>
+                            ({tr("असत्यापित", "unverified")})
+                          </span>
+                        )}
+                      </div>
+                      <span className={badge.cls}>
+                        {badge[lang] || v.status}
+                      </span>
+                    </div>
+                    <p className="muted" style={{ marginTop: "2px" }}>
+                      {tr("नियत:", "Due:")} {v.due_date || "—"}
+                      {v.given_date ? ` · ${tr("लगा:", "Given:")} ${v.given_date}` : ""}
+                    </p>
+                    {v.status !== "GIVEN" && !isEditing && (
+                      <button
+                        type="button"
+                        className="text-link-btn"
+                        style={{ paddingLeft: 0, marginTop: "4px" }}
+                        onClick={() => {
+                          setEditingDoseCode(v.dose_code);
+                          setMarkDate(new Date().toISOString().slice(0, 10));
+                        }}
+                      >
+                        {tr("टीका लगा ✓ दर्ज करें", "Mark Given ✓")}
+                      </button>
+                    )}
+                    {isEditing && (
+                      <div className="stack" style={{ marginTop: "8px", gap: "8px" }}>
+                        <div className="row-between" style={{ gap: "8px" }}>
+                          <input
+                            type="date"
+                            value={markDate}
+                            onChange={(e) => setMarkDate(e.target.value)}
+                            aria-label={tr("टीकाकरण तिथि", "Vaccination date")}
+                          />
+                          <select
+                            value={markSource}
+                            onChange={(e) => setMarkSource(e.target.value)}
+                            aria-label={tr("स्रोत", "Source")}
+                          >
+                            <option value="CARD">{tr("टीका कार्ड", "Card")}</option>
+                            <option value="ASHA">{tr("आशा", "ASHA")}</option>
+                            <option value="ANM">{tr("ANM", "ANM")}</option>
+                            <option value="WORKER_REPORT">{tr("माँ ने बताया", "Parent says")}</option>
+                          </select>
+                        </div>
+                        <div className="row-between" style={{ gap: "8px" }}>
+                          <button
+                            type="button"
+                            className="primary-btn"
+                            disabled={savingVaccine}
+                            onClick={() => handleSaveVaccine(v)}
+                          >
+                            {savingVaccine ? tr("सहेजा जा रहा है...", "Saving...") : tr("सहेजें", "Save")}
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary-btn"
+                            onClick={() => setEditingDoseCode(null)}
+                          >
+                            {tr("रद्द करें", "Cancel")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <p className="muted" style={{ marginTop: "2px" }}>
-                    {tr("नियत:", "Due:")} {v.due || "—"} {v.given ? `· ${tr("लगा:", "Given:")} ${v.given}` : ""}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

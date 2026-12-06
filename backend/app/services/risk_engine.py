@@ -43,6 +43,8 @@ from app.models.core import (
 from app.models.derived import WorkerImpactMonthly
 from app.models.enums import ActionStatus, Role, Tier
 from app.models.hero import RiskSnapshotWeekly
+from app.services.features import is_feature_enabled
+from app.services.vaccines import evaluate_child_schedule
 
 _TIER_RANK: dict[str, int] = {
     Tier.GREEN.value: 0,
@@ -110,6 +112,7 @@ def compute_child_risk_objects(
     overdue_vaccines: int,
     recent_illnesses: list[Illness],
     asof: date,
+    vaccines_enabled: Optional[bool] = None,
 ) -> tuple[Risk, list[RiskReason], RiskSnapshotWeekly, Optional[Alert], Optional[Action], Optional[Measurement]]:
     """Pure in-memory risk computation (zero DB round-trips)."""
     latest = measurements[-1] if measurements else None
@@ -146,7 +149,9 @@ def compute_child_risk_objects(
     hcm_absent_recent = sum(1 for a in open_att[:5] if not a.present)
     hcm_dropoff = age_months >= 36 and len(open_att) >= 3 and hcm_absent_recent >= 3
 
-    missed_vaccine = overdue_vaccines >= 1
+    if vaccines_enabled is None:
+        vaccines_enabled = is_feature_enabled("vaccines", default=True)
+    missed_vaccine = bool(vaccines_enabled and overdue_vaccines >= 1)
     has_diarrhoea = any(i.type == "DIARRHOEA" for i in recent_illnesses)
 
     l2_flags: list[str] = []
@@ -190,7 +195,7 @@ def compute_child_risk_objects(
     if l1 == "SAM" or (latest is not None and latest.oedema) or (has_diarrhoea and zw < -2.2):
         tier = "RED"
         action_code = f"ACT_{band}_RED_NRC_REFERRAL"
-    elif l1 == "MAM" or flatline or zw < -1.4 or p30 >= 0.38 or silent_dropoff or hcm_dropoff:
+    elif l1 == "MAM" or flatline or zw < -1.4 or p30 >= 0.38 or silent_dropoff or hcm_dropoff or missed_vaccine:
         tier = "YELLOW"
         if flatline:
             action_code = f"ACT_{band}_YELLOW_FLATLINE"
@@ -198,6 +203,8 @@ def compute_child_risk_objects(
             action_code = f"ACT_{band}_YELLOW_THR_FOLLOWUP"
         elif hcm_dropoff:
             action_code = f"ACT_{band}_YELLOW_HCM_FOLLOWUP"
+        elif missed_vaccine:
+            action_code = f"ACT_{band}_YELLOW_MISSED_VACCINE"
         else:
             action_code = f"ACT_{band}_YELLOW_COUNSEL"
     else:
@@ -314,15 +321,20 @@ def evaluate_child_risk(
         .limit(10)
         .all()
     )
-    overdue_vaccines = (
-        db.query(Immunisation)
-        .filter(
-            Immunisation.child_id == child_id,
-            Immunisation.deleted_at.is_(None),
-            Immunisation.status == "OVERDUE",
+    vaccines_enabled = is_feature_enabled("vaccines", default=True)
+    if vaccines_enabled:
+        imm_rows = (
+            db.query(Immunisation)
+            .filter(
+                Immunisation.child_id == child_id,
+                Immunisation.deleted_at.is_(None),
+            )
+            .all()
         )
-        .count()
-    )
+        schedule_items = evaluate_child_schedule(child.dob, imm_rows, asof)
+        overdue_vaccines = sum(1 for item in schedule_items if item["status"] == "OVERDUE")
+    else:
+        overdue_vaccines = 0
     cutoff_30 = asof - timedelta(days=30)
     recent_illnesses = (
         db.query(Illness)
@@ -344,6 +356,7 @@ def evaluate_child_risk(
         overdue_vaccines=overdue_vaccines,
         recent_illnesses=recent_illnesses,
         asof=asof,
+        vaccines_enabled=vaccines_enabled,
     )
 
     if persist:

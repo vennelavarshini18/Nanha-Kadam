@@ -1,6 +1,7 @@
 import actionLibrary from "../../../content/action_library.json" with { type: "json" };
 import reasonTemplates from "../../../content/reason_templates.json" with { type: "json" };
 import compactModel from "../../../ml/compact_model.json" with { type: "json" };
+import { evaluateChildSchedule, isVaccinesEnabled } from "./vaccines.js";
 import whoLms from "./whoLms.json" with { type: "json" };
 
 export const TIER_ORDER = { RED: 0, YELLOW: 1, GREEN: 2 };
@@ -409,11 +410,16 @@ export function evaluateChildRisk({
     (t) => t.collected === false && t.miss_reason && t.miss_reason !== "STOCKOUT",
   );
   const recentIllness = illness.length > 0;
-  const overdueVaccCount = immunisation.filter((im) => im.status === "OVERDUE").length;
+  const vaccinesEnabled = isVaccinesEnabled();
+  const overdueVaccCount = vaccinesEnabled
+    ? evaluateChildSchedule({ dob: child.dob, records: immunisation, asof }).filter(
+        (im) => im.status === "OVERDUE",
+      ).length
+    : 0;
   if (familyThrMisses.length >= 1 && (recentIllness || overdueVaccCount > 0)) {
     l2Flags.push("SILENT_DROPOFF");
   }
-  if (overdueVaccCount > 0) {
+  if (vaccinesEnabled && overdueVaccCount > 0) {
     l2Flags.push("MISSED_VACCINE");
   }
 

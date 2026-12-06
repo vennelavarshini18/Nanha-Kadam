@@ -291,6 +291,8 @@ class Immunisation(SyncMixin, Base):
     due: Mapped[date] = mapped_column(Date, nullable=False)
     given: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False)
+    source: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    recorded_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
 
 
 class Visit(SyncMixin, Base):

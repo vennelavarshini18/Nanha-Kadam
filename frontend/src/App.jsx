@@ -402,6 +402,7 @@ function AppInner() {
       ) : view.screen === "DETAIL" && selectedDetail ? (
         <ChildTimeline
           {...selectedDetail}
+          session={session}
           onBack={() => navigateTo({ screen: "HOME", childId: null })}
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
           onOpenAction={(childId) => navigateTo({ screen: "ACTION", childId })}

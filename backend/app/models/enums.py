@@ -57,9 +57,20 @@ class IllnessType(str, Enum):
 
 
 class ImmunisationStatus(str, Enum):
+    UPCOMING = "UPCOMING"
+    DUE = "DUE"
     PENDING = "PENDING"
     GIVEN = "GIVEN"
     OVERDUE = "OVERDUE"
+    UNKNOWN = "UNKNOWN"
+
+
+class ImmunisationSource(str, Enum):
+    CARD = "CARD"
+    ASHA = "ASHA"
+    ANM = "ANM"
+    WORKER_REPORT = "WORKER_REPORT"
+    UNKNOWN = "UNKNOWN"
 
 
 class VisitType(str, Enum):
