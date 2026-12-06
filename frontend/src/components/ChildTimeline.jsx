@@ -112,6 +112,11 @@ export default function ChildTimeline({
           </p>
         </div>
         <p className="reason-text">{risk.reasonHi}</p>
+        {risk.forecastWeeks > 0 && (
+          <p className="muted" style={{ color: "var(--tier-yellow)", fontWeight: 600 }}>
+            वर्तमान गति से लगभग {risk.forecastWeeks} सप्ताह में पोषण जोखिम रेखा के पास
+          </p>
+        )}
         <div className="action-box">
           <strong style={{ display: "block" }}>{risk.action.action_title_hi}</strong>
           <p className="muted" style={{ marginTop: "4px" }}>

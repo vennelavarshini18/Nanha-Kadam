@@ -1,7 +1,10 @@
 import actionLibrary from "../../../content/action_library.json" with { type: "json" };
+import reasonTemplates from "../../../content/reason_templates.json" with { type: "json" };
+import compactModel from "../../../ml/compact_model.json" with { type: "json" };
 import whoLms from "./whoLms.json" with { type: "json" };
 
 export const TIER_ORDER = { RED: 0, YELLOW: 1, GREEN: 2 };
+const TIER_RANK = { GREEN: 0, YELLOW: 1, RED: 2 };
 
 export const TIER_LABEL_HI = {
   RED: "अति जोखिम (लाल)",
@@ -11,6 +14,10 @@ export const TIER_LABEL_HI = {
 
 export const LENGTH_TO_HEIGHT_AGE_DAYS = 731; // < 24 months: recumbent length; >= 24 months: standing height
 export const LENGTH_HEIGHT_OFFSET_CM = 0.7;
+
+const REASON_MAP = Object.fromEntries(
+  (reasonTemplates || []).map((r) => [r.feature, r.reason_hi]),
+);
 
 export function ageDaysFromDob(dob, asof = "2026-10-15") {
   if (!dob) return 0;
@@ -124,14 +131,111 @@ export function computeWhoWfhZ({ sex = "M", ageDays = 365, weightKg, lenHtCm, me
   return Number(lmsZscore(weightKg, L, M, S).toFixed(4));
 }
 
-/**
- * Computes WHO LMS WHZ using official tables (with fallback only if inputs are invalid).
- */
-export function estimateApproxWfhZ(weightKg, lenHtCm, prevMeas, { sex = "M", ageDays = 365, measType = null } = {}) {
+export function estimateApproxWfhZ(
+  weightKg,
+  lenHtCm,
+  prevMeas,
+  { sex = "M", ageDays = 365, measType = null } = {},
+) {
   const exact = computeWhoWfhZ({ sex, ageDays, weightKg, lenHtCm, measType });
   if (exact !== null) return Number(exact.toFixed(2));
   if (prevMeas && typeof prevMeas.z_wfh === "number") return prevMeas.z_wfh;
   return 0;
+}
+
+function sigmoid(x) {
+  if (x >= 30) return 1;
+  if (x <= -30) return 0;
+  return 1 / (1 + Math.exp(-x));
+}
+
+function scoreLogistic(subModel, featureMap) {
+  let logit = subModel.intercept || 0;
+  const contributions = [];
+  for (const [col, weight] of Object.entries(subModel.weights || {})) {
+    const rawVal = featureMap[col];
+    const medianVal = subModel.impute_medians?.[col] ?? 0;
+    const val = rawVal !== null && rawVal !== undefined && Number.isFinite(Number(rawVal))
+      ? Number(rawVal)
+      : medianVal;
+    const delta = weight * (val - medianVal);
+    logit += weight * val;
+    if (delta > 0.05 && REASON_MAP[col]) {
+      contributions.push({ feature: col, contribution: Number(delta.toFixed(3)), reason_hi: REASON_MAP[col] });
+    }
+  }
+  contributions.sort((a, b) => b.contribution - a.contribution);
+  return {
+    prob: Number(sigmoid(logit).toFixed(4)),
+    topReasons: contributions.slice(0, 3),
+  };
+}
+
+/**
+ * On-device Compact L3 early-risk scorer using ml/compact_model.json.
+ */
+export function scoreCompactL3(featureMap = {}) {
+  const m30 = scoreLogistic(compactModel.model_30d, featureMap);
+  const m60 = scoreLogistic(compactModel.model_60d, featureMap);
+  return {
+    p30: m30.prob,
+    p60: m60.prob,
+    topReasons: m30.topReasons.length > 0 ? m30.topReasons : m60.topReasons,
+  };
+}
+
+/**
+ * Layered Authority tier merge: L1 is the safety floor; L2 and L3 can only escalate.
+ */
+export function mergeLayeredTier(l1Class, l2Flags = [], p30 = 0, p60 = 0) {
+  const floor = l1Class === "SAM" ? "RED" : l1Class === "MAM" ? "YELLOW" : "GREEN";
+  let tier = floor;
+  const raise = (candidate) => {
+    if (TIER_RANK[candidate] > TIER_RANK[tier]) tier = candidate;
+  };
+
+  if (l2Flags.includes("FLATLINE") || l2Flags.includes("SILENT_DROPOFF") || l2Flags.includes("HCM_DROPOFF") || l2Flags.includes("MISSED_VACCINE")) {
+    raise("YELLOW");
+  }
+
+  const th = compactModel.thresholds || { p30_yellow: 0.2, p30_red: 0.55, p60_yellow: 0.25, p60_red: 0.6 };
+  if (p30 >= th.p30_red || p60 >= th.p60_red) {
+    raise("RED");
+  } else if (p30 >= th.p30_yellow || p60 >= th.p60_yellow) {
+    raise("YELLOW");
+  }
+
+  return tier;
+}
+
+/**
+ * Forecast weeks until crossing MAM threshold (z_wfh = -2.0) from recent 3-4 points.
+ */
+export function forecastWeeksToMam(measurements = []) {
+  const pts = [...measurements]
+    .filter((m) => typeof m.z_wfh === "number" && Number.isFinite(m.z_wfh))
+    .sort((a, b) =>
+      String(a.date || a.measured_at || "").localeCompare(String(b.date || b.measured_at || "")),
+    )
+    .slice(-4);
+
+  if (pts.length < 3) return null;
+  const latestZ = pts[pts.length - 1].z_wfh;
+  if (latestZ <= -2.0) return 0;
+
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  const t0 = Date.parse(first.measured_at || `${first.date}T00:00:00Z`);
+  const t1 = Date.parse(last.measured_at || `${last.date}T00:00:00Z`);
+  const weeksElapsed = (t1 - t0) / (7 * 86400000);
+  if (!Number.isFinite(weeksElapsed) || weeksElapsed <= 1) return null;
+
+  const slopePerWeek = (last.z_wfh - first.z_wfh) / weeksElapsed;
+  if (slopePerWeek >= -0.02) return null;
+
+  const weeksToCross = (latestZ - -2.0) / Math.abs(slopePerWeek);
+  if (weeksToCross > 24) return null;
+  return Math.max(1, Math.round(weeksToCross));
 }
 
 /**
@@ -210,11 +314,12 @@ function selectAction(ageBand, tier, trigger) {
 
 /**
  * Layered Authority offline evaluator:
- * L1 (WHO/MUAC/Oedema safety floor) -> L2 (Flatline, Silent Drop-off, HCM Drop-off).
- * L2 can only raise a child's tier, never lower it below L1.
+ * L1 (WHO/MUAC/Oedema safety floor) -> L2 (Flatline, Silent Drop-off, HCM Drop-off) -> L3 (Compact Logistic).
+ * L2 and L3 can only raise a child's tier, never lower it below L1.
  */
 export function evaluateChildRisk({
   child,
+  household = null,
   measurements = [],
   thr = [],
   illness = [],
@@ -227,13 +332,14 @@ export function evaluateChildRisk({
   );
   const latest = sortedMeas[0] || null;
   const prev = sortedMeas[1] || null;
+  const prev2 = sortedMeas[2] || null;
 
+  const ageDays = latest?.age_days ?? ageDaysFromDob(child.dob, asof);
   const ageMonths = latest?.age_months ?? ageMonthsFromDob(child.dob, asof);
   const ageBand = getAgeBand(ageMonths);
 
   // L1 Safety Floor
   let l1Class = "NORMAL";
-  let tier = "GREEN";
   let trigger = "ROUTINE";
   let reasonHi = "वजन और वृद्धि सामान्य दायरे में हैं।";
 
@@ -244,7 +350,6 @@ export function evaluateChildRisk({
 
     if (oedema || (typeof muac === "number" && muac < 11.5) || (typeof zWfh === "number" && zWfh < -3.0)) {
       l1Class = "SAM";
-      tier = "RED";
       trigger = oedema ? "SAM_OEDEMA" : typeof muac === "number" && muac < 11.5 ? "SAM_MUAC" : "SAM_WHZ";
       reasonHi = oedema
         ? "पैरों में सूजन पाई गई है — गंभीर कुपोषण संकेत।"
@@ -253,7 +358,6 @@ export function evaluateChildRisk({
           : `वजन-लंबाई मानक स्कोर (${zWfh}) -3 से नीचे है — गंभीर कुपोषण।`;
     } else if ((typeof muac === "number" && muac < 12.5) || (typeof zWfh === "number" && zWfh < -2.0)) {
       l1Class = "MAM";
-      tier = "YELLOW";
       trigger = typeof muac === "number" && muac < 12.5 ? "MAM_MUAC" : "MAM_WHZ";
       reasonHi =
         typeof muac === "number" && muac < 12.5
@@ -262,39 +366,74 @@ export function evaluateChildRisk({
     }
   }
 
-  // L2 Drift Rules (can only raise GREEN -> YELLOW)
+  // L2 Drift Rules
   const l2Flags = [];
-  if (ageMonths < 24 && latest && prev) {
-    const deltaWt = Number((latest.weight_kg - prev.weight_kg).toFixed(2));
-    if (deltaWt <= 0.1) {
-      l2Flags.push("FLATLINE");
-    }
+  const wtGain1m = latest && prev ? Number((latest.weight_kg - prev.weight_kg).toFixed(2)) : null;
+  const wtGain2m = latest && prev2 ? Number((latest.weight_kg - prev2.weight_kg).toFixed(2)) : null;
+
+  if (ageMonths < 24 && latest && prev && wtGain1m <= 0.1) {
+    l2Flags.push("FLATLINE");
   }
 
   const familyThrMisses = thr.filter(
     (t) => t.collected === false && t.miss_reason && t.miss_reason !== "STOCKOUT",
   );
   const recentIllness = illness.length > 0;
-  const overdueVacc = immunisation.some((im) => im.status === "OVERDUE");
-  if (familyThrMisses.length >= 1 && (recentIllness || overdueVacc)) {
+  const overdueVaccCount = immunisation.filter((im) => im.status === "OVERDUE").length;
+  if (familyThrMisses.length >= 1 && (recentIllness || overdueVaccCount > 0)) {
     l2Flags.push("SILENT_DROPOFF");
   }
-  if (overdueVacc) {
+  if (overdueVaccCount > 0) {
     l2Flags.push("MISSED_VACCINE");
   }
 
-  if (ageMonths >= 36) {
-    const recentAtt = [...attendance]
-      .sort((a, b) => String(b.date).localeCompare(String(a.date)))
-      .slice(0, 10);
-    const absentCount = recentAtt.filter((a) => a.present === false).length;
-    if (absentCount >= 4) {
-      l2Flags.push("HCM_DROPOFF");
-    }
+  const recentAtt = [...attendance]
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .slice(0, 10);
+  const absentCount = recentAtt.filter((a) => a.present === false).length;
+  if (ageMonths >= 36 && absentCount >= 4) {
+    l2Flags.push("HCM_DROPOFF");
   }
 
-  if (tier === "GREEN" && l2Flags.length > 0) {
-    tier = "YELLOW";
+  // L3 Compact On-Device Logistic Risk
+  const l3 = latest
+    ? scoreCompactL3({
+        age_days: ageDays,
+        sex: String(child.sex || "M").toUpperCase() === "M" ? 1 : 0,
+        lbw: child.lbw ? 1 : 0,
+        migrant_flag: child.migrant_flag ? 1 : 0,
+        wealth_quintile: household?.wealth_quintile ?? household?.wealth_q ?? 2,
+        sanitation_improved: household?.sanitation_improved ? 1 : 0,
+        water_safe: household?.water_safe ? 1 : 0,
+        bpl_card: household?.bpl_card ? 1 : 0,
+        weight_kg: latest.weight_kg,
+        len_ht_cm: latest.len_ht_cm,
+        muac_cm: latest.muac_cm,
+        oedema: latest.oedema ? 1 : 0,
+        z_wfh: latest.z_wfh,
+        z_wfa: latest.z_wfa,
+        z_hfa: latest.z_hfa,
+        wt_gain_1m: wtGain1m,
+        wt_gain_2m: wtGain2m,
+        z_wfh_delta_1m:
+          typeof latest.z_wfh === "number" && typeof prev?.z_wfh === "number"
+            ? Number((latest.z_wfh - prev.z_wfh).toFixed(3))
+            : null,
+        flatline_2m: l2Flags.includes("FLATLINE") ? 1 : 0,
+        thr_missed_streak_family: familyThrMisses.length,
+        hcm_attendance_rate: recentAtt.length > 0 ? (recentAtt.length - absentCount) / recentAtt.length : 1,
+        hcm_missed_streak: absentCount,
+        diarrhoea_14d: illness.some((i) => i.type === "DIARRHOEA") ? 1 : 0,
+        fever_14d: illness.some((i) => i.type === "FEVER") ? 1 : 0,
+        illness_count_60d: illness.length,
+        vaccines_overdue_cnt: overdueVaccCount,
+        season: 2.0,
+      })
+    : { p30: 0, p60: 0, topReasons: [] };
+
+  const tier = mergeLayeredTier(l1Class, l2Flags, l3.p30, l3.p60);
+
+  if (l1Class === "NORMAL" && tier !== "GREEN") {
     if (l2Flags.includes("FLATLINE")) {
       trigger = "FLATLINE";
       reasonHi = `पिछले दो मापों में वजन नहीं बढ़ा (${prev.weight_kg} → ${latest.weight_kg} किग्रा)।`;
@@ -307,12 +446,17 @@ export function evaluateChildRisk({
     } else if (l2Flags.includes("MISSED_VACCINE")) {
       trigger = "MISSED_VACCINE";
       reasonHi = "टीकाकरण समय से बकाया है।";
+    } else if (l3.topReasons.length > 0) {
+      trigger = "EARLY_DRIFT";
+      reasonHi = l3.topReasons[0].reason_hi;
     }
   }
 
   const action = selectAction(ageBand, tier, trigger);
+  const forecastWeeks = forecastWeeksToMam(measurements);
 
   return {
+    ageDays,
     ageMonths,
     ageBand,
     ageMode: getAgeMode(ageMonths),
@@ -320,6 +464,10 @@ export function evaluateChildRisk({
     prevMeas: prev,
     l1Class,
     l2Flags,
+    p30: l3.p30,
+    p60: l3.p60,
+    l3Reasons: l3.topReasons,
+    forecastWeeks,
     tier,
     trigger,
     reasonHi,
@@ -332,7 +480,8 @@ export function evaluateChildRisk({
  */
 export function parseHindiVoiceUtterance(transcript = "") {
   const text = String(transcript).trim();
-  const weightMatch = text.match(/(?:वजन|vajan|weight|wt)\s*[:\-]?\s*(\d+(?:\.\d+)?)/i) ||
+  const weightMatch =
+    text.match(/(?:वजन|vajan|weight|wt)\s*[:\-]?\s*(\d+(?:\.\d+)?)/i) ||
     text.match(/(\d+(?:\.\d+)?)\s*(?:किलो|किग्रा|kg|kilo)/i);
   const heightMatch = text.match(/(?:लंबाई|ऊंचाई|कद|lambai|height|ht)\s*[:\-]?\s*(\d+(?:\.\d+)?)/i);
   const muacMatch = text.match(/(?:muac|एमयूएसी|बाँह|बाह)\s*[:\-]?\s*(\d+(?:\.\d+)?)/i);

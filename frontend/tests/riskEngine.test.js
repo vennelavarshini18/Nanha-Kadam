@@ -3,9 +3,12 @@ import test from "node:test";
 import {
   computeWhoWfhZ,
   evaluateChildRisk,
+  forecastWeeksToMam,
   LENGTH_HEIGHT_OFFSET_CM,
   LENGTH_TO_HEIGHT_AGE_DAYS,
+  mergeLayeredTier,
   normalizeLenHt,
+  scoreCompactL3,
 } from "../src/lib/riskEngine.js";
 
 test("24-month switch: < 731 days uses LENGTH (WFL), >= 731 days uses HEIGHT (WFH)", () => {
@@ -68,4 +71,25 @@ test("L1 safety floor and L2 STOCKOUT exclusion", () => {
   });
   assert.equal(stockoutOnly.tier, "GREEN");
   assert.ok(!stockoutOnly.l2Flags.includes("SILENT_DROPOFF"));
+});
+
+test("Compact L3 probabilities and Layered Authority (L3 can escalate, never downgrade L1)", () => {
+  const highRisk = scoreCompactL3({ z_wfh: -2.8, muac_cm: 11.8, flatline_2m: 1, wt_gain_1m: -0.2 });
+  assert.ok(highRisk.p30 > 0.5 && highRisk.p30 <= 1);
+  assert.ok(highRisk.p60 > 0.5 && highRisk.p60 <= 1);
+
+  // L1 SAM must stay RED even if L3 probabilities are 0
+  assert.equal(mergeLayeredTier("SAM", [], 0.0, 0.0), "RED");
+  // L1 MAM must stay at least YELLOW even if L3 is 0
+  assert.equal(mergeLayeredTier("MAM", [], 0.0, 0.0), "YELLOW");
+  // L1 NORMAL escalates when L3 crosses RED threshold
+  assert.equal(mergeLayeredTier("NORMAL", [], 0.7, 0.75), "RED");
+
+  // Trajectory forecast estimates weeks when z_wfh is falling toward -2.0
+  const weeks = forecastWeeksToMam([
+    { date: "2026-08-01", z_wfh: -1.1 },
+    { date: "2026-09-01", z_wfh: -1.4 },
+    { date: "2026-10-01", z_wfh: -1.7 },
+  ]);
+  assert.ok(typeof weeks === "number" && weeks >= 1);
 });
