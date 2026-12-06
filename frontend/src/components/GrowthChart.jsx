@@ -2,9 +2,9 @@ import { useMemo, useState } from "react";
 import { useLang } from "../lib/i18n.js";
 
 const METRICS = [
-  { id: "weight_kg", label_hi: "वजन (किग्रा)", label_en: "Weight (kg)", unit_hi: "किग्रा", unit_en: "kg", color: "#0e6b64" },
-  { id: "len_ht_cm", label_hi: "लंबाई (सेमी)", label_en: "Length (cm)", unit_hi: "सेमी", unit_en: "cm", color: "#1d4ed8" },
-  { id: "muac_cm", label_hi: "MUAC (सेमी)", label_en: "MUAC (cm)", unit_hi: "सेमी", unit_en: "cm", color: "#9a5b04" },
+  { id: "weight_kg", label_hi: "वजन (किग्रा)", label_en: "Weight (kg)", unit_hi: "किग्रा", unit_en: "kg", color: "#3E5649" },
+  { id: "len_ht_cm", label_hi: "लंबाई (सेमी)", label_en: "Length (cm)", unit_hi: "सेमी", unit_en: "cm", color: "#1E2925" },
+  { id: "muac_cm", label_hi: "MUAC (सेमी)", label_en: "MUAC (cm)", unit_hi: "सेमी", unit_en: "cm", color: "#B88655" },
 ];
 
 export default function GrowthChart({ measurements = [] }) {
@@ -96,8 +96,8 @@ export default function GrowthChart({ measurements = [] }) {
           aria-label={tr(`${cfg.label} वृद्धि ग्राफ`, `${cfg.label} growth chart`)}
           style={{ display: "block", overflow: "visible" }}
         >
-          <line x1={padX} y1={padY} x2={width - padX} y2={padY} stroke="#ebe6dc" strokeDasharray="4 4" />
-          <line x1={padX} y1={height - padY} x2={width - padX} y2={height - padY} stroke="#ebe6dc" />
+          <line x1={padX} y1={padY} x2={width - padX} y2={padY} stroke="#E5DFD6" strokeDasharray="4 4" />
+          <line x1={padX} y1={height - padY} x2={width - padX} y2={height - padY} stroke="#E5DFD6" />
           {coords.list.length > 1 && (
             <polyline
               fill="none"
@@ -110,14 +110,14 @@ export default function GrowthChart({ measurements = [] }) {
           )}
           {coords.list.map((pt, i) => (
             <g key={i}>
-              <circle cx={pt.x} cy={pt.y} r="4.5" fill={cfg.color} stroke="#ffffff" strokeWidth="1.5" />
+              <circle cx={pt.x} cy={pt.y} r="4.5" fill={cfg.color} stroke="#FAF8F5" strokeWidth="1.5" />
               <text
                 x={pt.x}
                 y={pt.y - 9}
                 textAnchor="middle"
                 fontSize="10"
                 fontWeight="700"
-                fill="#17212b"
+                fill="#1E2925"
               >
                 {pt.val}
               </text>
@@ -126,7 +126,7 @@ export default function GrowthChart({ measurements = [] }) {
                 y={height - 4}
                 textAnchor="middle"
                 fontSize="9.5"
-                fill="#5c6670"
+                fill="#6B726E"
               >
                 {pt.date}
               </text>

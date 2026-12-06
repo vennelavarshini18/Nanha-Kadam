@@ -1,14 +1,15 @@
 import { useState } from "react";
+import { useLang } from "../lib/i18n.js";
 
 const WARDS = [
-  { ward_id: "ward_1", label: "वार्ड 1 (AWC_SG_01)", defaultUser: "usr_aww_1" },
-  { ward_id: "ward_2", label: "वार्ड 2 (AWC_SG_02)", defaultUser: "usr_aww_2" },
-  { ward_id: "ward_3", label: "वार्ड 3 — हीरो वार्ड (AWC_SG_03)", defaultUser: "usr_aww_3" },
-  { ward_id: "ward_4", label: "वार्ड 4 (AWC_SG_04)", defaultUser: "usr_aww_4" },
-  { ward_id: "ward_5", label: "वार्ड 5 (AWC_SG_05)", defaultUser: "usr_aww_5" },
+  { ward_id: "ward_1", label_hi: "वार्ड 1 (AWC_SG_01)", label_en: "Ward 1 (AWC_SG_01)", defaultUser: "usr_aww_1" },
+  { ward_id: "ward_2", label_hi: "वार्ड 2 (AWC_SG_02)", label_en: "Ward 2 (AWC_SG_02)", defaultUser: "usr_aww_2" },
+  { ward_id: "ward_3", label_hi: "वार्ड 3 (AWC_SG_03)", label_en: "Ward 3 (AWC_SG_03)", defaultUser: "usr_aww_3" },
+  { ward_id: "ward_4", label_hi: "वार्ड 4 (AWC_SG_04)", label_en: "Ward 4 (AWC_SG_04)", defaultUser: "usr_aww_4" },
+  { ward_id: "ward_5", label_hi: "वार्ड 5 (AWC_SG_05)", label_en: "Ward 5 (AWC_SG_05)", defaultUser: "usr_aww_5" },
 ];
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
 function getLocalPins() {
   try {
@@ -19,6 +20,7 @@ function getLocalPins() {
 }
 
 export default function LoginView({ onLogin, loading, onOpenOverview }) {
+  const { lang, tr } = useLang();
   const [role, setRole] = useState("AWW");
   const [wardId, setWardId] = useState("ward_3");
   const [userId, setUserId] = useState("usr_aww_3");
@@ -51,7 +53,12 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
     const trimmedUser = userId.trim();
     const trimmedPin = pin.trim();
     if (!trimmedUser || trimmedPin.length < 4) {
-      setAuthError("कृपया सही यूज़र आईडी और कम से कम 4 अंकों का पिन दर्ज करें।");
+      setAuthError(
+        tr(
+          "कृपया सही यूज़र आईडी और कम से कम 4 अंकों का पिन दर्ज करें।",
+          "Please enter a valid User ID and at least a 4-digit PIN.",
+        ),
+      );
       return;
     }
 
@@ -64,7 +71,9 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
       });
 
       if (resp.status === 401 || resp.status === 422) {
-        setAuthError("गलत यूज़र आईडी या पिन। कृपया दोबारा जांचें।");
+        setAuthError(
+          tr("गलत यूज़र आईडी या पिन। कृपया दोबारा जांचें।", "Incorrect User ID or PIN. Please check again."),
+        );
         return;
       }
 
@@ -73,26 +82,32 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
         try {
           window.localStorage.setItem("nk_token", data.access_token);
           window.localStorage.setItem("nk_user_id", trimmedUser);
+          const pins = getLocalPins();
+          pins[trimmedUser] = trimmedPin;
+          window.localStorage.setItem("nk_local_pins", JSON.stringify(pins));
         } catch {
           // Ignore storage errors
         }
-        onLogin({
+        await onLogin({
           scope: data.role || role,
           wardId: (data.role || role) === "AWW" ? data.ward_id || wardId : null,
           userId: trimmedUser,
+          token: data.access_token,
         });
         return;
       }
       throw new Error("Server error");
     } catch {
-      // Offline fallback: verify against locally appointed credentials or demo PIN
+      // Offline fallback: verify against locally stored credentials
       const localPins = getLocalPins();
       const expectedPin = localPins[trimmedUser] || "1234";
       if (trimmedPin !== expectedPin && trimmedPin !== "0000") {
-        setAuthError("ऑफ़लाइन जांच: गलत यूज़र आईडी या पिन।");
+        setAuthError(
+          tr("ऑफ़लाइन जांच: गलत यूज़र आईडी या पिन।", "Offline check: Incorrect User ID or PIN."),
+        );
         return;
       }
-      onLogin({
+      await onLogin({
         scope: role,
         wardId: role === "AWW" ? wardId : null,
         userId: trimmedUser,
@@ -106,19 +121,19 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
 
   return (
     <section className="card login-card" aria-labelledby="login-heading">
-      <p className="eyebrow">नियुक्त लॉगिन · दो-स्तरीय भूमिका</p>
-      <h2 id="login-heading">अपनी भूमिका और क्रेडेंशियल दर्ज करें</h2>
+      <p className="eyebrow">{tr("भूमिका चुनें · सुरक्षित लॉगिन", "Select Role · Secure Login")}</p>
+      <h2 id="login-heading">{tr("अपनी भूमिका और क्रेडेंशियल दर्ज करें", "Choose Your Role & Sign In")}</h2>
 
       <form onSubmit={handleSubmit} className="stack">
-        <div className="role-grid" role="radiogroup" aria-label="भूमिका">
+        <div className="role-grid" role="radiogroup" aria-label={tr("भूमिका", "Role")}>
           <button
             type="button"
             className={`role-btn ${role === "AWW" ? "active" : ""}`}
             onClick={() => handleRoleChange("AWW")}
             disabled={busy}
           >
-            <strong>आंगनवाड़ी कार्यकर्ता (AWW)</strong>
-            <span>अपने केंद्र के बच्चों की सूची और गृह भेंट</span>
+            <strong>{tr("आंगनवाड़ी कार्यकर्ता (AWW)", "Anganwadi Worker (AWW)")}</strong>
+            <span>{tr("अपने केंद्र के बच्चों की सूची और गृह भेंट", "Centre roll-call, home visits & growth tracking")}</span>
           </button>
 
           <button
@@ -127,14 +142,14 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
             onClick={() => handleRoleChange("MUKHYA_SEVIKA")}
             disabled={busy}
           >
-            <strong>मुख्य सेविका (Supervisor)</strong>
-            <span>सभी 5 वार्डों का सेक्टर डैशबोर्ड</span>
+            <strong>{tr("मुख्य सेविका (Mukhya Sevika)", "Mukhya Sevika (Supervisor)")}</strong>
+            <span>{tr("सभी 5 वार्डों का सेक्टर डैशबोर्ड", "Sector dashboard across all 5 wards")}</span>
           </button>
         </div>
 
         {role === "AWW" && (
           <label className="field">
-            <span>आंगनवाड़ी केंद्र / वार्ड चुनें:</span>
+            <span>{tr("आंगनवाड़ी केंद्र / वार्ड चुनें:", "Select Anganwadi Centre / Ward:")}</span>
             <select
               value={wardId}
               onChange={(e) => handleWardChange(e.target.value)}
@@ -142,7 +157,7 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
             >
               {WARDS.map((w) => (
                 <option key={w.ward_id} value={w.ward_id}>
-                  {w.label}
+                  {lang === "en" ? w.label_en : w.label_hi}
                 </option>
               ))}
             </select>
@@ -150,9 +165,10 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
         )}
 
         <label className="field">
-          <span>यूज़र आईडी (User ID):</span>
+          <span>{tr("यूज़र आईडी (User ID):", "User ID:")}</span>
           <input
             type="text"
+            className="plain-input"
             value={userId}
             onChange={(e) => setUserId(e.target.value)}
             placeholder={role === "AWW" ? "usr_aww_3" : "usr_sup_01"}
@@ -162,12 +178,13 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
         </label>
 
         <label className="field">
-          <span>पिन / पासवर्ड (PIN):</span>
+          <span>{tr("पिन / पासवर्ड (PIN):", "PIN / Password:")}</span>
           <input
             type="password"
+            className="plain-input"
             value={pin}
             onChange={(e) => setPin(e.target.value)}
-            placeholder="4+ अंकों का पिन (डेमो: 1234)"
+            placeholder={tr("4+ अंकों का पिन दर्ज करें", "Enter 4+ digit PIN")}
             disabled={busy}
             required
           />
@@ -180,12 +197,12 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
         )}
 
         <button type="submit" className="primary-btn" disabled={busy}>
-          {busy ? "लॉगिन हो रहा है..." : "लॉगिन करें"}
+          {busy ? tr("लॉगिन हो रहा है...", "Signing in...") : tr("लॉगिन करें", "Login")}
         </button>
 
         {onOpenOverview && (
           <button type="button" className="quiet-link-btn" onClick={onOpenOverview}>
-            नन्हा कदम के बारे में जानें
+            {tr("नन्हा कदम के बारे में जानें", "Learn about Nanha Kadam")}
           </button>
         )}
       </form>

@@ -1,4 +1,5 @@
 import { db, resolveLastWriteWins } from "../db/dexie.js";
+import { t } from "./i18n.js";
 import { parseHindiVoiceUtterance } from "./riskEngine.js";
 
 const SYNCABLE_TABLES = new Set([
@@ -29,15 +30,32 @@ function normalizeUuid36(val) {
     : "00000000-0000-4000-8000-000000000000";
 }
 
-function getDemoUserId(session) {
+function resolveUserId(session) {
+  if (session?.userId) return session.userId;
+  try {
+    const stored = window.localStorage.getItem("nk_user_id");
+    if (stored) return stored;
+  } catch {
+    // Ignore storage errors
+  }
   if (!session) return "usr_aww_3";
   if (session.scope === "MUKHYA_SEVIKA") return "usr_sup_01";
   const num = String(session.wardId || "ward_3").replace("ward_", "");
   return `usr_aww_${num || "3"}`;
 }
 
+function getStoredPin(userId) {
+  try {
+    const pins = JSON.parse(window.localStorage.getItem("nk_local_pins") || "{}");
+    if (pins[userId]) return pins[userId];
+  } catch {
+    // Ignore storage errors
+  }
+  return "1234";
+}
+
 export async function getAuthToken(session) {
-  const userId = getDemoUserId(session);
+  const userId = resolveUserId(session);
   const cached = (await db.meta.get("auth_token"))?.value;
   if (cached && typeof cached === "object" && cached.userId === userId && cached.token) {
     return cached.token;
@@ -46,7 +64,7 @@ export async function getAuthToken(session) {
   const res = await fetch(apiUrl("/api/v1/auth/login"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ user_id: userId, pin: "1234" }),
+    body: JSON.stringify({ user_id: userId, pin: getStoredPin(userId) }),
   });
   if (!res.ok) {
     throw new Error(`Auth login failed (${res.status})`);
@@ -63,12 +81,15 @@ export async function getAuthToken(session) {
  * Push pending sync_queue items to FastAPI /api/v1/sync/push and pull latest changes.
  */
 export async function syncNow(session) {
+  const lang = document.documentElement.lang === "en" ? "en" : "hi";
+  const msg = (hi, en) => (lang === "en" ? en : hi);
+
   if (!navigator.onLine) {
     return {
       ok: false,
       offline: true,
       accepted: 0,
-      message: "इंटरनेट नहीं है. आपका काम सुरक्षित है, बाद में सिंक होगा.",
+      message: t("offlineBanner", lang),
     };
   }
 
@@ -91,7 +112,10 @@ export async function syncNow(session) {
       ok: false,
       offline: false,
       accepted: 0,
-      message: "बैकएंड सर्वर उपलब्ध नहीं है — आपका डेटा डिवाइस में सुरक्षित है।",
+      message: msg(
+        "बैकएंड सर्वर उपलब्ध नहीं है — आपका डेटा डिवाइस में सुरक्षित है।",
+        "Server unreachable — your records are safely stored on this device.",
+      ),
     };
   }
 
@@ -197,19 +221,24 @@ export async function syncNow(session) {
         ok: true,
         accepted,
         lastSyncAt: serverTs,
-        message: accepted > 0 ? `${accepted} रिकॉर्ड सिंक हो गए।` : "सभी रिकॉर्ड सिंक हैं।",
+        message: accepted > 0
+          ? msg(`${accepted} रिकॉर्ड सिंक हो गए।`, `${accepted} records synced.`)
+          : msg("सभी रिकॉर्ड सिंक हैं।", "All records are synced."),
       };
     }
 
     const fallbackTs = new Date().toISOString();
     await db.meta.put({ key: "last_sync_at", value: fallbackTs });
-    return { ok: true, accepted, lastSyncAt: fallbackTs, message: "सिंक पूरा हुआ।" };
+    return { ok: true, accepted, lastSyncAt: fallbackTs, message: msg("सिंक पूरा हुआ।", "Sync complete.") };
   } catch {
     return {
       ok: false,
       offline: false,
       accepted: 0,
-      message: "सर्वर से संपर्क नहीं हो सका — आपका डेटा डिवाइस में सुरक्षित है।",
+      message: msg(
+        "सर्वर से संपर्क नहीं हो सका — आपका डेटा डिवाइस में सुरक्षित है।",
+        "Could not reach server — your data is safe on this device.",
+      ),
     };
   }
 }
@@ -244,7 +273,7 @@ export async function extractVoiceFields({ transcript, session, childRef = "" })
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
-        user_id: getDemoUserId(session),
+        user_id: resolveUserId(session),
         transcript_hi: transcript,
         asr_conf: 0.9,
       }),

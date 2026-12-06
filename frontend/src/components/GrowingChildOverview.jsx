@@ -44,7 +44,7 @@ export default function GrowingChildOverview({ onClose }) {
           role="img"
           aria-label={tr("6 माह से 5 वर्ष तक बच्चे के विकास के 5 चरण", "5 stages of child growth from 6 months to 5 years")}
         >
-          <line x1="20" y1="104" x2="320" y2="104" stroke="#ebe6dc" strokeWidth="2" />
+          <line x1="20" y1="104" x2="320" y2="104" stroke="#E5DFD6" strokeWidth="2" />
           {STAGES.map((st, idx) => {
             const cx = 42 + idx * 64;
             const footY = 102;
@@ -53,17 +53,17 @@ export default function GrowingChildOverview({ onClose }) {
             const stageLabel = lang === "en" ? st.label_en : st.label_hi;
             return (
               <g key={stageLabel}>
-                <circle cx={cx} cy={headY} r={st.r} fill="#0e6b64" opacity={0.65 + idx * 0.08} />
+                <circle cx={cx} cy={headY} r={st.r} fill="#3E5649" opacity={0.62 + idx * 0.09} />
                 <rect
                   x={cx - st.r * 0.75}
                   y={torsoTop}
                   width={st.r * 1.5}
                   height={footY - torsoTop}
                   rx="6"
-                  fill="#0e6b64"
-                  opacity={0.65 + idx * 0.08}
+                  fill="#3E5649"
+                  opacity={0.62 + idx * 0.09}
                 />
-                <text x={cx} y="122" textAnchor="middle" fontSize="11" fontWeight="600" fill="#17212b">
+                <text x={cx} y="122" textAnchor="middle" fontSize="11" fontWeight="600" fill="#1E2925">
                   {stageLabel}
                 </text>
               </g>

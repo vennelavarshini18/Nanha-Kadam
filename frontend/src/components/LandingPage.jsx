@@ -1,11 +1,14 @@
 import { useState } from "react";
 import {
   ArrowRight,
+  BarChart3,
   CheckCircle2,
+  Home,
   Lock,
   Mic,
   ShieldCheck,
   TrendingDown,
+  Users,
   WifiOff,
   X,
 } from "lucide-react";
@@ -51,8 +54,6 @@ const PORTAL_POLICIES = {
 
 export default function LandingPage({
   loading,
-  onLaunchAww,
-  onLaunchSupervisor,
   onOpenCredentialLogin,
 }) {
   const { lang, toggleLang, tr } = useLang();
@@ -91,7 +92,7 @@ export default function LandingPage({
               onClick={onOpenCredentialLogin}
               disabled={loading}
             >
-              {tr("PIN लॉगिन", "PIN Login")}
+              {tr("लॉगिन", "Login")}
             </button>
           </div>
         </div>
@@ -122,32 +123,13 @@ export default function LandingPage({
               <button
                 type="button"
                 className="nk-cta-primary"
-                onClick={onLaunchAww}
+                onClick={onOpenCredentialLogin}
                 disabled={loading}
               >
-                <span>{tr("आंगनवाड़ी ऐप (AWW)", "AWW App Demo")}</span>
-                <ArrowRight size={18} aria-hidden="true" />
-              </button>
-
-              <button
-                type="button"
-                className="nk-cta-secondary"
-                onClick={onLaunchSupervisor}
-                disabled={loading}
-              >
-                <span>{tr("सुपरवाइज़र", "Supervisor")}</span>
+                <span>{tr("लॉगिन करें", "Login")}</span>
                 <ArrowRight size={18} aria-hidden="true" />
               </button>
             </div>
-
-            <button
-              type="button"
-              className="nk-hero-cred-link"
-              onClick={onOpenCredentialLogin}
-              disabled={loading}
-            >
-              {tr("PIN से लॉगिन करें →", "Sign in with PIN →")}
-            </button>
           </div>
         </div>
       </section>
@@ -168,6 +150,7 @@ export default function LandingPage({
           <div className="nk-aarav-card">
             <div className="nk-aarav-head">
               <span className="nk-aarav-badge">
+                <span className="nk-pulse-dot" aria-hidden="true" />
                 <TrendingDown size={14} aria-hidden="true" />
                 {tr("प्रारंभिक संकेत", "Early Warning")}
               </span>
@@ -184,36 +167,37 @@ export default function LandingPage({
       <section id="workflows" className="nk-cards-section" aria-label={tr("कार्यप्रणाली", "Workflows")}>
         <div className="nk-container">
           <div className="nk-cards-grid">
-            <article className="nk-tint-card nk-tint-teal">
-              <span className="nk-card-tier">0–3 {tr("वर्ष", "YEARS")}</span>
+            <article className="nk-tint-card nk-tint-teal nk-stagger-1">
+              <div className="nk-card-top">
+                <span className="nk-card-tier">0–3 {tr("वर्ष", "YEARS")}</span>
+                <span className="nk-card-icon" aria-hidden="true">
+                  <Home size={20} />
+                </span>
+              </div>
               <h3>{tr("गृह भेंट मोड", "Home Visit Mode")}</h3>
               <p>{tr("हिंदी आवाज़ प्रविष्टि और वजन ठहराव चेतावनी", "Hindi voice entry & growth flatline alerts")}</p>
-              <button type="button" className="nk-card-btn" onClick={onLaunchAww} disabled={loading}>
-                {tr("खोलें", "Open")}
-              </button>
             </article>
 
-            <article className="nk-tint-card nk-tint-amber">
-              <span className="nk-card-tier">3–6 {tr("वर्ष", "YEARS")}</span>
+            <article className="nk-tint-card nk-tint-amber nk-stagger-2">
+              <div className="nk-card-top">
+                <span className="nk-card-tier">3–6 {tr("वर्ष", "YEARS")}</span>
+                <span className="nk-card-icon" aria-hidden="true">
+                  <Users size={20} />
+                </span>
+              </div>
               <h3>{tr("केंद्र उपस्थिति", "Centre Roll-Call")}</h3>
               <p>{tr("30-सेकंड उपस्थिति और पोषण ट्रैकिंग", "30-second roll-call & meal tracking")}</p>
-              <button type="button" className="nk-card-btn" onClick={onLaunchAww} disabled={loading}>
-                {tr("खोलें", "Open")}
-              </button>
             </article>
 
-            <article className="nk-tint-card nk-tint-terracotta">
-              <span className="nk-card-tier">{tr("सेक्टर · NRC", "SECTOR · NRC")}</span>
+            <article className="nk-tint-card nk-tint-terracotta nk-stagger-3">
+              <div className="nk-card-top">
+                <span className="nk-card-tier">{tr("सेक्टर · NRC", "SECTOR · NRC")}</span>
+                <span className="nk-card-icon" aria-hidden="true">
+                  <BarChart3 size={20} />
+                </span>
+              </div>
               <h3>{tr("सुपरवाइज़र डैशबोर्ड", "Supervisor View")}</h3>
               <p>{tr("वार्ड समीक्षा, THR और 1-टैप रेफरल पर्ची", "Ward overview, THR & 1-tap referral slip")}</p>
-              <button
-                type="button"
-                className="nk-card-btn"
-                onClick={onLaunchSupervisor}
-                disabled={loading}
-              >
-                {tr("खोलें", "Open")}
-              </button>
             </article>
           </div>
         </div>
@@ -268,7 +252,7 @@ export default function LandingPage({
       <section
         className="relative w-full min-h-[300px] flex items-center justify-center bg-cover bg-right-top md:bg-fixed"
         style={{ backgroundImage: "url('/images/anganwadi-parallax.jpg')" }}
-        aria-label={tr("डेमो प्रारंभ करें", "Launch Demo")}
+        aria-label={tr("लॉगिन करें", "Login")}
       >
         <div className="w-full min-h-[300px] flex items-center justify-center bg-[#223030]/75 py-10 px-6 text-center text-[#EFEFE9]">
           <div className="max-w-2xl mx-auto">
@@ -277,11 +261,11 @@ export default function LandingPage({
             </h2>
             <button
               type="button"
-              onClick={onLaunchAww}
+              onClick={onOpenCredentialLogin}
               disabled={loading}
               className="bg-[#EFEFE9] text-[#223030] font-bold px-6 py-3 rounded-lg shadow-md hover:bg-[#E8D9CD] transition cursor-pointer inline-flex items-center gap-2"
             >
-              <span>{tr("डेमो शुरू करें →", "Start Demo →")}</span>
+              <span>{tr("लॉगिन करें →", "Login →")}</span>
             </button>
           </div>
         </div>
@@ -403,7 +387,7 @@ export default function LandingPage({
                 disabled={loading}
                 className="bg-[#BBA58F] hover:bg-[#A68E76] text-[#223030] font-bold px-5 py-2 rounded-lg min-h-[40px] mt-3 cursor-pointer text-sm"
               >
-                {tr("PIN लॉगिन", "PIN Login")}
+                {tr("लॉगिन करें", "Login")}
               </button>
             </div>
           </div>

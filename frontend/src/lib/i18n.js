@@ -15,9 +15,9 @@ export const UI_STRINGS = {
     languageLabel: "भाषा / Language",
     languageHi: "हिन्दी",
     languageEn: "English",
-    demoReset: "डेमो रीसेट",
+    demoReset: "डेटा रीसेट",
     switchRole: "भूमिका बदलें",
-    prototypeNotice: "प्रोटोटाइप · नमूना डेटा",
+    prototypeNotice: "नन्हा कदम · ICDS पोषण सहायता",
     close: "बंद करें",
     skip: "छोड़ें",
     next: "आगे बढ़ें",
@@ -57,9 +57,9 @@ export const UI_STRINGS = {
     languageLabel: "Language / भाषा",
     languageHi: "हिन्दी",
     languageEn: "English",
-    demoReset: "Demo Reset",
+    demoReset: "Reset Data",
     switchRole: "Switch Role",
-    prototypeNotice: "Prototype · Synthetic Sample Data",
+    prototypeNotice: "Nanha Kadam · ICDS Nutrition Companion",
     close: "Close",
     skip: "Skip",
     next: "Next",
@@ -130,8 +130,17 @@ export function LanguageProvider({ children }) {
   }, []);
 
   const toggleLang = useCallback(() => {
-    setLang(activeLang === "en" ? "hi" : "en");
-  }, [setLang]);
+    setLangState((prev) => {
+      const valid = prev === "en" ? "hi" : "en";
+      activeLang = valid;
+      try {
+        window.localStorage.setItem("nk_lang", valid);
+      } catch {
+        // Ignore storage errors
+      }
+      return valid;
+    });
+  }, []);
 
   useEffect(() => {
     activeLang = lang;

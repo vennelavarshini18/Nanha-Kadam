@@ -4,6 +4,7 @@ import { GPS_BADGE_HI, recordSoftHomeVisit } from "../lib/geoHelper.js";
 import { useLang } from "../lib/i18n.js";
 import { evaluateChildSchedule, isVaccinesEnabled, recordChildVaccine } from "../lib/vaccines.js";
 import GrowthChart from "./GrowthChart.jsx";
+import { TierBadge } from "../ui/Primitives.jsx";
 
 const TIER_UI = {
   RED: { label_hi: "तुरंत देखें", label_en: "Urgent", Icon: AlertTriangle },
@@ -130,18 +131,13 @@ export default function ChildTimeline({
         </button>
       </div>
 
-      <article className="hero-card">
-        {risk.tier === "RED" ? (
-          <span className={`tier-pill tier-${risk.tier}`}>
-            <TierIcon size={15} aria-hidden="true" />
-            <span>{lang === "en" ? tierInfo.label_en : tierInfo.label_hi}</span>
-          </span>
-        ) : (
-          <span className={`tier-inline tier-inline-${risk.tier}`}>
-            <TierIcon size={16} aria-hidden="true" />
-            <span>{lang === "en" ? tierInfo.label_en : tierInfo.label_hi}</span>
-          </span>
-        )}
+      <article className={`hero-card hero-accent-${risk.tier}`}>
+        <TierBadge
+          tier={risk.tier}
+          label={lang === "en" ? tierInfo.label_en : tierInfo.label_hi}
+          Icon={TierIcon}
+          solid={risk.tier === "RED"}
+        />
         <div>
           <h1 id="child-detail-title" className="page-title">
             {pickName(child)}
@@ -206,7 +202,14 @@ export default function ChildTimeline({
               <span>{loggingVisit ? tr("दर्ज हो रहा है...", "Logging...") : tr("गृह भेंट दर्ज करें", "Log Home Visit")}</span>
             </button>
             {(visitBadge || latestVisit?.gps_status) && (
-              <span className="info-pill">
+              <span
+                className="nk-tier-badge"
+                style={{
+                  background: "#E6ECE8",
+                  borderColor: "#C5D3CA",
+                  color: "#2F483B",
+                }}
+              >
                 <MapPin size={14} aria-hidden="true" />
                 <span>
                   {lang === "en"

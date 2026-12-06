@@ -25,7 +25,7 @@ export default function VoiceConfirmModal({
 
   const highlightStyle = (fieldName) =>
     unclearSet.has(fieldName)
-      ? { background: "#fef9c3", boxShadow: "inset 0 0 0 1.5px #ca8a04" }
+      ? { background: "#EFE3D6", boxShadow: "inset 0 0 0 1.5px #B88655" }
       : undefined;
 
   return (

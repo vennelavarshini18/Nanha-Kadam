@@ -10,7 +10,7 @@ import {
   Users,
 } from "lucide-react";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { useLang } from "../lib/i18n.js";
 
@@ -65,11 +65,11 @@ export default function SupervisorDashboard({
     setAwwError("");
     setCreatedCreds(null);
     if (!awwName.trim()) {
-      setAwwError("कृपया कार्यकर्ता का नाम दर्ज करें।");
+      setAwwError(tr("कृपया कार्यकर्ता का नाम दर्ज करें।", "Please enter the worker's name."));
       return;
     }
     if (!autoPin && awwPin.trim().length < 4) {
-      setAwwError("कस्टम पिन कम से कम 4 अंकों का होना चाहिए।");
+      setAwwError(tr("कस्टम पिन कम से कम 4 अंकों का होना चाहिए।", "Custom PIN must be at least 4 digits."));
       return;
     }
 
@@ -290,7 +290,7 @@ export default function SupervisorDashboard({
 
       {/* Unconfirmed NRC Banner */}
       {openReferrals.length > 0 && (
-        <div className="hero-card" style={{ background: "#fef2f2" }}>
+        <div className="hero-card hero-accent-RED" style={{ background: "#F9EAEA", borderColor: "#ECC8C8" }}>
           <span className="tier-pill tier-RED">
             <AlertTriangle size={14} aria-hidden="true" />
             <span>
@@ -412,11 +412,11 @@ export default function SupervisorDashboard({
                 y1={thresholdY}
                 x2={chartW - 12}
                 y2={thresholdY}
-                stroke="#b91c1c"
+                stroke="#C83E3B"
                 strokeWidth="1.5"
                 strokeDasharray="5 4"
               />
-              <text x={chartW - 14} y={thresholdY - 5} textAnchor="end" fontSize="10" fill="#b91c1c" fontWeight="700">
+              <text x={chartW - 14} y={thresholdY - 5} textAnchor="end" fontSize="10" fill="#C83E3B" fontWeight="700">
                 {tr("15% सीमा", "15% limit")}
               </text>
 
@@ -426,7 +426,7 @@ export default function SupervisorDashboard({
                 const x = 32 + idx * slotW + (slotW - barW) / 2;
                 const barH = Math.max(4, (w.driftPct / maxPct) * (chartH - 52));
                 const y = chartH - 28 - barH;
-                const fill = w.clusterFlag ? "#b91c1c" : w.wardId === selectedWard ? "#0e6b64" : "#649e99";
+                const fill = w.clusterFlag ? "#C83E3B" : w.wardId === selectedWard ? "#1E2925" : "#3E5649";
                 return (
                   <g
                     key={w.wardId}
@@ -440,7 +440,7 @@ export default function SupervisorDashboard({
                       textAnchor="middle"
                       fontSize="10.5"
                       fontWeight="700"
-                      fill="#17212b"
+                      fill="#1E2925"
                     >
                       {w.driftPct}%
                     </text>
@@ -450,7 +450,7 @@ export default function SupervisorDashboard({
                       textAnchor="middle"
                       fontSize="10.5"
                       fontWeight={w.wardId === selectedWard ? "700" : "400"}
-                      fill="#17212b"
+                      fill="#1E2925"
                     >
                       {w.label}
                     </text>
@@ -460,7 +460,7 @@ export default function SupervisorDashboard({
             </svg>
 
             {clusterWards.length > 0 && (
-              <div className="action-box stack" style={{ background: "#fef2f2", borderColor: "#fecaca" }}>
+              <div className="action-box stack" style={{ background: "#F9EAEA", borderColor: "#ECC8C8" }}>
                 <span className="tier-pill tier-RED">
                   <AlertTriangle size={14} aria-hidden="true" />
                   <span>{tr("संभावित क्लस्टर संकेत", "Possible Cluster Signal")}</span>
@@ -684,14 +684,18 @@ export default function SupervisorDashboard({
 
       <div className="card stack">
         <h3 style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-          <KeyRound size={18} aria-hidden="true" /> AWW नियुक्ति / पासवर्ड प्रबंधन
+          <KeyRound size={18} aria-hidden="true" />{" "}
+          {tr("AWW नियुक्ति / पासवर्ड प्रबंधन", "AWW Appointment & PIN Management")}
         </h3>
         <p className="muted">
-          नए कार्यकर्ता की नियुक्ति करें या किसी वार्ड का कार्यकर्ता बदलें और लॉगिन पिन बनाएं।
+          {tr(
+            "नए कार्यकर्ता की नियुक्ति करें या किसी वार्ड का कार्यकर्ता बदलें और लॉगिन पिन बनाएं।",
+            "Appoint a new worker or update a ward worker and generate their login PIN.",
+          )}
         </p>
         <form onSubmit={handleAppointAww} className="stack">
           <label className="field">
-            <span>वार्ड चुनें:</span>
+            <span>{tr("वार्ड चुनें:", "Select Ward:")}</span>
             <select value={awwWard} onChange={(e) => setAwwWard(e.target.value)}>
               {Object.entries(WARD_LABELS).map(([wid, lbl]) => (
                 <option key={wid} value={wid}>{lbl}</option>
@@ -699,12 +703,13 @@ export default function SupervisorDashboard({
             </select>
           </label>
           <label className="field">
-            <span>कार्यकर्ता का नाम:</span>
+            <span>{tr("कार्यकर्ता का नाम:", "Worker Name:")}</span>
             <input
               type="text"
+              className="plain-input"
               value={awwName}
               onChange={(e) => setAwwName(e.target.value)}
-              placeholder="उदा. Sunita Devi"
+              placeholder={tr("उदा. सुनीता देवी", "e.g. Sunita Devi")}
             />
           </label>
           <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "14px" }}>
@@ -713,30 +718,31 @@ export default function SupervisorDashboard({
               checked={autoPin}
               onChange={(e) => setAutoPin(e.target.checked)}
             />
-            <span>स्वचालित 4-अंक पिन बनाएं (Auto-create PIN)</span>
+            <span>{tr("स्वचालित 4-अंक पिन बनाएं (Auto-create PIN)", "Auto-create 4-digit PIN")}</span>
           </label>
           {!autoPin && (
             <label className="field">
-              <span>कस्टम पिन (4+ अंक):</span>
+              <span>{tr("कस्टम पिन (4+ अंक):", "Custom PIN (4+ digits):")}</span>
               <input
                 type="text"
+                className="plain-input"
                 value={awwPin}
                 onChange={(e) => setAwwPin(e.target.value)}
-                placeholder="उदा. 4589"
+                placeholder={tr("उदा. 4589", "e.g. 4589")}
               />
             </label>
           )}
           {awwError && <p style={{ color: "var(--tier-red)" }}>{awwError}</p>}
           <button type="submit" className="primary-btn">
-            क्रेडेंशियल बनाएं / बदलें
+            {tr("क्रेडेंशियल बनाएं / बदलें", "Create / Update Credentials")}
           </button>
         </form>
 
         {createdCreds && (
           <div className="action-box">
-            <strong>नया AWW क्रेडेंशियल तैयार है:</strong>
+            <strong>{tr("नया AWW क्रेडेंशियल तैयार है:", "New AWW Credentials Ready:")}</strong>
             <p style={{ marginTop: "4px" }}>
-              वार्ड: <strong>{createdCreds.ward_id}</strong> · User ID:{" "}
+              {tr("वार्ड:", "Ward:")} <strong>{createdCreds.ward_id}</strong> · User ID:{" "}
               <code>{createdCreds.user_id}</code> · PIN: <code>{createdCreds.pin}</code>
             </p>
           </div>

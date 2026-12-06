@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Settings } from "lucide-react";
+import { BookOpen, CalendarCheck, Home, LogOut, Mic, Settings, Users } from "lucide-react";
 import AbhyasView from "./components/AbhyasView.jsx";
 import ActionDetail from "./components/ActionDetail.jsx";
 import AwwHome from "./components/AwwHome.jsx";
@@ -216,11 +216,21 @@ function AppInner() {
         await ensureDbReady();
         const scope = (await db.meta.get("active_scope"))?.value;
         const wardId = (await db.meta.get("active_ward_id"))?.value || null;
+        const userId = (await db.meta.get("active_user_id"))?.value || null;
         const count = await db.children.count();
         if (scope && count > 0) {
-          const restored = { scope, wardId: scope === "AWW" ? wardId || "ward_3" : null };
+          const restored = {
+            scope,
+            wardId: scope === "AWW" ? wardId || "ward_3" : null,
+            userId: userId || undefined,
+          };
           setSession(restored);
           await refreshFromDb(restored);
+          if (navigator.onLine) {
+            const result = await syncNow(restored);
+            setSyncMessage(result.message || "");
+            await refreshFromDb(restored);
+          }
         }
       } catch (err) {
         console.error("Startup DB check failed:", err);
@@ -243,6 +253,24 @@ function AppInner() {
     }
   }, [session, refreshFromDb]);
 
+  const refreshAndSync = useCallback(
+    async (targetSession = session) => {
+      if (!targetSession) return;
+      await refreshFromDb(targetSession);
+      if (navigator.onLine) {
+        setSyncing(true);
+        try {
+          const result = await syncNow(targetSession);
+          setSyncMessage(result.message || "");
+          await refreshFromDb(targetSession);
+        } finally {
+          setSyncing(false);
+        }
+      }
+    },
+    [session, refreshFromDb],
+  );
+
   useEffect(() => {
     const onOnline = () => {
       setIsOnline(true);
@@ -259,14 +287,26 @@ function AppInner() {
     };
   }, [session, handleSyncNow]);
 
-  async function handleLogin({ scope, wardId }) {
+  async function handleLogin({ scope, wardId, userId, token }) {
     setLoading(true);
+    setSyncMessage("");
     try {
       await loadSeedBundle({ scope, wardId });
-      const nextSession = { scope, wardId };
+      if (userId) {
+        await db.meta.put({ key: "active_user_id", value: userId });
+      }
+      if (token && userId) {
+        await db.meta.put({ key: "auth_token", value: { userId, token } });
+      }
+      const nextSession = { scope, wardId, userId };
       setSession(nextSession);
       setView({ screen: "HOME", childId: null });
       await refreshFromDb(nextSession);
+      if (navigator.onLine) {
+        const result = await syncNow(nextSession);
+        setSyncMessage(result.message || "");
+        await refreshFromDb(nextSession);
+      }
     } catch (err) {
       console.error("Login seed load failed:", err);
     } finally {
@@ -358,8 +398,79 @@ function AppInner() {
           >
             <Settings size={20} aria-hidden="true" />
           </button>
+
+          {session && (
+            <button
+              type="button"
+              className="status-pill-btn"
+              onClick={async () => {
+                await db.meta.bulkDelete(["active_scope", "active_ward_id", "active_user_id", "auth_token"]);
+                setSession(null);
+                setShowCredentialLogin(false);
+                setShowOverview(false);
+                setView({ screen: "HOME", childId: null });
+              }}
+              aria-label={tr("लॉगआउट करें", "Logout")}
+            >
+              <LogOut size={16} aria-hidden="true" />
+              <span>{tr("लॉगआउट", "Logout")}</span>
+            </button>
+          )}
         </div>
       </header>
+      )}
+
+      {session?.scope === "AWW" && view.screen === "HOME" && (
+        <nav className="desktop-app-nav" aria-label={tr("मुख्य नेविगेशन", "Main navigation")}>
+          <button
+            type="button"
+            className={`desktop-nav-btn ${awwTab === "QUEUE" ? "active" : ""}`}
+            aria-current={awwTab === "QUEUE" ? "page" : undefined}
+            onClick={() => setAwwTab("QUEUE")}
+          >
+            <CalendarCheck size={17} aria-hidden="true" />
+            <span>{t("navToday")}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`desktop-nav-btn ${awwTab === "HOME_VISIT" ? "active" : ""}`}
+            aria-current={awwTab === "HOME_VISIT" ? "page" : undefined}
+            onClick={() => setAwwTab("HOME_VISIT")}
+          >
+            <Home size={17} aria-hidden="true" />
+            <span>{t("navHomeVisit")}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`desktop-nav-btn ${awwTab === "CENTRE" ? "active" : ""}`}
+            aria-current={awwTab === "CENTRE" ? "page" : undefined}
+            onClick={() => setAwwTab("CENTRE")}
+          >
+            <Users size={17} aria-hidden="true" />
+            <span>{t("navCentre")}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`desktop-nav-btn ${awwTab === "ABHYAS" ? "active" : ""}`}
+            aria-current={awwTab === "ABHYAS" ? "page" : undefined}
+            onClick={() => setAwwTab("ABHYAS")}
+          >
+            <BookOpen size={17} aria-hidden="true" />
+            <span>{t("navAbhyas")}</span>
+          </button>
+
+          <button
+            type="button"
+            className="desktop-nav-mic"
+            onClick={handleQuickVoiceMeasure}
+          >
+            <Mic size={17} aria-hidden="true" />
+            <span>{t("navSpeak")}</span>
+          </button>
+        </nav>
       )}
 
       {!isOnline && (
@@ -379,7 +490,7 @@ function AppInner() {
               style={{ alignSelf: "flex-start", width: "auto" }}
               onClick={() => setShowCredentialLogin(false)}
             >
-              ← वापस मुख्य पृष्ठ पर
+              {tr("← वापस मुख्य पृष्ठ पर", "← Back to Home")}
             </button>
             <LoginView
               onLogin={(creds) => {
@@ -393,10 +504,7 @@ function AppInner() {
         ) : (
           <LandingPage
             loading={loading}
-            onLaunchAww={() => handleLogin({ scope: "AWW", wardId: "ward_3", userId: "usr_aww_3" })}
-            onLaunchSupervisor={() => handleLogin({ scope: "MUKHYA_SEVIKA", wardId: null, userId: "usr_sup_01" })}
             onOpenCredentialLogin={() => setShowCredentialLogin(true)}
-            onOpenOverview={() => setShowOverview(true)}
           />
         )
       ) : view.screen === "DETAIL" && selectedDetail ? (
@@ -407,7 +515,7 @@ function AppInner() {
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
           onOpenAction={(childId) => navigateTo({ screen: "ACTION", childId })}
           onOpenReferral={(childId) => navigateTo({ screen: "REFERRAL", childId })}
-          onRefresh={() => refreshFromDb(session)}
+          onRefresh={() => refreshAndSync(session)}
         />
       ) : view.screen === "ACTION" && selectedDetail ? (
         <ActionDetail
@@ -418,9 +526,7 @@ function AppInner() {
           onBack={() => navigateTo({ screen: "DETAIL", childId: selectedDetail.child.child_id })}
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
           onOpenReferral={(childId) => navigateTo({ screen: "REFERRAL", childId })}
-          onUpdated={async () => {
-            await refreshFromDb(session);
-          }}
+          onUpdated={() => refreshAndSync(session)}
         />
       ) : view.screen === "REFERRAL" && selectedDetail ? (
         <ReferralSlip
@@ -430,9 +536,7 @@ function AppInner() {
           risk={selectedDetail.risk}
           referrals={selectedDetail.referrals}
           onBack={() => navigateTo({ screen: "DETAIL", childId: selectedDetail.child.child_id })}
-          onSaved={async () => {
-            await refreshFromDb(session);
-          }}
+          onSaved={() => refreshAndSync(session)}
         />
       ) : view.screen === "MEASURE" && selectedDetail ? (
         <MeasurementForm
@@ -442,10 +546,7 @@ function AppInner() {
           session={session}
           onCancel={() => navigateTo({ screen: "DETAIL", childId: selectedDetail.child.child_id })}
           onSaved={async () => {
-            await refreshFromDb(session);
-            if (navigator.onLine) {
-              await handleSyncNow();
-            }
+            await refreshAndSync(session);
             navigateTo({ screen: "HOME", childId: null });
           }}
         />
@@ -457,7 +558,7 @@ function AppInner() {
           thrStock={sectorMeta.thrStock}
           users={sectorMeta.users}
           onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
-          onRefresh={() => refreshFromDb(session)}
+          onRefresh={() => refreshAndSync(session)}
         />
       ) : awwTab === "ABHYAS" ? (
         <AbhyasView evaluatedChildren={evaluatedChildren} detailsMap={detailsMap} />
@@ -470,7 +571,7 @@ function AppInner() {
           onTabChange={setAwwTab}
           onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
-          onRefresh={() => refreshFromDb(session)}
+          onRefresh={() => refreshAndSync(session)}
         />
       )}
 
@@ -502,9 +603,11 @@ function AppInner() {
         hasSession={Boolean(session)}
         loading={loading}
         onDemoReset={handleDemoReset}
-        onSwitchRole={() => {
+        onSwitchRole={async () => {
+          await db.meta.bulkDelete(["active_scope", "active_ward_id", "active_user_id", "auth_token"]);
           setSession(null);
           setView({ screen: "HOME", childId: null });
+          setShowCredentialLogin(true);
         }}
         onClose={() => setSettingsOpen(false)}
       />

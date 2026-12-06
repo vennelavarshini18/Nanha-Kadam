@@ -1,6 +1,6 @@
-import { t } from "../lib/i18n.js";
+import { useLang } from "../lib/i18n.js";
 
-export function FootprintLogo({ size = 28, color = "#0E6B64" }) {
+export function FootprintLogo({ size = 28, color = "#1E2925" }) {
   return (
     <svg
       width={size}
@@ -22,6 +22,7 @@ export function FootprintLogo({ size = 28, color = "#0E6B64" }) {
 }
 
 export function AbhyasEmpty() {
+  const { t } = useLang();
   return (
     <section
       className="card stack"

@@ -13,6 +13,7 @@ import {
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { useLang } from "../lib/i18n.js";
 import { TIER_ORDER } from "../lib/riskEngine.js";
+import { TierBadge } from "../ui/Primitives.jsx";
 
 const TIER_UI = {
   RED: { label_hi: "तुरंत देखें", label_en: "Urgent", Icon: AlertTriangle },
@@ -46,20 +47,7 @@ function TierIndicator({ tier, forcePill = false }) {
   const info = TIER_UI[tier] || TIER_UI.GREEN;
   const label = lang === "en" ? info.label_en : info.label_hi;
   const Icon = info.Icon;
-  if (forcePill || tier === "RED") {
-    return (
-      <span className={`tier-pill tier-${tier}`}>
-        <Icon size={15} aria-hidden="true" />
-        <span>{label}</span>
-      </span>
-    );
-  }
-  return (
-    <span className={`tier-inline tier-inline-${tier}`}>
-      <Icon size={15} aria-hidden="true" />
-      <span>{label}</span>
-    </span>
-  );
+  return <TierBadge tier={tier} label={label} Icon={Icon} solid={forcePill && tier === "RED"} />;
 }
 
 function WeightTrend({ latestMeas, prevMeas }) {
@@ -315,7 +303,7 @@ export default function AwwHome({
         </div>
 
         {hero ? (
-          <article className="hero-card">
+          <article className={`hero-card hero-accent-${hero.risk.tier}`}>
             <TierIndicator tier={hero.risk.tier} forcePill />
             <div>
               <h2 style={{ fontSize: "22px" }}>{pickName(hero.child)}</h2>
@@ -373,7 +361,7 @@ export default function AwwHome({
                       {cleanDisplayReason(lang === "en" ? risk.reasonEn : risk.reasonHi, lang)}
                     </span>
                   </span>
-                  <ChevronRight size={20} color="#5c6670" aria-hidden="true" />
+                  <ChevronRight size={20} color="#6B726E" aria-hidden="true" />
                 </button>
               );
             })}
@@ -504,7 +492,7 @@ export default function AwwHome({
                     <WeightTrend latestMeas={risk.latestMeas} prevMeas={risk.prevMeas} />
                   </span>
                 </span>
-                <ChevronRight size={20} color="#5c6670" aria-hidden="true" />
+                <ChevronRight size={20} color="#6B726E" aria-hidden="true" />
               </button>
             ))}
           </div>
