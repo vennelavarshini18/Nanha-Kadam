@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowLeft, CheckCircle2, ChevronDown, ChevronUp, HelpCircle, Mic, WifiOff } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
+import { isFeatureEnabled } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
 import {
   ageDaysFromDob,
@@ -43,6 +44,8 @@ export default function MeasurementForm({
   const [weightKg, setWeightKg] = useState("");
   const [lenHtCm, setLenHtCm] = useState("");
   const [muacCm, setMuacCm] = useState("");
+  const [muacBand, setMuacBand] = useState(null);
+  const muacBandEnabled = isFeatureEnabled("muac_band", false);
   const [oedema, setOedema] = useState(false);
   const [voiceText, setVoiceText] = useState("");
   const [showTypedVoice, setShowTypedVoice] = useState(false);
@@ -153,6 +156,7 @@ export default function MeasurementForm({
         len_ht_cm: ht,
         meas_type: measType,
         muac_cm: muac,
+        muac_band: muacEligible && muacBandEnabled ? muacBand : null,
         oedema,
         z_wfh: zWfh,
         z_wfa: prevMeas?.z_wfa ?? null,
@@ -263,6 +267,7 @@ export default function MeasurementForm({
       weight_kg: Number(weightKg),
       len_ht_cm: Number(lenHtCm),
       muac_cm: muacEligible && muacCm !== "" ? Number(muacCm) : null,
+      muac_band: muacEligible && muacBandEnabled ? muacBand : null,
     };
 
     const check = validateMeasurementPlausibility(parsed, prevMeas, ageMonths, lang);
@@ -476,27 +481,72 @@ export default function MeasurementForm({
         </label>
 
         {muacEligible && (
-          <label className="field">
-            <span>MUAC</span>
-            <div className="input-wrap">
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.1"
-                min="7.0"
-                max="25.0"
-                value={muacCm}
-                onChange={(e) => setMuacCm(e.target.value)}
-              />
-              <span className="input-unit">{tr("सेमी", "cm")}</span>
-            </div>
-            {prevMeas?.muac_cm != null && (
-              <span className="muted">
-                {tr("पिछली बार:", "Last:")} {prevMeas.muac_cm} {tr("सेमी", "cm")}
-                {prevDateLabel ? ` · ${prevDateLabel}` : ""}
-              </span>
+          <div className="stack" style={{ gap: "8px" }}>
+            <label className="field">
+              <span>MUAC</span>
+              <div className="input-wrap">
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  step="0.1"
+                  min="7.0"
+                  max="25.0"
+                  value={muacCm}
+                  onChange={(e) => {
+                    setMuacCm(e.target.value);
+                    setGuardianWarnings([]);
+                  }}
+                />
+                <span className="input-unit">{tr("सेमी", "cm")}</span>
+              </div>
+              {prevMeas?.muac_cm != null && (
+                <span className="muted">
+                  {tr("पिछली बार:", "Last:")} {prevMeas.muac_cm} {tr("सेमी", "cm")}
+                  {prevDateLabel ? ` · ${prevDateLabel}` : ""}
+                </span>
+              )}
+            </label>
+
+            {muacBandEnabled && (
+              <div className="stack" style={{ gap: "4px" }}>
+                <span className="muted" style={{ fontSize: "13px" }}>
+                  {tr("या MUAC टेप का रंग चुनें:", "Or tap MUAC tape color:")}
+                </span>
+                <div className="pill-row" style={{ gap: "8px" }}>
+                  {[
+                    { code: "RED", label: tr("लाल (<11.5)", "RED (<11.5)"), bg: "#dc2626", fg: "#ffffff" },
+                    { code: "YELLOW", label: tr("पीला (11.5–12.5)", "YELLOW (11.5–12.5)"), bg: "#d97706", fg: "#ffffff" },
+                    { code: "GREEN", label: tr("हरा (≥12.5)", "GREEN (≥12.5)"), bg: "#16a34a", fg: "#ffffff" },
+                  ].map((b) => {
+                    const selected = muacBand === b.code;
+                    return (
+                      <button
+                        key={b.code}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setMuacBand(selected ? null : b.code);
+                          setGuardianWarnings([]);
+                        }}
+                        style={{
+                          flex: 1,
+                          padding: "10px 8px",
+                          borderRadius: "10px",
+                          border: selected ? "3px solid #111827" : "1px solid transparent",
+                          background: b.bg,
+                          color: b.fg,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {b.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
-          </label>
+          </div>
         )}
 
         <label className="checkbox-row">

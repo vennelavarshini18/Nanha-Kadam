@@ -40,6 +40,8 @@ from app.schemas import (
     ActionDoneRequest,
     ActionRead,
     AshaNoteRead,
+    AttendanceActivityRequest,
+    AttendanceActivityResponse,
     AttendanceRead,
     AwwReadinessItem,
     ChildCreate,
@@ -109,7 +111,7 @@ from app.services.auth import (
     set_user_pin,
 )
 from app.services.dq_detectors import is_live_vhsnd_measurement, run_dq_detectors
-from app.services.features import require_feature
+from app.services.features import is_feature_enabled, require_feature
 from app.services.l0_guardian import check_measurement_l0
 from app.services.rag import get_grounded_action_advice, retrieve_guidelines
 from app.services.readiness import (
@@ -536,6 +538,11 @@ def create_measurement(
     wt = round(payload.weight_kg, 1)
     ht = round(payload.len_ht_cm, 1)
     muac = round(payload.muac_cm, 1) if payload.muac_cm is not None else None
+    muac_band = (
+        payload.muac_band.value
+        if (is_feature_enabled("muac_band", default=False) and payload.muac_band is not None)
+        else None
+    )
 
     l0 = check_measurement_l0(
         db=db,
@@ -546,6 +553,7 @@ def create_measurement(
         len_ht_cm=ht,
         muac_cm=muac,
         now_utc=now_utc,
+        muac_band=muac_band,
     )
     if l0.has_blocking:
         raise HTTPException(
@@ -570,6 +578,7 @@ def create_measurement(
         meas_type=payload.meas_type.value,
         muac_cm=muac,
         oedema=payload.oedema,
+        muac_band=muac_band,
     )
     meas = Measurement(
         meas_id=payload.meas_id,
@@ -583,6 +592,7 @@ def create_measurement(
         len_ht_cm=ht,
         meas_type=payload.meas_type.value,
         muac_cm=muac,
+        muac_band=muac_band,
         oedema=payload.oedema,
         z_wfh=scored["z_wfh"],
         z_wfa=scored["z_wfa"],
@@ -1687,6 +1697,92 @@ def demo_reset(
         )
     counts = seed_database_from_village(db, asof=asof, reset=True)
     return DemoResetResponse(status="reset", asof=asof, counts=counts)
+
+
+@api_router.post(
+    "/attendance/activity",
+    response_model=AttendanceActivityResponse,
+    tags=["attendance"],
+)
+def record_attendance_activity(
+    payload: AttendanceActivityRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AttendanceActivityResponse:
+    require_feature("lethargy")
+    child = db.get(Child, payload.child_id)
+    if child is None or child.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Child not found")
+    enforce_ward_scope(current_user, child.ward_id)
+
+    now_utc = datetime.now(timezone.utc)
+    is_lethargic = (
+        payload.lethargic
+        if payload.lethargic is not None
+        else (payload.activity_state == "LETHARGIC")
+    )
+    if not payload.present:
+        is_lethargic = False
+
+    existing = db.get(Attendance, (payload.child_id, payload.date))
+    if existing is not None:
+        existing.present = payload.present
+        existing.hcm_taken = payload.hcm_taken if payload.present else False
+        existing.lethargic = is_lethargic
+        existing.deleted_at = None
+        existing.updated_at = now_utc
+        existing.version = (existing.version or 1) + 1
+    else:
+        db.add(
+            Attendance(
+                child_id=payload.child_id,
+                date=payload.date,
+                attendance_id=f"att_{uuid.uuid4().hex[:10]}",
+                ward_id=child.ward_id,
+                centre_day_id=f"cd_{child.ward_id}_{payload.date.isoformat()}",
+                present=payload.present,
+                hcm_taken=payload.hcm_taken if payload.present else False,
+                lethargic=is_lethargic,
+                client_uuid=payload.client_uuid or str(uuid.uuid4()),
+                updated_at=now_utc,
+                version=1,
+            )
+        )
+    db.flush()
+
+    risk_obj, _ = evaluate_child_risk(db, payload.child_id, payload.date, persist=True)
+    danger = "DANGER_SIGN" in (risk_obj.l2_flags or [])
+    if not danger:
+        # Close any open DANGER_SIGN action created on same-day undo
+        open_ds = (
+            db.query(Action)
+            .filter(
+                Action.child_id == payload.child_id,
+                Action.trigger == "DANGER_SIGN",
+                Action.status == ActionStatus.OPEN.value,
+                Action.deleted_at.is_(None),
+            )
+            .all()
+        )
+        for act in open_ds:
+            act.status = ActionStatus.RE_MEASURED.value
+            act.resolved_at = now_utc
+            act.updated_at = now_utc
+            act.version = (act.version or 1) + 1
+
+    db.commit()
+    return AttendanceActivityResponse(
+        child_id=payload.child_id,
+        date=payload.date,
+        present=payload.present,
+        lethargic=is_lethargic,
+        activity_state="LETHARGIC" if is_lethargic else payload.activity_state,
+        danger_sign_triggered=danger,
+        tier=risk_obj.tier,
+        l2_flags=risk_obj.l2_flags or [],
+        referral_prompt_hi="बच्चे को आज ही ANM/PHC में दिखाएं।" if danger else None,
+        referral_prompt_en="Refer child to ANM/PHC today." if danger else None,
+    )
 
 
 def _build_child_vaccines_response(

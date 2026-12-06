@@ -34,16 +34,19 @@ from app.models.core import (
     Illness,
     Immunisation,
     Measurement,
+    MeasurementAudit,
     Risk,
     RiskReason,
     Thr,
     User,
     Ward,
 )
-from app.models.derived import WorkerImpactMonthly
+from app.models.derived import DqEvent, WorkerImpactMonthly
 from app.models.enums import ActionStatus, Role, Tier
 from app.models.hero import RiskSnapshotWeekly
 from app.services.features import is_feature_enabled
+from app.services.forecast import compute_z_forecast
+from app.services.thresholds import load_thresholds
 from app.services.vaccines import evaluate_child_schedule
 
 _TIER_RANK: dict[str, int] = {
@@ -51,6 +54,25 @@ _TIER_RANK: dict[str, int] = {
     Tier.YELLOW.value: 1,
     Tier.RED.value: 2,
 }
+
+
+def apply_muac_band_fallback(
+    l1_class: str,
+    muac_cm: Optional[float],
+    muac_band: Optional[str],
+    age_months: float,
+    muac_band_enabled: Optional[bool] = None,
+) -> str:
+    """Coarse L1 fallback when muac_cm is missing and F17 muac_band is enabled."""
+    if muac_band_enabled is None:
+        muac_band_enabled = is_feature_enabled("muac_band", default=False)
+    if not muac_band_enabled or muac_cm is not None or not muac_band or age_months < 6:
+        return l1_class
+    if muac_band == "RED":
+        return "SAM"
+    if muac_band == "YELLOW" and l1_class == "NORMAL":
+        return "MAM"
+    return l1_class
 
 
 def score_measurement_who(
@@ -61,6 +83,8 @@ def score_measurement_who(
     meas_type: str,
     muac_cm: Optional[float],
     oedema: bool,
+    muac_band: Optional[str] = None,
+    muac_band_enabled: Optional[bool] = None,
 ) -> dict[str, Any]:
     """Compute exact WHO z-scores and L1 classification."""
     zw = z_wfh(weight_kg, len_ht_cm, sex, age_days, meas_type)
@@ -75,6 +99,7 @@ def score_measurement_who(
     if zmu is not None and math.isnan(zmu):
         zmu = None
     l1 = classify_l1(zw, muac_cm, oedema, age_months)
+    l1 = apply_muac_band_fallback(l1, muac_cm, muac_band, age_months, muac_band_enabled)
     return {
         "z_wfh": round(zw, 4),
         "z_wfa": round(zwa, 4),
@@ -113,6 +138,7 @@ def compute_child_risk_objects(
     recent_illnesses: list[Illness],
     asof: date,
     vaccines_enabled: Optional[bool] = None,
+    lethargy_enabled: Optional[bool] = None,
 ) -> tuple[Risk, list[RiskReason], RiskSnapshotWeekly, Optional[Alert], Optional[Action], Optional[Measurement]]:
     """Pure in-memory risk computation (zero DB round-trips)."""
     latest = measurements[-1] if measurements else None
@@ -123,6 +149,7 @@ def compute_child_risk_objects(
     if latest is not None:
         zw = float(latest.z_wfh) if latest.z_wfh is not None else 0.0
         l1 = latest.l1_class or classify_l1(zw, latest.muac_cm, latest.oedema, age_months)
+        l1 = apply_muac_band_fallback(l1, latest.muac_cm, latest.muac_band, age_months)
     else:
         zw = 0.0
         l1 = "NORMAL"
@@ -153,6 +180,22 @@ def compute_child_risk_objects(
         vaccines_enabled = is_feature_enabled("vaccines", default=True)
     missed_vaccine = bool(vaccines_enabled and overdue_vaccines >= 1)
     has_diarrhoea = any(i.type == "DIARRHOEA" for i in recent_illnesses)
+
+    if lethargy_enabled is None:
+        lethargy_enabled = is_feature_enabled("lethargy", default=True)
+    thresholds = load_thresholds()
+    lethargy_cutoff = asof - timedelta(days=thresholds.lethargy.lookback_days)
+    lethargic_days_7d = sum(
+        1
+        for a in att_rows
+        if a.lethargic and lethargy_cutoff <= a.date <= asof
+    )
+    lethargic_today = any(a.lethargic and a.date == asof for a in att_rows)
+    muac_low = (
+        latest is not None
+        and latest.muac_cm is not None
+        and float(latest.muac_cm) < thresholds.lethargy.muac_danger_cm
+    )
 
     l2_flags: list[str] = []
     if flatline:
@@ -210,6 +253,28 @@ def compute_child_risk_objects(
     else:
         tier = "GREEN"
         action_code = f"ACT_{band}_GREEN_ROUTINE"
+
+    danger_sign = bool(
+        lethargy_enabled
+        and (
+            lethargic_days_7d >= thresholds.lethargy.min_count_alone
+            or (
+                lethargic_days_7d >= 1
+                and (tier in ("YELLOW", "RED") or len(recent_illnesses) > 0 or muac_low)
+            )
+        )
+    )
+    if danger_sign:
+        l2_flags.append("DANGER_SIGN")
+        contributions.append(("lethargic_today", 1.1, "LETHARGIC_TODAY"))
+        # Strictly one-level-only elevation: GREEN -> YELLOW, YELLOW -> RED, RED -> RED
+        if tier == "GREEN":
+            tier = "YELLOW"
+        elif tier == "YELLOW":
+            tier = "RED"
+        action_code = f"ACT_{band}_{tier}_DANGER_SIGN"
+    elif lethargy_enabled and lethargic_today:
+        contributions.append(("lethargic_today", 0.1, "LETHARGIC_TODAY"))
 
     if not contributions:
         contributions.append(("z_wfh", 0.0, "GROWTH_ON_TRACK"))
@@ -358,6 +423,37 @@ def evaluate_child_risk(
         asof=asof,
         vaccines_enabled=vaccines_enabled,
     )
+
+    if is_feature_enabled("forecast", default=True):
+        meas_ids = [m.meas_id for m in measurements]
+        dirty_ids: set[str] = set()
+        if meas_ids:
+            dirty_ids.update(
+                a.meas_id
+                for a in db.query(MeasurementAudit)
+                .filter(MeasurementAudit.meas_id.in_(meas_ids), MeasurementAudit.accepted.is_(False))
+                .all()
+            )
+            dirty_ids.update(
+                d.meas_id
+                for d in db.query(DqEvent)
+                .filter(
+                    DqEvent.meas_id.in_(meas_ids),
+                    DqEvent.resolved.is_(False),
+                    DqEvent.type.in_(["IMPOSSIBLE_VALUE", "SHRINKING_HEIGHT", "IMPLAUSIBLE_GAIN"]),
+                )
+                .all()
+                if d.meas_id
+            )
+        clean_pts = [
+            (m.date, float(m.z_wfh))
+            for m in measurements
+            if m.meas_id not in dirty_ids and m.z_wfh is not None
+        ]
+        fc = compute_z_forecast(clean_pts, asof)
+        if fc is not None:
+            risk_new.forecast_weeks_low = float(fc.weeks_low)
+            risk_new.forecast_weeks_high = float(fc.weeks_high)
 
     if persist:
         now_utc = datetime.now(timezone.utc)

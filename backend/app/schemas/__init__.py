@@ -55,6 +55,8 @@ from app.schemas.sync import (
 )
 from app.schemas.timeline import (
     AshaNoteRead,
+    AttendanceActivityRequest,
+    AttendanceActivityResponse,
     AttendanceRead,
     ChildTimelineResponse,
     IllnessRead,
@@ -85,6 +87,8 @@ __all__ = [
     "ActionDoneRequest",
     "ActionRead",
     "AshaNoteRead",
+    "AttendanceActivityRequest",
+    "AttendanceActivityResponse",
     "AttendanceRead",
     "ChildCreate",
     "ChildRead",

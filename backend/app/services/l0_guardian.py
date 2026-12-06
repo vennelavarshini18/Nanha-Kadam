@@ -27,6 +27,14 @@ class L0Result:
         return bool(self.guardian_warnings)
 
 
+def muac_cm_to_band(muac_cm: float) -> str:
+    if muac_cm < 11.5:
+        return "RED"
+    if muac_cm < 12.5:
+        return "YELLOW"
+    return "GREEN"
+
+
 def check_measurement_l0(
     db: Session,
     child_id: str,
@@ -36,6 +44,7 @@ def check_measurement_l0(
     len_ht_cm: float,
     muac_cm: Optional[float],
     now_utc: datetime,
+    muac_band: Optional[str] = None,
 ) -> L0Result:
     """Run L0 plausibility, delta, and supervisor DQ pattern checks."""
     res = L0Result()
@@ -53,6 +62,20 @@ def check_measurement_l0(
     if muac_cm is not None and (muac_cm < 7.0 or muac_cm > 25.0):
         res.flags.append("IMPOSSIBLE_MUAC")
         res.blocking_errors.append("MUAC 7.0 से 25.0 सेमी के बीच होना चाहिए।")
+
+    if muac_band is not None:
+        if muac_cm is not None and 7.0 <= muac_cm <= 25.0:
+            expected_band = muac_cm_to_band(muac_cm)
+            if muac_band != expected_band:
+                res.flags.append("MUAC_BAND_CONFLICT")
+                res.guardian_warnings.append(
+                    f"MUAC माप ({muac_cm} सेमी) और रंग पट्टी ({muac_band}) मेल नहीं खाते — कृपया दोबारा जांचें।"
+                )
+        elif muac_cm is None and muac_band == "RED":
+            res.flags.append("MUAC_BAND_RED_CONFIRM")
+            res.guardian_warnings.append(
+                "MUAC लाल पट्टी दर्ज हुई है — फिर से नापें? क्या आपने सही नापा?"
+            )
 
     # 2. Historical child trajectory checks (soft guardian prompts)
     history = (

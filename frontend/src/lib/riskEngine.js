@@ -1,6 +1,7 @@
 import actionLibrary from "../../../content/action_library.json" with { type: "json" };
 import reasonTemplates from "../../../content/reason_templates.json" with { type: "json" };
 import compactModel from "../../../ml/compact_model.json" with { type: "json" };
+import { isFeatureEnabled } from "./features.js";
 import { evaluateChildSchedule, isVaccinesEnabled } from "./vaccines.js";
 import whoLms from "./whoLms.json" with { type: "json" };
 
@@ -206,7 +207,90 @@ export function mergeLayeredTier(l1Class, l2Flags = [], p30 = 0, p60 = 0) {
     raise("YELLOW");
   }
 
+  // DANGER_SIGN raises by one level only (GREEN -> YELLOW, YELLOW -> RED)
+  if (l2Flags.includes("DANGER_SIGN")) {
+    if (tier === "GREEN") tier = "YELLOW";
+    else if (tier === "YELLOW") tier = "RED";
+  }
+
   return tier;
+}
+
+/**
+ * Recency-weighted linear trajectory forecast (informational only; never changes tier).
+ * Mirrors backend/app/services/forecast.py::compute_z_forecast.
+ */
+export function computeTrajectoryForecast(measurements = [], asof = "2026-10-15") {
+  if (!isFeatureEnabled("forecast", true)) return null;
+  const asofMs = Date.parse(`${String(asof).slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(asofMs)) return null;
+
+  const pts = (measurements || [])
+    .filter(
+      (m) =>
+        !m.deleted_at &&
+        !m.dq_flagged &&
+        typeof m.z_wfh === "number" &&
+        Number.isFinite(m.z_wfh),
+    )
+    .map((m) => {
+      const dtStr = String(m.date || m.measured_at || "").slice(0, 10);
+      const ms = Date.parse(`${dtStr}T00:00:00Z`);
+      const daysDiff = (ms - asofMs) / 86400000;
+      return { ms, daysFromAsof: daysDiff, z: m.z_wfh };
+    })
+    .filter((p) => Number.isFinite(p.ms) && p.daysFromAsof <= 0 && -p.daysFromAsof <= 120)
+    .sort((a, b) => a.ms - b.ms);
+
+  if (pts.length < 3) return null;
+  const spanDays = pts[pts.length - 1].daysFromAsof - pts[0].daysFromAsof;
+  if (spanDays < 28) return null;
+
+  const weights = pts.map((p) => Math.pow(0.5, -p.daysFromAsof / 60));
+  const wSum = weights.reduce((acc, w) => acc + w, 0);
+  if (wSum <= 0) return null;
+
+  const tBar = pts.reduce((acc, p, i) => acc + weights[i] * p.daysFromAsof, 0) / wSum;
+  const zBar = pts.reduce((acc, p, i) => acc + weights[i] * p.z, 0) / wSum;
+  const sTt = pts.reduce((acc, p, i) => acc + weights[i] * Math.pow(p.daysFromAsof - tBar, 2), 0);
+  if (sTt <= 1e-12) return null;
+
+  const slope =
+    pts.reduce((acc, p, i) => acc + weights[i] * (p.daysFromAsof - tBar) * (p.z - zBar), 0) / sTt;
+  const intercept = zBar - slope * tBar;
+
+  if (slope >= -(0.15 / 28)) return null;
+
+  let target = null;
+  let thresholdZ = -2.0;
+  if (intercept > -2.0) {
+    target = "MAM";
+    thresholdZ = -2.0;
+  } else if (intercept > -3.0) {
+    target = "SAM";
+    thresholdZ = -3.0;
+  } else {
+    return null;
+  }
+
+  const weeksMid = (thresholdZ - intercept) / (slope * 7);
+  if (weeksMid <= 0 || weeksMid > 12) return null;
+
+  const rss = pts.reduce(
+    (acc, p, i) => acc + weights[i] * Math.pow(p.z - (intercept + slope * p.daysFromAsof), 2),
+    0,
+  );
+  const dof = Math.max(1, pts.length - 2);
+  const seSlope = Math.sqrt(Math.max(0, rss / dof / sTt));
+  const slopeSteep = Math.min(-1e-6, slope - seSlope);
+  const weeksLoRaw = (thresholdZ - intercept) / (slopeSteep * 7);
+  const slopeGentle = slope + seSlope;
+  const weeksHiRaw =
+    slopeGentle < -1e-6 ? (thresholdZ - intercept) / (slopeGentle * 7) : weeksMid * 1.35;
+
+  const weeksLow = Math.max(1, Math.min(12, Math.floor(weeksLoRaw)));
+  const weeksHigh = Math.max(weeksLow, Math.min(12, Math.ceil(weeksHiRaw)));
+  return { target, weeksLow, weeksHigh, nPoints: pts.length };
 }
 
 /**
@@ -243,7 +327,7 @@ export function forecastWeeksToMam(measurements = []) {
  * Data-Quality Guardian: checks range and delta plausibility before saving.
  */
 export function validateMeasurementPlausibility(
-  { weight_kg, len_ht_cm, muac_cm },
+  { weight_kg, len_ht_cm, muac_cm, muac_band = null },
   prevMeas,
   ageMonths,
   lang = "hi",
@@ -273,7 +357,22 @@ export function validateMeasurementPlausibility(
           ? "MUAC must be between 7.0 and 25.0 cm."
           : "MUAC 7.0 से 25.0 सेमी के बीच होना चाहिए।",
       );
+    } else if (muac_band) {
+      const expectedBand = muac_cm < 11.5 ? "RED" : muac_cm < 12.5 ? "YELLOW" : "GREEN";
+      if (muac_band !== expectedBand) {
+        warnings.push(
+          isEn
+            ? `MUAC measurement (${muac_cm} cm) conflicts with selected band (${muac_band}). Please re-check.`
+            : `MUAC माप (${muac_cm} सेमी) और रंग पट्टी (${muac_band}) मेल नहीं खाते — कृपया दोबारा जांचें।`,
+        );
+      }
     }
+  } else if (ageMonths >= 6 && (muac_cm === null || muac_cm === undefined || muac_cm === "") && muac_band === "RED") {
+    warnings.push(
+      isEn
+        ? "RED MUAC band selected — please re-measure to confirm."
+        : "MUAC लाल पट्टी दर्ज हुई है — फिर से नापें? क्या आपने सही नापा?",
+    );
   }
 
   if (prevMeas) {
@@ -367,12 +466,25 @@ export function evaluateChildRisk({
 
   if (latest) {
     const muac = latest.muac_cm;
+    const muacBand =
+      isFeatureEnabled("muac_band", false) && (muac === null || muac === undefined) && ageMonths >= 6
+        ? latest.muac_band
+        : null;
     const zWfh = latest.z_wfh;
     const oedema = Boolean(latest.oedema);
 
-    if (oedema || (typeof muac === "number" && muac < 11.5) || (typeof zWfh === "number" && zWfh < -3.0)) {
+    if (
+      oedema ||
+      (typeof muac === "number" && muac < 11.5) ||
+      muacBand === "RED" ||
+      (typeof zWfh === "number" && zWfh < -3.0)
+    ) {
       l1Class = "SAM";
-      trigger = oedema ? "SAM_OEDEMA" : typeof muac === "number" && muac < 11.5 ? "SAM_MUAC" : "SAM_WHZ";
+      trigger = oedema
+        ? "SAM_OEDEMA"
+        : (typeof muac === "number" && muac < 11.5) || muacBand === "RED"
+          ? "SAM_MUAC"
+          : "SAM_WHZ";
       reasonHi = oedema
         ? "पैरों में सूजन पाई गई है — गंभीर कुपोषण संकेत।"
         : typeof muac === "number" && muac < 11.5
@@ -383,7 +495,11 @@ export function evaluateChildRisk({
         : typeof muac === "number" && muac < 11.5
           ? `MUAC ${muac} cm (< 11.5 cm) — severe acute malnutrition.`
           : `Weight-for-height z-score (${zWfh}) is below -3 SD — severe acute malnutrition.`;
-    } else if ((typeof muac === "number" && muac < 12.5) || (typeof zWfh === "number" && zWfh < -2.0)) {
+    } else if (
+      (typeof muac === "number" && muac < 12.5) ||
+      muacBand === "YELLOW" ||
+      (typeof zWfh === "number" && zWfh < -2.0)
+    ) {
       l1Class = "MAM";
       trigger = typeof muac === "number" && muac < 12.5 ? "MAM_MUAC" : "MAM_WHZ";
       reasonHi =
@@ -429,6 +545,25 @@ export function evaluateChildRisk({
   const absentCount = recentAtt.filter((a) => a.present === false).length;
   if (ageMonths >= 36 && absentCount >= 4) {
     l2Flags.push("HCM_DROPOFF");
+  }
+
+  const lethargyEnabled = isFeatureEnabled("lethargy", true);
+  if (lethargyEnabled) {
+    const asofMs = Date.parse(`${String(asof).slice(0, 10)}T00:00:00Z`);
+    const lethargicDays7d = (attendance || []).filter((a) => {
+      if (!a.lethargic || a.deleted_at) return false;
+      const ms = Date.parse(`${String(a.date).slice(0, 10)}T00:00:00Z`);
+      const diff = (asofMs - ms) / 86400000;
+      return diff >= 0 && diff <= 7;
+    }).length;
+    const baseYellowOrRed =
+      l1Class !== "NORMAL" ||
+      l2Flags.length > 0 ||
+      l3.p30 >= (compactModel.thresholds?.p30_yellow ?? 0.2);
+    const muacLow = latest?.muac_cm != null && Number(latest.muac_cm) < 12.5;
+    if (lethargicDays7d >= 2 || (lethargicDays7d >= 1 && (baseYellowOrRed || recentIllness || muacLow))) {
+      l2Flags.push("DANGER_SIGN");
+    }
   }
 
   // L3 Compact On-Device Logistic Risk
@@ -482,6 +617,10 @@ export function evaluateChildRisk({
       trigger = "HCM_DROPOFF";
       reasonHi = "बच्चा केंद्र से लगातार 4+ दिन अनुपस्थित रहा है (गर्म भोजन छूटा)।";
       reasonEn = "Child has been absent from the centre for 4+ days (missed hot cooked meals).";
+    } else if (l2Flags.includes("DANGER_SIGN")) {
+      trigger = "DANGER_SIGN";
+      reasonHi = "बच्चा सुस्त है (खतरे का संकेत) — आज ही ANM/PHC में दिखाएं।";
+      reasonEn = "Child is lethargic (danger sign) — refer to ANM/PHC today.";
     } else if (l2Flags.includes("MISSED_VACCINE")) {
       trigger = "MISSED_VACCINE";
       reasonHi = "टीकाकरण समय से बकाया है।";
@@ -507,7 +646,8 @@ export function evaluateChildRisk({
       action.action_detail_en ||
       "Continue regular monthly growth monitoring and family nutrition counselling.",
   };
-  const forecastWeeks = forecastWeeksToMam(measurements);
+  const forecast = computeTrajectoryForecast(measurements, asof);
+  const forecastWeeks = forecast ? forecast.weeksLow : null;
 
   return {
     ageDays,
@@ -521,6 +661,7 @@ export function evaluateChildRisk({
     p30: l3.p30,
     p60: l3.p60,
     l3Reasons: l3.topReasons,
+    forecast,
     forecastWeeks,
     tier,
     trigger,

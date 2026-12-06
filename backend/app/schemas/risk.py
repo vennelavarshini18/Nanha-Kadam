@@ -27,6 +27,8 @@ class RiskRead(BaseModel):
     p60: float = Field(..., ge=0.0, le=1.0)
     tier: Tier
     action_code: str
+    forecast_weeks_low: Optional[float] = None
+    forecast_weeks_high: Optional[float] = None
 
 
 class RiskEvaluateRequest(BaseModel):
@@ -72,6 +74,8 @@ class ActionRead(BaseModel):
     trigger: str
     tier: Tier
     action_code: str
+    forecast_weeks_low: Optional[float] = None
+    forecast_weeks_high: Optional[float] = None
     due: date
     status: ActionStatus
     resolved_at:Optional[datetime] = None

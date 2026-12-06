@@ -124,3 +124,26 @@ class ChildTimelineResponse(BaseModel):
     risk_reasons: list[RiskReasonRead] = Field(default_factory=list)
     active_action: Optional[ActionRead] = None
     timeline: list[TimelineEvent] = Field(default_factory=list)
+
+
+class AttendanceActivityRequest(BaseModel):
+    child_id: str = Field(..., pattern=r"^chd_[A-Za-z0-9_-]+$")
+    date: date
+    present: bool = True
+    hcm_taken: bool = True
+    activity_state: Literal["ACTIVE", "LESS_ACTIVE", "LETHARGIC"] = "ACTIVE"
+    lethargic: Optional[bool] = None
+    client_uuid: Optional[str] = None
+
+
+class AttendanceActivityResponse(BaseModel):
+    child_id: str
+    date: date
+    present: bool
+    lethargic: bool
+    activity_state: str
+    danger_sign_triggered: bool
+    tier: str
+    l2_flags: list[str] = Field(default_factory=list)
+    referral_prompt_hi: Optional[str] = None
+    referral_prompt_en: Optional[str] = None

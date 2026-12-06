@@ -2,7 +2,7 @@ from typing import Optional
 from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.enums import EntryMethod, MeasType, ReferralStatus, Role, Sex, TrainingStatus
+from app.models.enums import EntryMethod, MeasType, MuacBand, ReferralStatus, Role, Sex, TrainingStatus
 
 
 class LoginRequest(BaseModel):
@@ -52,6 +52,7 @@ class MeasurementCreate(BaseModel):
     len_ht_cm: float = Field(..., ge=40.0, le=130.0)
     meas_type: MeasType
     muac_cm:Optional[float] = Field(default=None, ge=7.0, le=25.0)
+    muac_band: Optional[MuacBand] = None
     oedema: bool = False
     entry_method: EntryMethod = EntryMethod.TYPED
     device_id: Optional[str] = Field(default=None, max_length=64)
@@ -72,6 +73,7 @@ class MeasurementRead(BaseModel):
     len_ht_cm: float
     meas_type: MeasType
     muac_cm: Optional[float] = None
+    muac_band: Optional[MuacBand] = None
     oedema: bool = False
     z_wfh:Optional[float] = None
     z_wfa:Optional[float] = None

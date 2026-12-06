@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, FileText, MapPin } from "lucide-react";
+import { isFeatureEnabled } from "../lib/features.js";
 import { GPS_BADGE_HI, recordSoftHomeVisit } from "../lib/geoHelper.js";
 import { useLang } from "../lib/i18n.js";
 import { evaluateChildSchedule, isVaccinesEnabled, recordChildVaccine } from "../lib/vaccines.js";
@@ -151,13 +152,18 @@ export default function ChildTimeline({
           </p>
         </div>
         <p className="reason-text">{lang === "en" ? risk.reasonEn : risk.reasonHi}</p>
-        {risk.forecastWeeks > 0 && (
-          <p className="muted" style={{ color: "var(--tier-yellow)", fontWeight: 600 }}>
-            {tr(
-              `वर्तमान गति से लगभग ${risk.forecastWeeks} सप्ताह में पोषण जोखिम रेखा के पास`,
-              `At current trend, ~${risk.forecastWeeks} weeks to malnutrition threshold`,
-            )}
-          </p>
+        {isFeatureEnabled("forecast") && risk.forecast && (
+          <div className="action-box" style={{ borderColor: "var(--tier-yellow)" }}>
+            <strong style={{ color: "var(--tier-yellow)" }}>
+              {tr(
+                `वर्तमान गति से लगभग ${risk.forecast.weeksLow}–${risk.forecast.weeksHigh} सप्ताह में ${risk.forecast.target} रेखा के पास`,
+                `At current trend, ~${risk.forecast.weeksLow}–${risk.forecast.weeksHigh} weeks to ${risk.forecast.target} threshold`,
+              )}
+            </strong>
+            <p className="muted" style={{ marginTop: "2px", fontSize: "12px" }}>
+              {tr("अनुमान, गारंटी नहीं", "Estimate, not a guarantee")}
+            </p>
+          </div>
         )}
         <div className="action-box">
           <strong style={{ display: "block" }}>
