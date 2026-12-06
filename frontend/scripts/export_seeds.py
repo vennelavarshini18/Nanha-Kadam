@@ -78,11 +78,21 @@ def _normalize_row(table: str, row: dict[str, Any]) -> dict[str, Any]:
 
     if table == "facility":
         r["type"] = r.pop("facility_type", r.get("type", "AWC"))
+    elif table == "households":
+        r["wealth_q"] = r.pop("wealth_quintile", r.get("wealth_q"))
+        r["migrant_flag"] = bool(r.pop("migrant_season", r.get("migrant_flag", False)))
+    elif table == "users":
+        if r.get("role") == "SUPERVISOR":
+            r["role"] = "MUKHYA_SEVIKA"
+        r.setdefault("badge_on", bool(r.get("abhyas_completed", False)))
     elif table == "centre_day":
         r["closed_reason"] = r.pop("close_reason", r.get("closed_reason"))
     elif table == "measurements":
         measured_at = str(r.get("measured_at") or DEFAULT_UPDATED_AT)
         r["date"] = r.get("date") or measured_at[:10]
+        r.setdefault("session_id", None)
+        r.setdefault("entry_mode", "LIVE")
+        r.setdefault("muac_band", None)
         r.update(_sync_meta(table, r["meas_id"], measured_at))
     elif table == "attendance":
         r["hcm_taken"] = r.pop("hcm_served", r.get("hcm_taken", False))
@@ -112,6 +122,8 @@ def _normalize_row(table: str, row: dict[str, Any]) -> dict[str, Any]:
         r["vaccine"] = r.pop("dose_code", r.get("vaccine"))
         r["due"] = r.pop("due_date", r.get("due"))
         r["given"] = r.pop("given_date", r.get("given"))
+        r.setdefault("source", "CARD" if r.get("given") else "UNKNOWN")
+        r.setdefault("recorded_by", None)
         ts = _ts_from_date(r.get("given") or r.get("due"), "09:00:00Z")
         r.update(_sync_meta(table, f"{r['child_id']}:{r['vaccine']}", ts))
     elif table == "visits":
@@ -120,6 +132,8 @@ def _normalize_row(table: str, row: dict[str, Any]) -> dict[str, Any]:
         r.setdefault("actual", visit_date)
         r["type"] = r.pop("visit_type", r.get("type", "HOME_VISIT"))
         r.setdefault("gps_status", "UNVERIFIED")
+        r.setdefault("dist_bucket", None)
+        r.setdefault("accuracy_m", None)
         r.update(_sync_meta(table, r["visit_id"], _ts_from_date(visit_date, "12:00:00Z")))
     elif table == "asha_notes":
         created = str(r.get("created_at") or DEFAULT_UPDATED_AT)
@@ -131,6 +145,8 @@ def _normalize_row(table: str, row: dict[str, Any]) -> dict[str, Any]:
         r["ref_id"] = r.pop("referral_id", r.get("ref_id"))
         r["created"] = r.pop("referred_at", r.get("created"))
         r["criteria"] = r.pop("reason_code", r.get("criteria"))
+        if r.get("status") == "OPEN":
+            r["status"] = "GENERATED"
         r.update(_sync_meta(table, r["ref_id"], r["created"]))
     elif table == "children":
         r.update(_sync_meta(table, r["child_id"], r.get("enrolled_at")))
@@ -196,8 +212,18 @@ def _build_ward_bundle(all_tables: dict[str, list[dict[str, Any]]], ward_id: str
         else:
             tables[name] = rows
 
-    # Ensure derived/optional tables exist as empty arrays until P2 populates them
-    for extra in ("measurement_audit", "alerts", "actions", "risk", "risk_reasons"):
+    # Ensure derived/optional tables exist as empty arrays until populated
+    for extra in (
+        "measurement_audit",
+        "alerts",
+        "actions",
+        "risk",
+        "risk_reasons",
+        "vhsnd_session",
+        "supply_reports",
+        "counselling_plays",
+        "visit_plan",
+    ):
         tables.setdefault(extra, [])
 
     return {
@@ -211,7 +237,17 @@ def _build_ward_bundle(all_tables: dict[str, list[dict[str, Any]]], ward_id: str
 
 def _build_supervisor_bundle(all_tables: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
     tables = dict(all_tables)
-    for extra in ("measurement_audit", "alerts", "actions", "risk", "risk_reasons"):
+    for extra in (
+        "measurement_audit",
+        "alerts",
+        "actions",
+        "risk",
+        "risk_reasons",
+        "vhsnd_session",
+        "supply_reports",
+        "counselling_plays",
+        "visit_plan",
+    ):
         tables.setdefault(extra, [])
 
     return {

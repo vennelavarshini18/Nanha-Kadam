@@ -12,10 +12,9 @@ import {
 } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { isFeatureEnabled } from "../lib/features.js";
-import { isFeatureEnabled } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
 import { TIER_ORDER } from "../lib/riskEngine.js";
-import { getAuthToken } from "../lib/syncClient.js";
+import { apiUrl, getAuthToken } from "../lib/syncClient.js";
 import { TierBadge } from "../ui/Primitives.jsx";
 
 const TIER_UI = {
@@ -92,10 +91,12 @@ export default function AwwHome({
   evaluatedChildren,
   detailsMap = {},
   wardInfo,
+  session = null,
   activeTab,
   onTabChange,
   onSelectChild,
   onOpenMeasure,
+  onOpenReferral = null,
   onStartVhsnd = null,
   onRefresh,
 }) {
@@ -116,9 +117,10 @@ export default function AwwHome({
     let cancelled = false;
     (async () => {
       try {
-        const token = await getAuthToken(wardInfo ? { scope: "AWW", wardId: wardInfo.ward_id } : null);
-        const apiBase = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
-        const res = await fetch(`${apiBase}/api/v1/readiness/me`, {
+        const token = await getAuthToken(
+          session || (wardInfo ? { scope: "AWW", wardId: wardInfo.ward_id } : null),
+        );
+        const res = await fetch(apiUrl("/api/v1/readiness/me"), {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (res.ok && !cancelled) {
@@ -131,7 +133,7 @@ export default function AwwHome({
     return () => {
       cancelled = true;
     };
-  }, [readinessEnabled, wardInfo?.ward_id]);
+  }, [readinessEnabled, wardInfo?.ward_id, session]);
   const [localTab, setLocalTab] = useState("QUEUE");
   const tab = activeTab ?? localTab;
   const setTab = onTabChange ?? setLocalTab;
@@ -157,6 +159,25 @@ export default function AwwHome({
       .sort((a, b) => TIER_ORDER[a.risk.tier] - TIER_ORDER[b.risk.tier])
       .slice(0, 3);
   }, [evaluatedChildren]);
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const topDoneCount = useMemo(() => {
+    return topThree.filter(({ child }) => {
+      const detail = detailsMap[child.child_id] || {};
+      const hasActionDoneToday = (detail.actions || []).some(
+        (a) =>
+          (a.status === "DONE" || a.status === "RE_MEASURED") &&
+          String(a.updated_at || "").slice(0, 10) === todayIso,
+      );
+      const hasMeasToday = (detail.measurements || []).some(
+        (m) => String(m.date || m.measured_at || "").slice(0, 10) === todayIso,
+      );
+      const hasReferralToday = (detail.referrals || []).some(
+        (r) => String(r.updated_at || r.created || "").slice(0, 10) === todayIso,
+      );
+      return hasActionDoneToday || hasMeasToday || hasReferralToday;
+    }).length;
+  }, [topThree, detailsMap, todayIso]);
 
   const homeVisitList = useMemo(() => {
     return evaluatedChildren
@@ -398,15 +419,15 @@ export default function AwwHome({
     const nowIso = new Date().toISOString();
     const monthStr = nowIso.slice(0, 7);
     const reportId = createId(ID_PREFIXES.supply_reports);
-    const meta = buildSyncMeta(1);
-    const wId = wardInfo?.ward_id || "ward_3";
+    const meta = buildSyncMeta({ updated_at: nowIso });
+    const wId = wardInfo?.ward_id || session?.wardId || "ward_3";
     const row = {
       report_id: reportId,
       ward_id: wId,
       month: monthStr,
       kind: supplyKind,
       note: supplyNote.trim() || null,
-      reported_by: `usr_aww_${String(wId).replace("ward_", "")}`,
+      reported_by: session?.userId || `usr_aww_${String(wId).replace("ward_", "")}`,
       reported_at: nowIso,
       status: "OPEN",
       ...meta,
@@ -424,9 +445,8 @@ export default function AwwHome({
     });
     if (typeof navigator !== "undefined" && navigator.onLine) {
       try {
-        const token = await getAuthToken({ scope: "AWW", wardId: wId });
-        const apiBase = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
-        await fetch(`${apiBase}/api/v1/supply/report`, {
+        const token = await getAuthToken(session || { scope: "AWW", wardId: wId });
+        await fetch(apiUrl("/api/v1/supply/report"), {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
           body: JSON.stringify({
@@ -462,7 +482,12 @@ export default function AwwHome({
             <h1 id="today-title" className="page-title">
               {tr("आज के 3 काम", "Today's Top 3 Actions")}
             </h1>
-            <span className="muted">{tr("0/3 पूरे", "0/3 done")}</span>
+            <span className="muted">
+              {tr(
+                `${topDoneCount}/${topThree.length} पूरे`,
+                `${topDoneCount}/${topThree.length} done`,
+              )}
+            </span>
           </div>
           {readinessEnabled && myReadiness && (
             <div style={{ marginTop: "6px" }}>
@@ -505,7 +530,13 @@ export default function AwwHome({
             <button
               type="button"
               className="primary-btn"
-              onClick={() => onOpenMeasure(hero.child.child_id)}
+              onClick={() => {
+                if ((hero.risk.action?.requires_referral || hero.risk.tier === "RED") && onOpenReferral) {
+                  onOpenReferral(hero.child.child_id);
+                } else {
+                  onOpenMeasure(hero.child.child_id);
+                }
+              }}
             >
               {getHeroActionLabel(hero.risk, tr)}
             </button>
@@ -581,11 +612,14 @@ export default function AwwHome({
             {supplyStatusMsg && <p className="muted">{supplyStatusMsg}</p>}
             {supplyOpen && (
               <form className="card stack" onSubmit={handleSubmitSupplyReport}>
-                <select value={supplyKind} onChange={(e) => setSupplyKind(e.target.value)} aria-label={tr("प्रकार", "Kind")}>
-                  <option value="STOCKOUT">{tr("स्टॉक समाप्त (Stockout)", "Stockout")}</option>
-                  <option value="SHORT_QUANTITY">{tr("कम मात्रा प्राप्त", "Short Quantity")}</option>
-                  <option value="LATE_DELIVERY">{tr("देरी से आपूर्ति", "Late Delivery")}</option>
-                </select>
+                <label className="field">
+                  <span>{tr("रिपोर्ट प्रकार", "Report Type")}</span>
+                  <select value={supplyKind} onChange={(e) => setSupplyKind(e.target.value)} aria-label={tr("प्रकार", "Kind")}>
+                    <option value="STOCKOUT">{tr("स्टॉक समाप्त (Stockout)", "Stockout")}</option>
+                    <option value="SHORT_QUANTITY">{tr("कम मात्रा प्राप्त", "Short Quantity")}</option>
+                    <option value="LATE_DELIVERY">{tr("देरी से आपूर्ति", "Late Delivery")}</option>
+                  </select>
+                </label>
                 <input
                   type="text"
                   className="plain-input"

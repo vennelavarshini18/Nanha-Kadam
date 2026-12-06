@@ -23,6 +23,17 @@ const SEED_TABLES = [
   "risk",
   "risk_reasons",
   "training_progress",
+  "vhsnd_session",
+  "supply_reports",
+  "counselling_plays",
+  "visit_plan",
+];
+
+const PRACTICE_TABLES = [
+  "practice_children",
+  "practice_measurements",
+  "practice_actions",
+  "practice_progress",
 ];
 
 /**
@@ -39,7 +50,7 @@ export function getSeedBundleUrl({ scope = "AWW", wardId = "ward_3" } = {}) {
  * Clear all operational, reference, and sync_queue tables in NanhaKadamDB.
  */
 export async function clearAllAppTables() {
-  const allStores = [...SEED_TABLES, "sync_queue"];
+  const allStores = [...SEED_TABLES, ...PRACTICE_TABLES, "sync_queue"];
   await db.transaction("rw", allStores.map((name) => db.table(name)), async () => {
     for (const name of allStores) {
       await db.table(name).clear();
@@ -50,7 +61,7 @@ export async function clearAllAppTables() {
 /**
  * Fetch a pre-generated JSON seed bundle and load it into IndexedDB.
  */
-export async function loadSeedBundle({ scope = "AWW", wardId = "ward_3" } = {}) {
+export async function loadSeedBundle({ scope = "AWW", wardId = "ward_3", userId = null } = {}) {
   await ensureDbReady();
   const url = getSeedBundleUrl({ scope, wardId });
   const response = await fetch(url, { cache: "no-store" });
@@ -60,7 +71,7 @@ export async function loadSeedBundle({ scope = "AWW", wardId = "ward_3" } = {}) 
   const bundle = await response.json();
   const tables = bundle.tables || {};
 
-  const writeStores = [...SEED_TABLES, "sync_queue", "meta"];
+  const writeStores = [...SEED_TABLES, ...PRACTICE_TABLES, "sync_queue", "meta"];
   await db.transaction("rw", writeStores.map((name) => db.table(name)), async () => {
     for (const name of SEED_TABLES) {
       await db.table(name).clear();
@@ -69,12 +80,16 @@ export async function loadSeedBundle({ scope = "AWW", wardId = "ward_3" } = {}) 
         await db.table(name).bulkPut(rows);
       }
     }
+    for (const pName of PRACTICE_TABLES) {
+      await db.table(pName).clear();
+    }
     await db.sync_queue.clear();
     await db.meta.bulkDelete(["auth_token", "last_sync_at"]);
     await db.meta.bulkPut([
       { key: "schema_version", value: bundle.schema_version ?? schemaVersion },
       { key: "active_scope", value: bundle.scope ?? scope },
       { key: "active_ward_id", value: bundle.ward_id ?? wardId ?? "" },
+      { key: "active_user_id", value: userId || "" },
       { key: "seeded_at", value: new Date().toISOString() },
     ]);
   });
@@ -82,6 +97,7 @@ export async function loadSeedBundle({ scope = "AWW", wardId = "ward_3" } = {}) 
   return {
     scope: bundle.scope ?? scope,
     wardId: bundle.ward_id ?? wardId,
+    userId: userId || null,
     childCount: (tables.children || []).length,
   };
 }
@@ -114,7 +130,8 @@ export async function resetDemoData(options) {
   if (!target) {
     const scope = (await db.meta.get("active_scope"))?.value || "AWW";
     const wardId = (await db.meta.get("active_ward_id"))?.value || "ward_3";
-    target = { scope, wardId };
+    const userId = (await db.meta.get("active_user_id"))?.value || null;
+    target = { scope, wardId, userId };
   }
   return loadSeedBundle(target);
 }

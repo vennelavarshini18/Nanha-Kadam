@@ -783,7 +783,7 @@ select:focus-visible {
 }
 
 .field select,
-.field input:not([type="checkbox"]),
+.field > input:not([type="checkbox"]):not([type="radio"]),
 .plain-input {
   width: 100%;
   height: 52px;

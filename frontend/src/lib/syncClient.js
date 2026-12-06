@@ -16,10 +16,28 @@ const SYNCABLE_TABLES = new Set([
   "supply_reports",
 ]);
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+export const API_BASE = (import.meta.env?.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
-function apiUrl(path) {
+export function apiUrl(path) {
   return `${API_BASE}${path}`;
+}
+
+function readLocalStorage(key, fallback = null) {
+  if (typeof window === "undefined") return fallback;
+  try {
+    return window.localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function removeLocalStorage(key) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 function normalizeUuid36(val) {
@@ -61,6 +79,13 @@ export async function getAuthToken(session) {
   const cached = (await db.meta.get("auth_token"))?.value;
   if (cached && typeof cached === "object" && cached.userId === userId && cached.token) {
     return cached.token;
+  }
+
+  const storedToken = readLocalStorage("nk_token");
+  const storedUserId = readLocalStorage("nk_user_id");
+  if (storedToken && storedUserId === userId) {
+    await db.meta.put({ key: "auth_token", value: { userId, token: storedToken } });
+    return storedToken;
   }
 
   const res = await fetch(apiUrl("/api/v1/auth/login"), {
@@ -147,6 +172,9 @@ export async function syncNow(session) {
 
       if (pushRes.status === 401 || pushRes.status === 403) {
         await db.meta.delete("auth_token");
+        if (readLocalStorage("nk_user_id") === resolveUserId(session)) {
+          removeLocalStorage("nk_token");
+        }
         token = await getAuthToken(session);
         pushRes = await fetch(apiUrl("/api/v1/sync/push"), {
           method: "POST",

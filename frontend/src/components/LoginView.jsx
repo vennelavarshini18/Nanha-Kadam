@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useLang } from "../lib/i18n.js";
+import { apiUrl } from "../lib/syncClient.js";
 
 const WARDS = [
   { ward_id: "ward_1", label_hi: "वार्ड 1 (AWC_SG_01)", label_en: "Ward 1 (AWC_SG_01)", defaultUser: "usr_aww_1" },
@@ -8,8 +9,6 @@ const WARDS = [
   { ward_id: "ward_4", label_hi: "वार्ड 4 (AWC_SG_04)", label_en: "Ward 4 (AWC_SG_04)", defaultUser: "usr_aww_4" },
   { ward_id: "ward_5", label_hi: "वार्ड 5 (AWC_SG_05)", label_en: "Ward 5 (AWC_SG_05)", defaultUser: "usr_aww_5" },
 ];
-
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
 function getLocalPins() {
   try {
@@ -64,7 +63,7 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
 
     setSubmitting(true);
     try {
-      const resp = await fetch(`${API_BASE}/api/v1/auth/login`, {
+      const resp = await fetch(apiUrl("/api/v1/auth/login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ user_id: trimmedUser, pin: trimmedPin }),
@@ -98,10 +97,11 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
       }
       throw new Error("Server error");
     } catch {
-      // Offline fallback: verify against locally stored credentials
+      // Offline fallback: verify against locally stored credentials or demo PINs
       const localPins = getLocalPins();
-      const expectedPin = localPins[trimmedUser] || "1234";
-      if (trimmedPin !== expectedPin && trimmedPin !== "0000") {
+      const customPin = localPins[trimmedUser];
+      const allowedDemoPins = customPin ? [customPin] : ["1234", "0000", "2026"];
+      if (!allowedDemoPins.includes(trimmedPin)) {
         setAuthError(
           tr("ऑफ़लाइन जांच: गलत यूज़र आईडी या पिन।", "Offline check: Incorrect User ID or PIN."),
         );

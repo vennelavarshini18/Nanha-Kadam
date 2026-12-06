@@ -1,13 +1,29 @@
-import featureFlags from "../../../config/features.json" with { type: "json" };
+import { isFeatureEnabled } from "./features.js";
 import uipSchedule from "../../../content/uip_schedule.json" with { type: "json" };
 import { db } from "../db/dexie.js";
-import { getAuthToken } from "./syncClient.js";
+import { apiUrl, getAuthToken } from "./syncClient.js";
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 export const DEFAULT_GRACE_DAYS = 14;
 
+const DOSE_CODE_ALIASES = {
+  DPT_B1: "DPT-BOOSTER-1",
+  "DPT-B1": "DPT-BOOSTER-1",
+  DPT_B2: "DPT-BOOSTER-2",
+  "DPT-B2": "DPT-BOOSTER-2",
+  OPV_B: "OPV-BOOSTER",
+  "OPV-B": "OPV-BOOSTER",
+  PCV_B: "PCV-BOOSTER",
+  "PCV-B": "PCV-BOOSTER",
+};
+
+export function normalizeDoseCode(code) {
+  const upper = String(code || "").trim().toUpperCase();
+  if (!upper) return "";
+  return DOSE_CODE_ALIASES[upper] || upper.replace(/_/g, "-");
+}
+
 export function isVaccinesEnabled() {
-  return featureFlags?.vaccines !== false;
+  return isFeatureEnabled("vaccines", true);
 }
 
 function addDaysIso(isoDate, days) {
@@ -56,8 +72,16 @@ export function evaluateChildSchedule({
 }) {
   const byCode = new Map();
   for (const r of records) {
-    if (!r.deleted_at) {
-      byCode.set(r.vaccine, r);
+    if (r.deleted_at) continue;
+    const norm = normalizeDoseCode(r.vaccine);
+    if (!norm) continue;
+    const prev = byCode.get(norm);
+    if (
+      !prev ||
+      (r.status === "GIVEN" && prev.status !== "GIVEN") ||
+      (r.updated_at || "") > (prev.updated_at || "")
+    ) {
+      byCode.set(norm, r);
     }
   }
 
@@ -66,8 +90,9 @@ export function evaluateChildSchedule({
 
   for (const dose of uipSchedule || []) {
     const code = dose.dose_code;
-    seen.add(code);
-    const rec = byCode.get(code) || null;
+    const norm = normalizeDoseCode(code);
+    seen.add(norm);
+    const rec = byCode.get(norm) || null;
     let givenOn = rec?.given || null;
     let recSource = rec?.source || (rec?.status === "UNKNOWN" ? "UNKNOWN" : null);
     if (rec && rec.status === "GIVEN" && !givenOn) {
@@ -129,10 +154,16 @@ export async function recordChildVaccine({
       ? crypto.randomUUID()
       : `00000000-0000-4000-8000-${Date.now().toString().slice(-12).padStart(12, "0")}`;
 
-  const existing = await db.immunisation.get([child.child_id, dose.dose_code]);
+  const doseNorm = normalizeDoseCode(dose.dose_code);
+  let existing = await db.immunisation.get([child.child_id, dose.dose_code]);
+  if (!existing) {
+    const childImm = await db.immunisation.where("child_id").equals(child.child_id).toArray();
+    existing = childImm.find((r) => !r.deleted_at && normalizeDoseCode(r.vaccine) === doseNorm) || null;
+  }
+  const storedVaccine = existing?.vaccine || dose.dose_code;
   const record = {
     child_id: child.child_id,
-    vaccine: dose.dose_code,
+    vaccine: storedVaccine,
     imm_id: existing?.imm_id || `imm_${Date.now().toString(36)}`,
     ward_id: child.ward_id,
     dose_name: dose.vaccine_name || dose.dose_code,
@@ -149,7 +180,7 @@ export async function recordChildVaccine({
 
   await db.immunisation.put(record);
   await db.sync_queue.put({
-    queue_id: `q_imm_${child.child_id}_${dose.dose_code}_${Date.now()}`,
+    queue_id: `q_imm_${child.child_id}_${storedVaccine}_${Date.now()}`,
     table: "immunisation",
     record_id: record.imm_id,
     operation: "UPSERT",
@@ -165,14 +196,14 @@ export async function recordChildVaccine({
   if (typeof navigator !== "undefined" && navigator.onLine) {
     try {
       const token = await getAuthToken(session);
-      const res = await fetch(`${API_BASE}/api/v1/child/${child.child_id}/vaccines`, {
+      const res = await fetch(apiUrl(`/api/v1/child/${child.child_id}/vaccines`), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          vaccine: dose.dose_code,
+          vaccine: storedVaccine,
           given: givenDate,
           status: "GIVEN",
           source,

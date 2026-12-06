@@ -9,12 +9,10 @@ import {
   ShieldAlert,
   Users,
 } from "lucide-react";
-
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { isFeatureEnabled } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
-import { getAuthToken } from "../lib/syncClient.js";
+import { apiUrl, getAuthToken } from "../lib/syncClient.js";
 
 const WARD_LABELS_HI = {
   ward_1: "वार्ड 1",
@@ -46,6 +44,7 @@ export default function SupervisorDashboard({
   referrals = [],
   thrStock = [],
   users = [],
+  session = null,
   onSelectChild,
   onRefresh,
 }) {
@@ -54,16 +53,18 @@ export default function SupervisorDashboard({
   const [supTab, setSupTab] = useState("SECTOR");
   const dqAuditEnabled = isFeatureEnabled("dq_audit");
   const thrViewEnabled = isFeatureEnabled("thr_view");
+  const readinessEnabled = isFeatureEnabled("readiness");
   const [dqEvents, setDqEvents] = useState([]);
   const [dqTypeFilter, setDqTypeFilter] = useState("ALL");
   const [thrCauses, setThrCauses] = useState(null);
+  const [readinessByWard, setReadinessByWard] = useState({});
   const [copiedCdpo, setCopiedCdpo] = useState(false);
 
   async function loadDqEvents() {
     if (!dqAuditEnabled || typeof navigator === "undefined" || !navigator.onLine) return;
     try {
-      const token = await getAuthToken({ scope: "MUKHYA_SEVIKA" });
-      const res = await fetch(`${API_BASE}/api/v1/supervisor/dq/events?resolved=false`, {
+      const token = await getAuthToken(session || { scope: "MUKHYA_SEVIKA" });
+      const res = await fetch(apiUrl("/api/v1/supervisor/dq/events?resolved=false"), {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
@@ -77,8 +78,8 @@ export default function SupervisorDashboard({
   async function loadThrCauses() {
     if (!thrViewEnabled || typeof navigator === "undefined" || !navigator.onLine) return;
     try {
-      const token = await getAuthToken({ scope: "MUKHYA_SEVIKA" });
-      const res = await fetch(`${API_BASE}/api/v1/supervisor/thr/causes`, {
+      const token = await getAuthToken(session || { scope: "MUKHYA_SEVIKA" });
+      const res = await fetch(apiUrl("/api/v1/supervisor/thr/causes"), {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
@@ -89,17 +90,38 @@ export default function SupervisorDashboard({
     }
   }
 
+  async function loadReadiness() {
+    if (!readinessEnabled || typeof navigator === "undefined" || !navigator.onLine) return;
+    try {
+      const token = await getAuthToken(session || { scope: "MUKHYA_SEVIKA" });
+      const res = await fetch(apiUrl("/api/v1/supervisor/readiness"), {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const byWard = {};
+        for (const aww of data?.awws || []) {
+          if (aww.ward_id) byWard[aww.ward_id] = aww;
+        }
+        setReadinessByWard(byWard);
+      }
+    } catch {
+      // Offline / unreachable
+    }
+  }
+
   useEffect(() => {
     if (supTab === "DQ_THR") {
       loadDqEvents();
       loadThrCauses();
+      loadReadiness();
     }
-  }, [supTab, dqAuditEnabled, thrViewEnabled]);
+  }, [supTab, dqAuditEnabled, thrViewEnabled, readinessEnabled]);
 
   async function handleResolveDq(dqId, statusVal) {
     try {
-      const token = await getAuthToken({ scope: "MUKHYA_SEVIKA" });
-      const res = await fetch(`${API_BASE}/api/v1/supervisor/dq/${dqId}/resolve`, {
+      const token = await getAuthToken(session || { scope: "MUKHYA_SEVIKA" });
+      const res = await fetch(apiUrl(`/api/v1/supervisor/dq/${dqId}/resolve`), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -142,9 +164,9 @@ export default function SupervisorDashboard({
     let result = { user_id: fallbackUid, ward_id: awwWard, name: awwName.trim(), pin: generated };
 
     try {
-      const token = window.localStorage.getItem("nk_token");
+      const token = await getAuthToken(session || { scope: "MUKHYA_SEVIKA", userId: "usr_sup_01" });
       if (token) {
-        const resp = await fetch(`${API_BASE}/api/v1/supervisor/awws`, {
+        const resp = await fetch(apiUrl("/api/v1/supervisor/awws"), {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -173,6 +195,19 @@ export default function SupervisorDashboard({
     } catch {
       // Ignore storage errors
     }
+
+    await db.users.put({
+      user_id: result.user_id,
+      role: "AWW",
+      ward_id: result.ward_id,
+      name: result.name,
+      name_hi: result.name_hi || result.name,
+      training_status: "IN_PROGRESS",
+      badge_on: false,
+      abhyas_completed: false,
+    });
+    if (onRefresh) await onRefresh({ skipSync: true });
+
     setCreatedCreds(result);
     setAwwName("");
     setAwwPin("");
@@ -194,7 +229,7 @@ export default function SupervisorDashboard({
     }
 
     for (const item of evaluatedChildren) {
-      if (item.child.is_scripted || item.child.is_practice) continue;
+      if (item.child.is_practice) continue;
       const wid = item.child.ward_id || "ward_3";
       const g =
         groups[wid] ||
@@ -279,7 +314,7 @@ export default function SupervisorDashboard({
   const stockoutWardCount = wardStats.filter((w) => w.thrStockout).length;
   const activeWard = wardStats.find((w) => w.wardId === selectedWard) || wardStats[0];
   const clusterWards = wardStats.filter((w) => w.clusterFlag);
-  const totalNonScripted = wardStats.reduce((s, w) => s + w.total, 0);
+  const totalSectorChildren = wardStats.reduce((s, w) => s + w.total, 0);
 
   async function handleUpdateReferral(refRow, nextStatus) {
     setUpdatingRefId(refRow.ref_id);
@@ -346,8 +381,8 @@ export default function SupervisorDashboard({
         </h1>
         <p className="muted">
           {tr(
-            `सैंपल ग्राम · 5 वार्ड · ${totalNonScripted} बच्चे · नमूना डेटा`,
-            `Sample Gram · 5 Wards · ${totalNonScripted} Children · Synthetic Data`,
+            `सैंपल ग्राम · 5 वार्ड · ${totalSectorChildren} बच्चे · नमूना डेटा`,
+            `Sample Gram · 5 Wards · ${totalSectorChildren} Children · Synthetic Data`,
           )}
         </p>
       </div>
@@ -846,12 +881,14 @@ export default function SupervisorDashboard({
             </div>
           )}
 
-          {isFeatureEnabled("readiness") && (
+          {readinessEnabled && (
             <div className="card stack">
               <h3>{tr("कार्यकर्ता प्रशिक्षण तैयारी (Abhyas)", "Worker Training Readiness (Abhyas)")}</h3>
               <div className="timeline-list">
                 {wardStats.map((w) => {
-                  const status = w.awwTrained ? "FIELD_READY" : "IN_TRAINING";
+                  const srv = readinessByWard[w.wardId];
+                  const status = srv?.readiness_status || (w.awwTrained ? "FIELD_READY" : "IN_TRAINING");
+                  const suggestions = srv?.coaching_suggestions || [];
                   const chipLabel =
                     status === "FIELD_READY"
                       ? tr("फ़ील्ड के लिए तैयार ✓", "Field Ready ✓")
@@ -861,12 +898,18 @@ export default function SupervisorDashboard({
                   return (
                     <div key={w.wardId} className="timeline-row row-between">
                       <div>
-                        <strong>{pickName(w.aww) || w.label}</strong>
+                        <strong>{pickName(srv || w.aww) || w.label}</strong>
                         <p className="muted">{w.label}</p>
-                        {!w.awwTrained && (
+                        {suggestions.length > 0 ? (
                           <p className="muted" style={{ fontSize: "12px", marginTop: "2px" }}>
-                            {tr("कोचिंग सुझाव: अभ्यास मॉड्यूल पूरा करें", "Coaching: complete Abhyas practice modules")}
+                            {suggestions.join(" · ")}
                           </p>
+                        ) : (
+                          status !== "FIELD_READY" && (
+                            <p className="muted" style={{ fontSize: "12px", marginTop: "2px" }}>
+                              {tr("कोचिंग सुझाव: अभ्यास मॉड्यूल पूरा करें", "Coaching: complete Abhyas practice modules")}
+                            </p>
+                          )
                         )}
                       </div>
                       <span className={status === "FIELD_READY" ? "tier-inline tier-inline-GREEN" : "tier-inline tier-inline-YELLOW"}>

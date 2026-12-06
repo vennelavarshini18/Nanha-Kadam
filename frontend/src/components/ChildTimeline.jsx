@@ -18,7 +18,7 @@ const VACC_STATUS_LABEL = {
   DUE: { hi: "नियत", en: "Due", cls: "tier-inline tier-inline-YELLOW" },
   UPCOMING: { hi: "आने वाला", en: "Upcoming", cls: "info-pill" },
   GIVEN: { hi: "लग चुका", en: "Given", cls: "tier-inline tier-inline-GREEN" },
-  UNKNOWN: { hi: "अज्ञात", en: "Unknown", cls: "info-pill" },
+  UNKNOWN: { hi: "? · अज्ञात", en: "? · Unknown", cls: "info-pill" },
 };
 
 const GPS_BADGE_EN = {
@@ -291,6 +291,9 @@ export default function ChildTimeline({
                     <p className="muted" style={{ marginTop: "2px" }}>
                       {tr("नियत:", "Due:")} {v.due_date || "—"}
                       {v.given_date ? ` · ${tr("लगा:", "Given:")} ${v.given_date}` : ""}
+                      {v.status === "UNKNOWN" && (
+                        <span> · {tr("टीकाकरण कार्ड देखें", "Check immunisation card")}</span>
+                      )}
                     </p>
                     {v.status !== "GIVEN" && !isEditing && (
                       <button
@@ -310,11 +313,14 @@ export default function ChildTimeline({
                         <div className="row-between" style={{ gap: "8px" }}>
                           <input
                             type="date"
+                            className="plain-input"
+                            max={new Date().toISOString().slice(0, 10)}
                             value={markDate}
                             onChange={(e) => setMarkDate(e.target.value)}
                             aria-label={tr("टीकाकरण तिथि", "Vaccination date")}
                           />
                           <select
+                            className="plain-input"
                             value={markSource}
                             onChange={(e) => setMarkSource(e.target.value)}
                             aria-label={tr("स्रोत", "Source")}

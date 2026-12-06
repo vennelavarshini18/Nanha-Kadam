@@ -1,6 +1,6 @@
 import Dexie from "dexie";
 
-export const schemaVersion = import.meta.env.SCHEMA_VERSION ?? "0.1.0";
+export const schemaVersion = import.meta.env?.SCHEMA_VERSION ?? "0.1.0";
 export const db = new Dexie("NanhaKadamDB");
 
 export const ID_PREFIXES = {
@@ -26,6 +26,9 @@ export const ID_PREFIXES = {
   training_progress: "trn",
   vhsnd_session: "ses",
   supply_reports: "sup",
+  counselling_plays: "ply",
+  visit_plan: "pln",
+  kb_snippets: "kb",
   sync_queue: "sync",
 };
 
@@ -128,6 +131,17 @@ db.version(4).stores({
 // v5: additive supply_reports store for F10 THR bottleneck reporting
 db.version(5).stores({
   supply_reports: `report_id, ward_id, month, kind, reported_at, ${SYNC_INDEXES}`,
+});
+
+// v6: Part 2 & Part 3 remaining stores (Sunaiye plays, Route plan, Poochhiye offline KB, isolated Abhyas sandbox)
+db.version(6).stores({
+  counselling_plays: `play_id, child_id, audio_id, user_id, ts, ${SYNC_INDEXES}`,
+  visit_plan: "plan_id, user_id, date, child_id, seq",
+  kb_snippets: "snippet_id, topic, age_band",
+  practice_children: "child_id, ward_id",
+  practice_measurements: "meas_id, child_id, date",
+  practice_actions: "action_id, child_id, status",
+  practice_progress: "case_id",
 });
 
 /**

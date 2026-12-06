@@ -1,12 +1,16 @@
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { isFeatureEnabled } from "./features.js";
+import { THRESHOLDS } from "./thresholds.js";
 
 export const GPS_DEFAULTS = {
-  radius_m: 150,
-  near_multiplier: 3,
-  max_accuracy_m: 150,
-  timeout_s: 5,
+  radius_m: THRESHOLDS.gps.radius_m,
+  near_multiplier: THRESHOLDS.gps.near_multiplier,
+  max_accuracy_m: THRESHOLDS.gps.max_accuracy_m,
+  timeout_s: THRESHOLDS.gps.timeout_s,
+  same_household_window_min: THRESHOLDS.gps.same_household_window_min,
 };
+
+const householdGpsCache = new Map();
 
 function toRad(deg) {
   return (deg * Math.PI) / 180;
@@ -53,6 +57,20 @@ export function classifyGpsDistance(
  * Passive soft GPS check: never throws, never blocks saving, and never returns raw lat/lng.
  */
 export function captureSoftPosition(household = null, timeoutMs = GPS_DEFAULTS.timeout_s * 1000) {
+  const hhId = household?.household_id;
+  if (hhId && householdGpsCache.has(hhId)) {
+    const cached = householdGpsCache.get(hhId);
+    const maxAgeMs = (GPS_DEFAULTS.same_household_window_min ?? 30) * 60 * 1000;
+    if (Date.now() - cached.ts <= maxAgeMs) {
+      return Promise.resolve({
+        dist_bucket: cached.dist_bucket,
+        accuracy_m: cached.accuracy_m,
+        gps_status: cached.gps_status,
+      });
+    }
+    householdGpsCache.delete(hhId);
+  }
+
   return new Promise((resolve) => {
     if (!isFeatureEnabled("gps", true)) {
       resolve({ dist_bucket: "UNVERIFIED", accuracy_m: null, gps_status: "UNVERIFIED" });
@@ -76,11 +94,15 @@ export function captureSoftPosition(household = null, timeoutMs = GPS_DEFAULTS.t
         const acc = pos.coords.accuracy != null ? Math.round(Number(pos.coords.accuracy)) : null;
         const distM = Math.round(haversineMeters(lat, lng, household.lat, household.lng));
         const { gps_status, dist_bucket } = classifyGpsDistance(distM, acc);
-        resolve({
+        const result = {
           dist_bucket,
           accuracy_m: acc,
           gps_status,
-        });
+        };
+        if (hhId) {
+          householdGpsCache.set(hhId, { ...result, ts: Date.now() });
+        }
+        resolve(result);
       },
       () => {
         resolve({ dist_bucket: "UNVERIFIED", accuracy_m: null, gps_status: "UNVERIFIED" });

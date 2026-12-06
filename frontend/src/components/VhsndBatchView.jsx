@@ -8,10 +8,8 @@ import {
   evaluateChildRisk,
   validateMeasurementPlausibility,
 } from "../lib/riskEngine.js";
-import { getAuthToken } from "../lib/syncClient.js";
+import { apiUrl, getAuthToken } from "../lib/syncClient.js";
 import { buildLocalDueList } from "../lib/vhsnd.js";
-
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
 export default function VhsndBatchView({
   wardId,
@@ -109,7 +107,7 @@ export default function VhsndBatchView({
       if (navigator.onLine) {
         try {
           const token = await getAuthToken(session);
-          await fetch(`${API_BASE}/api/v1/vhsnd/session`, {
+          await fetch(apiUrl("/api/v1/vhsnd/session"), {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
             body: JSON.stringify({
@@ -326,7 +324,7 @@ export default function VhsndBatchView({
     if (navigator.onLine) {
       try {
         const token = await getAuthToken(session);
-        await fetch(`${API_BASE}/api/v1/vhsnd/session/${updated.session_id}/close`, {
+        await fetch(apiUrl(`/api/v1/vhsnd/session/${updated.session_id}/close`), {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
           body: JSON.stringify({ n_measured: weighedIds.size, n_absent: absentIds.size }),

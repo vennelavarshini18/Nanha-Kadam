@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { resetFeatureFlags, setFeatureFlags } from "../src/lib/features.js";
 import {
   computeWhoWfhZ,
   evaluateChildRisk,
@@ -63,12 +64,18 @@ test("L1 safety floor and L2 STOCKOUT exclusion", () => {
   assert.equal(samByOedema.l1Class, "SAM");
   assert.equal(samByOedema.tier, "RED");
 
-  const stockoutOnly = evaluateChildRisk({
-    child,
-    measurements: [{ measured_at: "2026-10-15T09:00:00Z", age_months: 14.5, weight_kg: 9.5, len_ht_cm: 76.0, oedema: false, z_wfh: 0.0 }],
-    thr: [{ collected: false, miss_reason: "STOCKOUT" }],
-    illness: [{ ill_id: "ill_1" }],
-  });
+  setFeatureFlags({ vaccines: false });
+  let stockoutOnly;
+  try {
+    stockoutOnly = evaluateChildRisk({
+      child,
+      measurements: [{ measured_at: "2026-10-15T09:00:00Z", age_months: 14.5, weight_kg: 9.5, len_ht_cm: 76.0, oedema: false, z_wfh: 0.0 }],
+      thr: [{ collected: false, miss_reason: "STOCKOUT" }],
+      illness: [{ ill_id: "ill_1" }],
+    });
+  } finally {
+    resetFeatureFlags();
+  }
   assert.equal(stockoutOnly.tier, "GREEN");
   assert.ok(!stockoutOnly.l2Flags.includes("SILENT_DROPOFF"));
 });

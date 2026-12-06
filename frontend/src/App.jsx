@@ -256,10 +256,10 @@ function AppInner() {
   }, [session, refreshFromDb]);
 
   const refreshAndSync = useCallback(
-    async (targetSession = session) => {
+    async (targetSession = session, { skipSync = false } = {}) => {
       if (!targetSession) return;
       await refreshFromDb(targetSession);
-      if (navigator.onLine) {
+      if (!skipSync && navigator.onLine) {
         setSyncing(true);
         try {
           const result = await syncNow(targetSession);
@@ -293,7 +293,7 @@ function AppInner() {
     setLoading(true);
     setSyncMessage("");
     try {
-      await loadSeedBundle({ scope, wardId });
+      await loadSeedBundle({ scope, wardId, userId });
       if (userId) {
         await db.meta.put({ key: "active_user_id", value: userId });
       }
@@ -406,6 +406,12 @@ function AppInner() {
               type="button"
               className="status-pill-btn"
               onClick={async () => {
+                try {
+                  window.localStorage.removeItem("nk_token");
+                  window.localStorage.removeItem("nk_user_id");
+                } catch {
+                  // Ignore storage errors
+                }
                 await db.meta.bulkDelete(["active_scope", "active_ward_id", "active_user_id", "auth_token"]);
                 setSession(null);
                 setShowCredentialLogin(false);
@@ -575,8 +581,9 @@ function AppInner() {
           referrals={sectorMeta.referrals}
           thrStock={sectorMeta.thrStock}
           users={sectorMeta.users}
+          session={session}
           onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
-          onRefresh={() => refreshAndSync(session)}
+          onRefresh={(opts) => refreshAndSync(session, opts)}
         />
       ) : awwTab === "ABHYAS" ? (
         <AbhyasView evaluatedChildren={evaluatedChildren} detailsMap={detailsMap} />
@@ -585,12 +592,14 @@ function AppInner() {
           evaluatedChildren={evaluatedChildren}
           detailsMap={detailsMap}
           wardInfo={wardInfo}
+          session={session}
           activeTab={awwTab}
           onTabChange={setAwwTab}
           onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
+          onOpenReferral={(childId) => navigateTo({ screen: "REFERRAL", childId })}
           onStartVhsnd={isFeatureEnabled("vhsnd") ? () => navigateTo({ screen: "VHSND", childId: null }) : null}
-          onRefresh={() => refreshAndSync(session)}
+          onRefresh={(opts) => refreshAndSync(session, opts)}
         />
       )}
 
@@ -623,6 +632,12 @@ function AppInner() {
         loading={loading}
         onDemoReset={handleDemoReset}
         onSwitchRole={async () => {
+          try {
+            window.localStorage.removeItem("nk_token");
+            window.localStorage.removeItem("nk_user_id");
+          } catch {
+            // Ignore storage errors
+          }
           await db.meta.bulkDelete(["active_scope", "active_ward_id", "active_user_id", "auth_token"]);
           setSession(null);
           setView({ screen: "HOME", childId: null });
