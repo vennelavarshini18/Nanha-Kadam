@@ -1,9 +1,10 @@
 import { BookOpen, CalendarCheck, Home, Mic, Users } from "lucide-react";
-import { t } from "../lib/i18n.js";
+import { useLang } from "../lib/i18n.js";
 
 export default function BottomNav({ activeTab, onChange, onVoiceClick }) {
+  const { t, tr } = useLang();
   return (
-    <nav className="bottom-nav" aria-label="मुख्य नेविगेशन">
+    <nav className="bottom-nav" aria-label={tr("मुख्य नेविगेशन", "Main navigation")}>
       <button
         type="button"
         className={`bottom-nav-btn ${activeTab === "QUEUE" ? "active" : ""}`}

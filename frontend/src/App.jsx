@@ -16,7 +16,7 @@ import SupervisorDashboard from "./components/SupervisorDashboard.jsx";
 import SyncPanel from "./components/SyncPanel.jsx";
 import { db, ensureDbReady } from "./db/dexie.js";
 import { loadSeedBundle, resetDemoData } from "./db/seed.js";
-import { t } from "./lib/i18n.js";
+import { LanguageProvider, useLang } from "./lib/i18n.js";
 import { evaluateChildRisk, TIER_ORDER } from "./lib/riskEngine.js";
 import { syncNow } from "./lib/syncClient.js";
 
@@ -36,7 +36,8 @@ function writeStorage(key, value) {
   }
 }
 
-export default function App() {
+function AppInner() {
+  const { lang, toggleLang, tr, t, pickName } = useLang();
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -310,18 +311,28 @@ export default function App() {
         <div className="brand-lockup">
           <FootprintLogo size={30} />
           <div className="brand-block">
-            <strong className="brand-title">नन्हा कदम</strong>
+            <strong className="brand-title">{tr("नन्हा कदम", "Nanha Kadam")}</strong>
             <span className="brand-sub">
               {session
                 ? session.scope === "AWW"
-                  ? wardInfo?.name_hi || "वार्ड 3"
-                  : "मुख्य सेविका · 5 वार्ड"
-                : "आँगनवाड़ी सहयोग"}
+                  ? pickName(wardInfo) || tr("वार्ड 3", "Ward 3")
+                  : tr("मुख्य सेविका · 5 वार्ड", "Mukhya Sevika · 5 Wards")
+                : tr("आँगनवाड़ी सहयोग", "Anganwadi Companion")}
             </span>
           </div>
         </div>
 
         <div className="top-actions">
+          <button
+            type="button"
+            className="status-pill-btn"
+            onClick={toggleLang}
+            aria-label={tr("Switch to English", "हिन्दी में बदलें")}
+            title={tr("Switch to English", "हिन्दी में बदलें")}
+          >
+            <span>{lang === "hi" ? "EN" : "हिन्दी"}</span>
+          </button>
+
           <button
             type="button"
             className="status-pill-btn"
@@ -476,5 +487,13 @@ export default function App() {
         />
       )}
     </main>
+  );
+}
+
+export default function App() {
+  return (
+    <LanguageProvider>
+      <AppInner />
+    </LanguageProvider>
   );
 }

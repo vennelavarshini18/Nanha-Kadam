@@ -2,9 +2,11 @@ import { useState } from "react";
 import { BookOpen, CheckCircle2, Volume2 } from "lucide-react";
 import abhyasData from "../../../content/abhyas_cases.json";
 import sunaiyeScripts from "../../../content/sunaiye_scripts.json";
+import { useLang } from "../lib/i18n.js";
 import MeraPrabhaavCard from "./MeraPrabhaavCard.jsx";
 
 export default function AbhyasView({ evaluatedChildren = [], detailsMap = {} }) {
+  const { tr } = useLang();
   const cases = abhyasData?.practice_cases || [];
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [chosenTier, setChosenTier] = useState(null);
@@ -31,10 +33,13 @@ export default function AbhyasView({ evaluatedChildren = [], detailsMap = {} }) 
 
       <div className="card stack">
         <h1 id="abhyas-title" className="page-title" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <BookOpen size={22} aria-hidden="true" /> अभ्यास और सुनाइए
+          <BookOpen size={22} aria-hidden="true" /> {tr("अभ्यास और सुनाइए", "Practice & Listen")}
         </h1>
         <p className="muted">
-          अभ्यास केसों में की गई प्रविष्टियाँ वार्ड के मुख्य आंकड़ों में नहीं जुड़तीं।
+          {tr(
+            "अभ्यास केसों में की गई प्रविष्टियाँ वार्ड के मुख्य आंकड़ों में नहीं जुड़तीं।",
+            "Entries made in practice cases are excluded from ward analytics.",
+          )}
         </p>
 
         {cases.length > 0 && (
@@ -50,7 +55,7 @@ export default function AbhyasView({ evaluatedChildren = [], detailsMap = {} }) 
                   setChosenTier(null);
                 }}
               >
-                केस {idx + 1} ({c.age_pillar})
+                {tr(`केस ${idx + 1}`, `Case ${idx + 1}`)} ({c.age_pillar})
               </button>
             ))}
           </div>
@@ -59,13 +64,13 @@ export default function AbhyasView({ evaluatedChildren = [], detailsMap = {} }) 
 
       {activeCase && (
         <article className="hero-card">
-          <strong>{activeCase.title_hi}</strong>
-          <p>{activeCase.scenario_hi}</p>
+          <strong>{tr(activeCase.title_hi, activeCase.title_en || activeCase.title_hi)}</strong>
+          <p>{tr(activeCase.scenario_hi, activeCase.scenario_en || activeCase.scenario_hi)}</p>
           <div className="pill-row">
             {[
-              { code: "GREEN", label: "सामान्य (हरा)" },
-              { code: "YELLOW", label: "ध्यान दें (पीला)" },
-              { code: "RED", label: "तुरंत रेफर (लाल)" },
+              { code: "GREEN", label: tr("सामान्य (हरा)", "Normal (Green)") },
+              { code: "YELLOW", label: tr("ध्यान दें (पीला)", "Watch (Yellow)") },
+              { code: "RED", label: tr("तुरंत रेफर (लाल)", "Urgent Refer (Red)") },
             ].map((opt) => (
               <button
                 key={opt.code}
@@ -83,10 +88,15 @@ export default function AbhyasView({ evaluatedChildren = [], detailsMap = {} }) 
             <div className="action-box">
               <strong style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                 <CheckCircle2 size={16} aria-hidden="true" />
-                {isCorrect ? "सही निर्णय!" : `सुझावित स्तर: ${activeCase.expected_tier}`}
+                {isCorrect
+                  ? tr("सही निर्णय!", "Correct decision!")
+                  : tr(`सुझावित स्तर: ${activeCase.expected_tier}`, `Expected tier: ${activeCase.expected_tier}`)}
               </strong>
               <p className="muted" style={{ marginTop: "6px", color: "var(--text-high-contrast)" }}>
-                {activeCase.teaching_point_hi}
+                {tr(
+                  activeCase.teaching_point_hi,
+                  activeCase.teaching_point_en || activeCase.teaching_point_hi,
+                )}
               </p>
             </div>
           )}
@@ -94,12 +104,12 @@ export default function AbhyasView({ evaluatedChildren = [], detailsMap = {} }) 
       )}
 
       <div className="card stack">
-        <h3>सुनाइए — परिवार परामर्श स्क्रिप्ट</h3>
+        <h3>{tr("सुनाइए — परिवार परामर्श स्क्रिप्ट", "Sunaiye — Family Counselling Scripts")}</h3>
         <div className="timeline-list">
           {sunaiyeScripts.slice(0, 5).map((sc) => (
             <div key={sc.script_id} className="timeline-row stack">
               <div className="row-between">
-                <strong>{sc.title_hi}</strong>
+                <strong>{tr(sc.title_hi, sc.title_en || sc.title_hi)}</strong>
                 <button
                   type="button"
                   className="secondary-btn"
@@ -107,10 +117,16 @@ export default function AbhyasView({ evaluatedChildren = [], detailsMap = {} }) 
                   onClick={() => speakHindi(sc.script_id, sc.script_hi)}
                 >
                   <Volume2 size={15} aria-hidden="true" />
-                  <span>{speakingId === sc.script_id ? "बोल रहा है..." : "सुनें"}</span>
+                  <span>
+                    {speakingId === sc.script_id
+                      ? tr("बोल रहा है...", "Speaking...")
+                      : tr("सुनें", "Listen")}
+                  </span>
                 </button>
               </div>
-              <p className="muted" style={{ color: "var(--text-high-contrast)" }}>{sc.key_takeaway_hi}</p>
+              <p className="muted" style={{ color: "var(--text-high-contrast)" }}>
+                {tr(sc.key_takeaway_hi, sc.key_takeaway_en || sc.key_takeaway_hi)}
+              </p>
             </div>
           ))}
         </div>

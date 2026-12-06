@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowLeft, CheckCircle2, ChevronDown, ChevronUp, HelpCircle, Mic, WifiOff } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
+import { useLang } from "../lib/i18n.js";
 import {
   ageDaysFromDob,
   ageMonthsFromDob,
@@ -11,13 +12,16 @@ import {
 import { extractVoiceFields } from "../lib/syncClient.js";
 import VoiceConfirmModal from "./VoiceConfirmModal.jsx";
 
-function formatHindiShortDate(iso) {
+function formatShortDate(iso, lang) {
   if (!iso) return "";
   try {
-    return new Date(`${String(iso).slice(0, 10)}T00:00:00Z`).toLocaleDateString("hi-IN", {
-      day: "numeric",
-      month: "long",
-    });
+    return new Date(`${String(iso).slice(0, 10)}T00:00:00Z`).toLocaleDateString(
+      lang === "en" ? "en-IN" : "hi-IN",
+      {
+        day: "numeric",
+        month: "long",
+      },
+    );
   } catch {
     return String(iso).slice(0, 10);
   }
@@ -31,6 +35,7 @@ export default function MeasurementForm({
   onSaved,
   onCancel,
 }) {
+  const { lang, tr, pickName } = useLang();
   const ageMonths = ageMonthsFromDob(child.dob);
   const isUnder24m = ageMonths < 24;
   const muacEligible = ageMonths >= 6;
@@ -74,7 +79,12 @@ export default function MeasurementForm({
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) {
       setShowTypedVoice(true);
-      setErrors(["इस ब्राउज़र में बोलकर भरने की सुविधा उपलब्ध नहीं है — कृपया नीचे लिखें।"]);
+      setErrors([
+        tr(
+          "इस ब्राउज़र में बोलकर भरने की सुविधा उपलब्ध नहीं है — कृपया नीचे लिखें।",
+          "Voice input is unavailable in this browser — please type below.",
+        ),
+      ]);
       return;
     }
 
@@ -94,7 +104,12 @@ export default function MeasurementForm({
     recognition.onerror = () => {
       setListening(false);
       setShowTypedVoice(true);
-      setErrors(["आवाज़ पहचानने में समस्या आई — कृपया नीचे मान भरें।"]);
+      setErrors([
+        tr(
+          "आवाज़ पहचानने में समस्या आई — कृपया नीचे मान भरें।",
+          "Could not recognize speech — please type values below.",
+        ),
+      ]);
     };
     recognition.onend = () => setListening(false);
     recognition.start();
@@ -237,7 +252,7 @@ export default function MeasurementForm({
       }, 1200);
     } catch (err) {
       console.error("Failed to save measurement:", err);
-      setErrors(["माप सहेजने में समस्या आई।"]);
+      setErrors([tr("माप सहेजने में समस्या आई।", "Failed to save measurement.")]);
       setSaving(false);
     }
   }
@@ -250,7 +265,7 @@ export default function MeasurementForm({
       muac_cm: muacEligible && muacCm !== "" ? Number(muacCm) : null,
     };
 
-    const check = validateMeasurementPlausibility(parsed, prevMeas, ageMonths);
+    const check = validateMeasurementPlausibility(parsed, prevMeas, ageMonths, lang);
     setErrors(check.errors);
     if (check.errors.length > 0) return;
 
@@ -262,15 +277,20 @@ export default function MeasurementForm({
     persistMeasurement(true);
   }
 
-  const prevDateLabel = prevMeas ? formatHindiShortDate(prevMeas.date || prevMeas.measured_at) : "";
+  const prevDateLabel = prevMeas ? formatShortDate(prevMeas.date || prevMeas.measured_at, lang) : "";
   const canSubmit = weightKg.trim() !== "" && lenHtCm.trim() !== "" && !saving;
 
   if (savedSuccess) {
     return (
       <section className="success-screen" role="status" aria-live="polite">
         <CheckCircle2 size={64} aria-hidden="true" />
-        <h1 className="page-title">शाबाश! सहेज लिया गया</h1>
-        <p className="muted">{child.name_hi || child.name} का नया माप सुरक्षित हो गया है।</p>
+        <h1 className="page-title">{tr("शाबाश! सहेज लिया गया", "Great! Saved")}</h1>
+        <p className="muted">
+          {tr(
+            `${pickName(child)} का नया माप सुरक्षित हो गया है।`,
+            `New measurement for ${pickName(child)} has been saved.`,
+          )}
+        </p>
       </section>
     );
   }
@@ -285,15 +305,15 @@ export default function MeasurementForm({
           style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
         >
           <ArrowLeft size={18} aria-hidden="true" />
-          <span>रद्द करें</span>
+          <span>{tr("रद्द करें", "Cancel")}</span>
         </button>
         <span className="info-pill">
-          {child.name_hi || child.name} ({ageMonths} माह)
+          {pickName(child)} ({ageMonths} {tr("माह", "mo")})
         </span>
       </div>
 
       <h1 id="measure-form-title" className="page-title">
-        माप दर्ज करें
+        {tr("माप दर्ज करें", "Record Measurement")}
       </h1>
 
       {/* Collapsed "कैसे मापें?" neutral guide */}
@@ -306,18 +326,30 @@ export default function MeasurementForm({
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
             <HelpCircle size={18} aria-hidden="true" />
-            <span>कैसे मापें?</span>
+            <span>{tr("कैसे मापें?", "How to measure?")}</span>
           </span>
           {showGuide ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
         </button>
         {showGuide && (
           <div className="coach-body">
             {isUnder24m
-              ? "2 वर्ष से छोटे बच्चे को इन्फैंटोमीटर पर सीधा लिटाकर सिर और एड़ी मिलाकर लंबाई नापें।"
-              : "2 वर्ष या बड़े बच्चे को स्टैडियोमीटर पर सीधा खड़ा करके सिर, पीठ और एड़ी दीवार से मिलाकर ऊंचाई नापें। (यदि लेटकर नापी जाए तो ऊंचाई से 0.7 सेमी कम करके मानक तुलना होती है।)"}
+              ? tr(
+                  "2 वर्ष से छोटे बच्चे को इन्फैंटोमीटर पर सीधा लिटाकर सिर और एड़ी मिलाकर लंबाई नापें।",
+                  "For children under 24 months, lay them flat on an infantometer with head and heels aligned to measure length.",
+                )
+              : tr(
+                  "2 वर्ष या बड़े बच्चे को स्टैडियोमीटर पर सीधा खड़ा करके सिर, पीठ और एड़ी दीवार से मिलाकर ऊंचाई नापें। (यदि लेटकर नापी जाए तो ऊंचाई से 0.7 सेमी कम करके मानक तुलना होती है।)",
+                  "For children 24+ months, stand them straight on a stadiometer with head, back, and heels against the board. (0.7 cm is adjusted if measured lying down.)",
+                )}
             {muacEligible
-              ? " बाएं हाथ के ऊपरी हिस्से के बीच में MUAC टेप से नापें।"
-              : " 6 माह से छोटे शिशु में MUAC नहीं लिया जाता।"}
+              ? tr(
+                  " बाएं हाथ के ऊपरी हिस्से के बीच में MUAC टेप से नापें।",
+                  " Measure MUAC at the midpoint of the left upper arm.",
+                )
+              : tr(
+                  " 6 माह से छोटे शिशु में MUAC नहीं लिया जाता।",
+                  " MUAC is not taken for infants under 6 months.",
+                )}
           </div>
         )}
       </div>
@@ -327,7 +359,7 @@ export default function MeasurementForm({
         {!isOnline ? (
           <div className="offline-banner" style={{ display: "flex", alignItems: "center", gap: "8px", boxShadow: "none" }}>
             <WifiOff size={18} aria-hidden="true" />
-            <span>आवाज़ के लिए इंटरनेट चाहिए</span>
+            <span>{tr("आवाज़ के लिए इंटरनेट चाहिए", "Internet is needed for voice recognition")}</span>
           </div>
         ) : (
           <button
@@ -347,7 +379,11 @@ export default function MeasurementForm({
           >
             <Mic size={20} aria-hidden="true" />
             <span>
-              {listening ? "सुन रहे हैं..." : extracting ? "मान निकाले जा रहे हैं..." : "बोलकर भरें"}
+              {listening
+                ? tr("सुन रहे हैं...", "Listening...")
+                : extracting
+                  ? tr("मान निकाले जा रहे हैं...", "Extracting values...")
+                  : tr("बोलकर भरें", "Fill by Voice")}
             </span>
           </button>
         )}
@@ -358,7 +394,7 @@ export default function MeasurementForm({
             className="text-link-btn"
             onClick={() => setShowTypedVoice(true)}
           >
-            टाइप करके भरें
+            {tr("टाइप करके भरें", "Type transcript instead")}
           </button>
         ) : (
           <div className="row-between">
@@ -368,7 +404,7 @@ export default function MeasurementForm({
               style={{ flex: 1 }}
               value={voiceText}
               onChange={(e) => setVoiceText(e.target.value)}
-              placeholder="उदा: वजन 7.4 किलो, लंबाई 74 सेमी"
+              placeholder={tr("उदा: वजन 7.4 किलो, लंबाई 74 सेमी", "e.g. weight 7.4 kg, height 74 cm")}
             />
             <button
               type="button"
@@ -376,7 +412,7 @@ export default function MeasurementForm({
               onClick={handleApplyTranscript}
               disabled={extracting}
             >
-              {extracting ? "..." : "भरें"}
+              {extracting ? "..." : tr("भरें", "Parse")}
             </button>
           </div>
         )}
@@ -384,7 +420,7 @@ export default function MeasurementForm({
 
       <form id="measurement-form" onSubmit={handleSubmit} className="card stack">
         <label className="field">
-          <span>वजन *</span>
+          <span>{tr("वजन *", "Weight *")}</span>
           <div className="input-wrap">
             <input
               type="number"
@@ -399,17 +435,22 @@ export default function MeasurementForm({
                 setGuardianWarnings([]);
               }}
             />
-            <span className="input-unit">किग्रा</span>
+            <span className="input-unit">{tr("किग्रा", "kg")}</span>
           </div>
           {prevMeas?.weight_kg != null && (
             <span className="muted">
-              पिछली बार: {prevMeas.weight_kg} किग्रा{prevDateLabel ? ` · ${prevDateLabel}` : ""}
+              {tr("पिछली बार:", "Last:")} {prevMeas.weight_kg} {tr("किग्रा", "kg")}
+              {prevDateLabel ? ` · ${prevDateLabel}` : ""}
             </span>
           )}
         </label>
 
         <label className="field">
-          <span>{isUnder24m ? "लिटाकर लंबाई *" : "खड़े होकर ऊंचाई *"}</span>
+          <span>
+            {isUnder24m
+              ? tr("लिटाकर लंबाई *", "Recumbent Length *")
+              : tr("खड़े होकर ऊंचाई *", "Standing Height *")}
+          </span>
           <div className="input-wrap">
             <input
               type="number"
@@ -424,11 +465,12 @@ export default function MeasurementForm({
                 setGuardianWarnings([]);
               }}
             />
-            <span className="input-unit">सेमी</span>
+            <span className="input-unit">{tr("सेमी", "cm")}</span>
           </div>
           {prevMeas?.len_ht_cm != null && (
             <span className="muted">
-              पिछली बार: {prevMeas.len_ht_cm} सेमी{prevDateLabel ? ` · ${prevDateLabel}` : ""}
+              {tr("पिछली बार:", "Last:")} {prevMeas.len_ht_cm} {tr("सेमी", "cm")}
+              {prevDateLabel ? ` · ${prevDateLabel}` : ""}
             </span>
           )}
         </label>
@@ -446,11 +488,12 @@ export default function MeasurementForm({
                 value={muacCm}
                 onChange={(e) => setMuacCm(e.target.value)}
               />
-              <span className="input-unit">सेमी</span>
+              <span className="input-unit">{tr("सेमी", "cm")}</span>
             </div>
             {prevMeas?.muac_cm != null && (
               <span className="muted">
-                पिछली बार: {prevMeas.muac_cm} सेमी{prevDateLabel ? ` · ${prevDateLabel}` : ""}
+                {tr("पिछली बार:", "Last:")} {prevMeas.muac_cm} {tr("सेमी", "cm")}
+                {prevDateLabel ? ` · ${prevDateLabel}` : ""}
               </span>
             )}
           </label>
@@ -462,7 +505,7 @@ export default function MeasurementForm({
             checked={oedema}
             onChange={(e) => setOedema(e.target.checked)}
           />
-          <span>दोनों पैरों में सूजन है</span>
+          <span>{tr("दोनों पैरों में सूजन है", "Bilateral pitting oedema present")}</span>
         </label>
 
         {errors.length > 0 && (
@@ -475,12 +518,15 @@ export default function MeasurementForm({
 
         {guardianWarnings.length > 0 && (
           <div className="warning-box" role="alert">
-            <strong>डेटा जांच:</strong>
+            <strong>{tr("डेटा जांच:", "Data Quality Check:")}</strong>
             {guardianWarnings.map((w, i) => (
               <p key={i} style={{ margin: "4px 0 0" }}>{w}</p>
             ))}
             <p className="muted" style={{ marginTop: "4px" }}>
-              यदि माप सही है तो नीचे से दोबारा सहेजें।
+              {tr(
+                "यदि माप सही है तो नीचे से दोबारा सहेजें।",
+                "If the measurement is accurate, tap Save again below.",
+              )}
             </p>
           </div>
         )}
@@ -513,10 +559,10 @@ export default function MeasurementForm({
           style={!canSubmit ? { opacity: 0.55, cursor: "not-allowed" } : undefined}
         >
           {saving
-            ? "सहेजा जा रहा है..."
+            ? tr("सहेजा जा रहा है...", "Saving...")
             : guardianWarnings.length > 0
-              ? "हाँ, माप सही है — सहेजें"
-              : "माप सहेजें"}
+              ? tr("हाँ, माप सही है — सहेजें", "Yes, Confirmed — Save")
+              : tr("माप सहेजें", "Save Measurement")}
         </button>
       </div>
     </section>

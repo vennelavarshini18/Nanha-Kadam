@@ -1,10 +1,10 @@
 import { RefreshCw, X } from "lucide-react";
-import { t } from "../lib/i18n.js";
+import { useLang } from "../lib/i18n.js";
 
-function formatIst(iso) {
-  if (!iso) return "अभी तक सिंक नहीं हुआ";
+function formatIst(iso, lang) {
+  if (!iso) return lang === "en" ? "Not synced yet" : "अभी तक सिंक नहीं हुआ";
   try {
-    return new Date(iso).toLocaleString("hi-IN", {
+    return new Date(iso).toLocaleString(lang === "en" ? "en-IN" : "hi-IN", {
       timeZone: "Asia/Kolkata",
       day: "numeric",
       month: "short",
@@ -26,6 +26,7 @@ export default function SyncPanel({
   onRetrySync,
   onClose,
 }) {
+  const { lang, t, tr } = useLang();
   if (!open) return null;
 
   return (
@@ -40,7 +41,7 @@ export default function SyncPanel({
 
         <div className="card stack" style={{ background: "var(--bg-warm)", boxShadow: "none" }}>
           <p className="reason-text">
-            <strong>स्थिति:</strong>{" "}
+            <strong>{tr("स्थिति:", "Status:")}</strong>{" "}
             {!isOnline
               ? t("statusOffline")
               : pendingCount > 0
@@ -48,7 +49,7 @@ export default function SyncPanel({
                 : t("statusSafe")}
           </p>
           <p className="muted">
-            <strong>आखिरी सिंक:</strong> {formatIst(lastSyncAt)}
+            <strong>{tr("आखिरी सिंक:", "Last sync:")}</strong> {formatIst(lastSyncAt, lang)}
           </p>
           <p className="muted">
             {pendingCount > 0 ? t("syncPanelPending") : t("syncPanelEmpty")}
@@ -74,7 +75,13 @@ export default function SyncPanel({
           }}
         >
           <RefreshCw size={18} aria-hidden="true" />
-          <span>{syncing ? "सिंक हो रहा है..." : isOnline ? "अभी सिंक करें" : "इंटरनेट की प्रतीक्षा में"}</span>
+          <span>
+            {syncing
+              ? tr("सिंक हो रहा है...", "Syncing...")
+              : isOnline
+                ? tr("अभी सिंक करें", "Sync Now")
+                : tr("इंटरनेट की प्रतीक्षा में", "Waiting for internet")}
+          </span>
         </button>
 
         <button type="button" className="secondary-btn" onClick={onClose}>

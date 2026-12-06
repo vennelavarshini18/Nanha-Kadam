@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowLeft, Check, Copy, MessageCircle, Printer } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
+import { useLang } from "../lib/i18n.js";
 
 export default function ReferralSlip({
   child,
@@ -11,6 +12,7 @@ export default function ReferralSlip({
   onBack,
   onSaved,
 }) {
+  const { lang, tr, pickName } = useLang();
   const existingRef =
     [...referrals]
       .sort((a, b) => String(b.created || "").localeCompare(String(a.created || "")))[0] || null;
@@ -18,27 +20,40 @@ export default function ReferralSlip({
   const [status, setStatus] = useState(existingRef?.status || "GENERATED");
   const [copied, setCopied] = useState(false);
 
-  const today = new Date().toLocaleDateString("hi-IN", {
+  const today = new Date().toLocaleDateString(lang === "en" ? "en-IN" : "hi-IN", {
     day: "numeric",
     month: "long",
     year: "numeric",
   });
 
   const latest = risk.latestMeas;
-  const childName = child.name_hi || child.name;
-  const wardName = wardInfo?.name_hi || child.ward_id;
+  const childName = pickName(child);
+  const wardName = pickName(wardInfo) || child.ward_id;
 
-  const summaryText = [
-    "नन्हा कदम — NRC रेफरल पर्ची",
-    `बच्चा: ${childName} (${risk.ageMonths} माह, ${child.sex === "F" ? "बालिका" : "बालक"})`,
-    `केंद्र: ${wardName}`,
-    latest
-      ? `माप: वजन ${latest.weight_kg} किग्रा, लंबाई ${latest.len_ht_cm} सेमी${latest.muac_cm != null ? `, MUAC ${latest.muac_cm} सेमी` : ""}`
-      : "",
-    `कारण: ${risk.reasonHi}`,
-    `कदम: ${risk.action.action_title_hi}`,
-    "कृपया परिवार व आशा दीदी के साथ नजदीकी NRC केंद्र भेजें।",
-  ]
+  const summaryText = tr(
+    [
+      "नन्हा कदम — NRC रेफरल पर्ची",
+      `बच्चा: ${childName} (${risk.ageMonths} माह, ${child.sex === "F" ? "बालिका" : "बालक"})`,
+      `केंद्र: ${wardName}`,
+      latest
+        ? `माप: वजन ${latest.weight_kg} किग्रा, लंबाई ${latest.len_ht_cm} सेमी${latest.muac_cm != null ? `, MUAC ${latest.muac_cm} सेमी` : ""}`
+        : "",
+      `कारण: ${risk.reasonHi}`,
+      `कदम: ${risk.action.action_title_hi}`,
+      "कृपया परिवार व आशा दीदी के साथ नजदीकी NRC केंद्र भेजें।",
+    ],
+    [
+      "Nanha Kadam — NRC Referral Slip",
+      `Child: ${childName} (${risk.ageMonths} mo, ${child.sex === "F" ? "Girl" : "Boy"})`,
+      `Centre: ${wardName}`,
+      latest
+        ? `Measurements: Weight ${latest.weight_kg} kg, Length/Ht ${latest.len_ht_cm} cm${latest.muac_cm != null ? `, MUAC ${latest.muac_cm} cm` : ""}`
+        : "",
+      `Reason: ${risk.reasonEn}`,
+      `Action: ${risk.action.action_title_en}`,
+      "Please escort the family and ASHA worker to the nearest NRC facility.",
+    ],
+  )
     .filter(Boolean)
     .join("\n");
 
@@ -109,48 +124,57 @@ export default function ReferralSlip({
           style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
         >
           <ArrowLeft size={18} aria-hidden="true" />
-          <span>वापस</span>
+          <span>{tr("वापस", "Back")}</span>
         </button>
       </div>
 
       <article className="hero-card print-slip">
         <div className="row-between">
           <div>
-            <p className="muted">नन्हा कदम · पोषण पुनर्वास केंद्र (NRC) रेफरल</p>
+            <p className="muted">
+              {tr("नन्हा कदम · पोषण पुनर्वास केंद्र (NRC) रेफरल", "Nanha Kadam · Nutrition Rehabilitation Centre (NRC) Referral")}
+            </p>
             <h1 id="referral-title" className="page-title">
-              NRC रेफरल पर्ची
+              {tr("NRC रेफरल पर्ची", "NRC Referral Slip")}
             </h1>
           </div>
           <span className="tier-pill tier-RED">{status}</span>
         </div>
 
-        <p className="muted">दिनांक: {today} · {wardName}</p>
+        <p className="muted">{tr("दिनांक:", "Date:")} {today} · {wardName}</p>
 
         <div className="timeline-list">
           <div className="timeline-row">
-            <strong>बच्चे का नाम:</strong> {childName} ({risk.ageMonths} माह,{" "}
-            {child.sex === "F" ? "बालिका" : "बालक"})
+            <strong>{tr("बच्चे का नाम:", "Child Name:")}</strong> {childName} ({risk.ageMonths} {tr("माह", "mo")},{" "}
+            {child.sex === "F" ? tr("बालिका", "Girl") : tr("बालक", "Boy")})
           </div>
           <div className="timeline-row">
-            <strong>परिवार:</strong> {household?.head_name_hi || household?.head_name || "—"}
+            <strong>{tr("परिवार:", "Household:")}</strong>{" "}
+            {lang === "en"
+              ? household?.head_name || household?.head_name_hi || "—"
+              : household?.head_name_hi || household?.head_name || "—"}
           </div>
           {latest && (
             <div className="timeline-row">
-              <strong>नवीनतम माप:</strong> वजन {latest.weight_kg} किग्रा · लंबाई {latest.len_ht_cm} सेमी
-              {latest.muac_cm != null ? ` · MUAC ${latest.muac_cm} सेमी` : ""}
-              {latest.oedema ? " · पैरों में सूजन" : ""}
+              <strong>{tr("नवीनतम माप:", "Latest Measurement:")}</strong> {tr("वजन", "Weight")} {latest.weight_kg} {tr("किग्रा", "kg")} · {tr("लंबाई", "Len/Ht")} {latest.len_ht_cm} {tr("सेमी", "cm")}
+              {latest.muac_cm != null ? ` · MUAC ${latest.muac_cm} ${tr("सेमी", "cm")}` : ""}
+              {latest.oedema ? tr(" · पैरों में सूजन", " · Bilateral oedema") : ""}
             </div>
           )}
           <div className="timeline-row">
-            <strong>रेफरल कारण:</strong> {risk.reasonHi}
+            <strong>{tr("रेफरल कारण:", "Referral Reason:")}</strong> {lang === "en" ? risk.reasonEn : risk.reasonHi}
           </div>
           <div className="timeline-row">
-            <strong>सुझाया गया कदम:</strong> {risk.action.action_detail_hi}
+            <strong>{tr("सुझाया गया कदम:", "Recommended Action:")}</strong>{" "}
+            {lang === "en" ? risk.action.action_detail_en : risk.action.action_detail_hi}
           </div>
         </div>
 
         <p className="muted" style={{ marginTop: "6px" }}>
-          नोट: यह पर्ची आंगनवाड़ी कार्यकर्ता के सहयोग के लिए है; अंतिम चिकित्सकीय निर्णय NRC चिकित्सा अधिकारी का होगा।
+          {tr(
+            "नोट: यह पर्ची आंगनवाड़ी कार्यकर्ता के सहयोग के लिए है; अंतिम चिकित्सकीय निर्णय NRC चिकित्सा अधिकारी का होगा।",
+            "Note: This slip supports the Anganwadi worker; final clinical diagnosis rests with the NRC medical officer.",
+          )}
         </p>
       </article>
 
@@ -170,7 +194,7 @@ export default function ReferralSlip({
           }}
         >
           <MessageCircle size={18} aria-hidden="true" />
-          <span>WhatsApp से भेजें (आशा / परिवार)</span>
+          <span>{tr("WhatsApp से भेजें (आशा / परिवार)", "Share via WhatsApp (ASHA / Family)")}</span>
         </a>
 
         <div className="row-between">
@@ -181,7 +205,7 @@ export default function ReferralSlip({
             style={{ flex: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
           >
             <Printer size={18} aria-hidden="true" />
-            <span>प्रिंट / PDF</span>
+            <span>{tr("प्रिंट / PDF", "Print / PDF")}</span>
           </button>
 
           <button
@@ -191,7 +215,7 @@ export default function ReferralSlip({
             style={{ flex: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
           >
             {copied ? <Check size={18} aria-hidden="true" /> : <Copy size={18} aria-hidden="true" />}
-            <span>{copied ? "कॉपी हो गया" : "संदेश कॉपी करें"}</span>
+            <span>{copied ? tr("कॉपी हो गया", "Copied") : tr("संदेश कॉपी करें", "Copy Message")}</span>
           </button>
         </div>
       </div>

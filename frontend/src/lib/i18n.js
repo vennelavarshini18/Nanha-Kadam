@@ -1,3 +1,5 @@
+import { createContext, createElement, useCallback, useContext, useEffect, useState } from "react";
+
 export const UI_STRINGS = {
   hi: {
     offlineBanner: "इंटरनेट नहीं है. आपका काम सुरक्षित है, बाद में सिंक होगा.",
@@ -10,9 +12,9 @@ export const UI_STRINGS = {
     settingsTitle: "सेटिंग्स",
     textSizeLabel: "अक्षर का आकार",
     highContrastLabel: "उच्च कंट्रास्ट (साफ दिखे)",
-    languageLabel: "भाषा",
+    languageLabel: "भाषा / Language",
     languageHi: "हिन्दी",
-    languageEnSoon: "English · जल्द आ रहा है",
+    languageEn: "English",
     demoReset: "डेमो रीसेट",
     switchRole: "भूमिका बदलें",
     prototypeNotice: "प्रोटोटाइप · नमूना डेटा",
@@ -41,8 +43,121 @@ export const UI_STRINGS = {
       },
     ],
   },
+  en: {
+    offlineBanner: "You are offline. Your work is saved safely and will sync later.",
+    statusSafe: "All synced",
+    statusPending: "Pending sync",
+    statusOffline: "Offline",
+    syncPanelTitle: "Sync Status",
+    syncPanelEmpty: "All records are safe. No changes waiting to sync.",
+    syncPanelPending: "Records saved offline. They will sync automatically when online.",
+    settingsTitle: "Settings",
+    textSizeLabel: "Text Size",
+    highContrastLabel: "High Contrast",
+    languageLabel: "Language / भाषा",
+    languageHi: "हिन्दी",
+    languageEn: "English",
+    demoReset: "Demo Reset",
+    switchRole: "Switch Role",
+    prototypeNotice: "Prototype · Synthetic Sample Data",
+    close: "Close",
+    skip: "Skip",
+    next: "Next",
+    start: "Get Started",
+    navToday: "Today",
+    navHomeVisit: "Home Visits",
+    navSpeak: "Speak",
+    navCentre: "Centre",
+    navAbhyas: "Practice",
+    abhyasEmpty: "Practice cases will appear here soon",
+    introCards: [
+      {
+        title: "Today's Priority Children",
+        body: "The top 3 children needing attention appear first every day.",
+      },
+      {
+        title: "Record by Voice or Tap",
+        body: "Enter weight, length/height, and MUAC easily — works offline too.",
+      },
+      {
+        title: "One Clear Next Action",
+        body: "Each child gets a plain-language reason and one clear next step.",
+      },
+    ],
+  },
 };
 
-export function t(key, lang = "hi") {
-  return UI_STRINGS[lang]?.[key] ?? UI_STRINGS.hi[key] ?? key;
+let activeLang = "hi";
+try {
+  const saved = window.localStorage.getItem("nk_lang");
+  if (saved === "en" || saved === "hi") activeLang = saved;
+} catch {
+  // Ignore storage errors
+}
+
+export function t(key, lang) {
+  const code = lang || activeLang || "hi";
+  return UI_STRINGS[code]?.[key] ?? UI_STRINGS.hi[key] ?? key;
+}
+
+export function pickName(obj, lang) {
+  const code = lang || activeLang || "hi";
+  if (!obj) return "";
+  return code === "en" ? obj.name || obj.name_hi || "" : obj.name_hi || obj.name || "";
+}
+
+const LanguageContext = createContext({
+  lang: "hi",
+  setLang: () => {},
+  toggleLang: () => {},
+  tr: (hi) => hi,
+  t: (key) => t(key, "hi"),
+  pickName: (obj) => pickName(obj, "hi"),
+});
+
+export function LanguageProvider({ children }) {
+  const [lang, setLangState] = useState(activeLang);
+
+  const setLang = useCallback((next) => {
+    const valid = next === "en" ? "en" : "hi";
+    activeLang = valid;
+    setLangState(valid);
+    try {
+      window.localStorage.setItem("nk_lang", valid);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const toggleLang = useCallback(() => {
+    setLang(activeLang === "en" ? "hi" : "en");
+  }, [setLang]);
+
+  useEffect(() => {
+    activeLang = lang;
+    document.documentElement.lang = lang === "en" ? "en" : "hi";
+  }, [lang]);
+
+  const tr = useCallback((hi, en) => (lang === "en" ? en : hi), [lang]);
+  const tBound = useCallback((key) => t(key, lang), [lang]);
+  const pickNameBound = useCallback((obj) => pickName(obj, lang), [lang]);
+
+  return createElement(
+    LanguageContext.Provider,
+    {
+      value: {
+        lang,
+        setLang,
+        toggleLang,
+        tr,
+        t: tBound,
+        pickName: pickNameBound,
+      },
+    },
+    children,
+  );
+}
+
+export function useLang() {
+  return useContext(LanguageContext);
 }

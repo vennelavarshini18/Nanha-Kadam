@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AlertCircle, Check, X } from "lucide-react";
+import { useLang } from "../lib/i18n.js";
 
 export default function VoiceConfirmModal({
   transcript,
@@ -8,6 +9,7 @@ export default function VoiceConfirmModal({
   onConfirm,
   onCancel,
 }) {
+  const { tr } = useLang();
   const [weightKg, setWeightKg] = useState(
     extracted?.weight_kg != null ? String(extracted.weight_kg) : "",
   );
@@ -30,14 +32,14 @@ export default function VoiceConfirmModal({
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="voice-confirm-title">
       <div className="sheet-panel stack">
         <div className="row-between">
-          <h2 id="voice-confirm-title">बोलकर मिली जानकारी जांचें</h2>
-          <button type="button" className="icon-btn" onClick={onCancel} aria-label="बंद करें">
+          <h2 id="voice-confirm-title">{tr("बोलकर मिली जानकारी जांचें", "Verify Voice-Extracted Values")}</h2>
+          <button type="button" className="icon-btn" onClick={onCancel} aria-label={tr("बंद करें", "Close")}>
             <X size={20} aria-hidden="true" />
           </button>
         </div>
 
         <div className="card" style={{ background: "var(--bg-warm)", boxShadow: "none" }}>
-          <p className="muted">सुना गया:</p>
+          <p className="muted">{tr("सुना गया:", "Heard:")}</p>
           <p className="reason-text" style={{ marginTop: "2px" }}>
             “{transcript}”
           </p>
@@ -47,13 +49,16 @@ export default function VoiceConfirmModal({
           <div className="warning-box" style={{ display: "flex", gap: "8px", alignItems: "flex-start" }}>
             <AlertCircle size={18} style={{ flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
             <span style={{ fontSize: "14px", fontWeight: 600 }}>
-              पीले रंग वाले मान स्पष्ट नहीं मिले — कृपया जांचें या भरें।
+              {tr(
+                "पीले रंग वाले मान स्पष्ट नहीं मिले — कृपया जांचें या भरें।",
+                "Highlighted fields were unclear — please verify or enter.",
+              )}
             </span>
           </div>
         )}
 
         <label className="field">
-          <span>वजन (किग्रा)</span>
+          <span>{tr("वजन (किग्रा)", "Weight (kg)")}</span>
           <div className="input-wrap">
             <input
               type="number"
@@ -63,12 +68,12 @@ export default function VoiceConfirmModal({
               onChange={(e) => setWeightKg(e.target.value)}
               style={highlightStyle("weight_kg")}
             />
-            <span className="input-unit">किग्रा</span>
+            <span className="input-unit">{tr("किग्रा", "kg")}</span>
           </div>
         </label>
 
         <label className="field">
-          <span>लंबाई / ऊंचाई (सेमी)</span>
+          <span>{tr("लंबाई / ऊंचाई (सेमी)", "Length / Height (cm)")}</span>
           <div className="input-wrap">
             <input
               type="number"
@@ -78,13 +83,13 @@ export default function VoiceConfirmModal({
               onChange={(e) => setLenHtCm(e.target.value)}
               style={highlightStyle("len_ht_cm")}
             />
-            <span className="input-unit">सेमी</span>
+            <span className="input-unit">{tr("सेमी", "cm")}</span>
           </div>
         </label>
 
         {muacEligible && (
           <label className="field">
-            <span>MUAC (सेमी)</span>
+            <span>{tr("MUAC (सेमी)", "MUAC (cm)")}</span>
             <div className="input-wrap">
               <input
                 type="number"
@@ -94,7 +99,7 @@ export default function VoiceConfirmModal({
                 onChange={(e) => setMuacCm(e.target.value)}
                 style={highlightStyle("muac_cm")}
               />
-              <span className="input-unit">सेमी</span>
+              <span className="input-unit">{tr("सेमी", "cm")}</span>
             </div>
           </label>
         )}
@@ -105,7 +110,7 @@ export default function VoiceConfirmModal({
             checked={oedema}
             onChange={(e) => setOedema(e.target.checked)}
           />
-          <span>दोनों पैरों में सूजन है</span>
+          <span>{tr("दोनों पैरों में सूजन है", "Bilateral pitting oedema present")}</span>
         </label>
 
         <button
@@ -122,7 +127,7 @@ export default function VoiceConfirmModal({
           }
         >
           <Check size={18} aria-hidden="true" />
-          <span>पुष्टि करें और फ़ॉर्म में भरें</span>
+          <span>{tr("पुष्टि करें और फ़ॉर्म में भरें", "Confirm & Fill Form")}</span>
         </button>
       </div>
     </div>

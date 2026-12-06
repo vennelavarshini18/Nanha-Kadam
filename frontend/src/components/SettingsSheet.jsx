@@ -1,5 +1,5 @@
 import { RefreshCw, UserCheck, X } from "lucide-react";
-import { t } from "../lib/i18n.js";
+import { useLang } from "../lib/i18n.js";
 
 export default function SettingsSheet({
   open,
@@ -13,6 +13,7 @@ export default function SettingsSheet({
   onSwitchRole,
   onClose,
 }) {
+  const { lang, setLang, t } = useLang();
   if (!open) return null;
 
   return (
@@ -57,16 +58,21 @@ export default function SettingsSheet({
         <div className="stack">
           <strong>{t("languageLabel")}</strong>
           <div className="pill-row">
-            <button type="button" className="seg-btn active" style={{ padding: "8px 14px" }}>
+            <button
+              type="button"
+              className={`seg-btn ${lang === "hi" ? "active" : ""}`}
+              style={{ padding: "8px 14px" }}
+              onClick={() => setLang("hi")}
+            >
               {t("languageHi")}
             </button>
             <button
               type="button"
-              className="seg-btn"
-              disabled
-              style={{ padding: "8px 14px", opacity: 0.65, cursor: "not-allowed" }}
+              className={`seg-btn ${lang === "en" ? "active" : ""}`}
+              style={{ padding: "8px 14px" }}
+              onClick={() => setLang("en")}
             >
-              {t("languageEnSoon")}
+              {t("languageEn")}
             </button>
           </div>
         </div>

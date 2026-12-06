@@ -1,14 +1,21 @@
 import { useMemo, useState } from "react";
+import { useLang } from "../lib/i18n.js";
 
 const METRICS = [
-  { id: "weight_kg", label: "वजन (किग्रा)", unit: "किग्रा", color: "#0e6b64" },
-  { id: "len_ht_cm", label: "लंबाई (सेमी)", unit: "सेमी", color: "#1d4ed8" },
-  { id: "muac_cm", label: "MUAC (सेमी)", unit: "सेमी", color: "#9a5b04" },
+  { id: "weight_kg", label_hi: "वजन (किग्रा)", label_en: "Weight (kg)", unit_hi: "किग्रा", unit_en: "kg", color: "#0e6b64" },
+  { id: "len_ht_cm", label_hi: "लंबाई (सेमी)", label_en: "Length (cm)", unit_hi: "सेमी", unit_en: "cm", color: "#1d4ed8" },
+  { id: "muac_cm", label_hi: "MUAC (सेमी)", label_en: "MUAC (cm)", unit_hi: "सेमी", unit_en: "cm", color: "#9a5b04" },
 ];
 
 export default function GrowthChart({ measurements = [] }) {
+  const { lang, tr } = useLang();
   const [metric, setMetric] = useState("weight_kg");
-  const cfg = METRICS.find((m) => m.id === metric) || METRICS[0];
+  const rawCfg = METRICS.find((m) => m.id === metric) || METRICS[0];
+  const cfg = {
+    ...rawCfg,
+    label: lang === "en" ? rawCfg.label_en : rawCfg.label_hi,
+    unit: lang === "en" ? rawCfg.unit_en : rawCfg.unit_hi,
+  };
 
   const points = useMemo(() => {
     return [...measurements]
@@ -55,10 +62,10 @@ export default function GrowthChart({ measurements = [] }) {
   return (
     <div className="card stack">
       <div className="row-between">
-        <h3>वृद्धि ग्राफ</h3>
+        <h3>{tr("वृद्धि ग्राफ", "Growth Chart")}</h3>
         {points.length > 0 && (
           <span className="muted">
-            नवीनतम: {points[points.length - 1][metric]} {cfg.unit}
+            {tr("नवीनतम:", "Latest:")} {points[points.length - 1][metric]} {cfg.unit}
           </span>
         )}
       </div>
@@ -71,14 +78,14 @@ export default function GrowthChart({ measurements = [] }) {
             className={`seg-btn ${metric === m.id ? "active" : ""}`}
             onClick={() => setMetric(m.id)}
           >
-            {m.label.split(" ")[0]}
+            {(lang === "en" ? m.label_en : m.label_hi).split(" ")[0]}
           </button>
         ))}
       </div>
 
       {points.length === 0 ? (
         <p className="muted" style={{ textAlign: "center", padding: "16px 0" }}>
-          इस माप का ग्राफ उपलब्ध नहीं है।
+          {tr("इस माप का ग्राफ उपलब्ध नहीं है।", "No chart data available for this metric.")}
         </p>
       ) : (
         <svg
@@ -86,7 +93,7 @@ export default function GrowthChart({ measurements = [] }) {
           width="100%"
           height="150"
           role="img"
-          aria-label={`${cfg.label} वृद्धि ग्राफ`}
+          aria-label={tr(`${cfg.label} वृद्धि ग्राफ`, `${cfg.label} growth chart`)}
           style={{ display: "block", overflow: "visible" }}
         >
           <line x1={padX} y1={padY} x2={width - padX} y2={padY} stroke="#ebe6dc" strokeDasharray="4 4" />

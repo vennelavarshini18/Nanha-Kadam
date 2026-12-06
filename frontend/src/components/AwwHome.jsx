@@ -11,54 +11,59 @@ import {
   X,
 } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
+import { useLang } from "../lib/i18n.js";
 import { TIER_ORDER } from "../lib/riskEngine.js";
 
 const TIER_UI = {
-  RED: { label: "तुरंत देखें", Icon: AlertTriangle },
-  YELLOW: { label: "ध्यान दें", Icon: AlertCircle },
-  GREEN: { label: "ठीक है", Icon: CheckCircle2 },
+  RED: { label_hi: "तुरंत देखें", label_en: "Urgent", Icon: AlertTriangle },
+  YELLOW: { label_hi: "ध्यान दें", label_en: "Watch", Icon: AlertCircle },
+  GREEN: { label_hi: "ठीक है", label_en: "Healthy", Icon: CheckCircle2 },
 };
 
-function cleanDisplayReason(reason = "") {
-  return String(reason)
-    .replace(/\s*\((?:SAM|MAM|Oedema|Overdue|NORMAL)\)/gi, "")
-    .replace(/\bz-score\b/gi, "मानक स्कोर")
-    .trim();
+function cleanDisplayReason(reason = "", lang = "hi") {
+  let out = String(reason).replace(/\s*\((?:SAM|MAM|Oedema|Overdue|NORMAL)\)/gi, "");
+  if (lang !== "en") {
+    out = out.replace(/\bz-score\b/gi, "मानक स्कोर");
+  }
+  return out.trim();
 }
 
-function getHeroActionLabel(risk) {
+function getHeroActionLabel(risk, tr) {
   if (risk.action?.requires_referral || risk.tier === "RED") {
-    return "रेफरल बनाएँ";
+    return tr("रेफरल बनाएँ", "Create Referral");
   }
   if (risk.trigger === "FLATLINE" || risk.trigger === "SILENT_DROPOFF" || risk.ageMode === "HOME_VISIT") {
-    return "घर जाकर माप लें";
+    return tr("घर जाकर माप लें", "Visit & Measure");
   }
   if (risk.tier === "YELLOW") {
-    return "दोबारा माप लें";
+    return tr("दोबारा माप लें", "Re-measure");
   }
-  return "माप दर्ज करें";
+  return tr("माप दर्ज करें", "Record Measurement");
 }
 
 function TierIndicator({ tier, forcePill = false }) {
+  const { lang } = useLang();
   const info = TIER_UI[tier] || TIER_UI.GREEN;
+  const label = lang === "en" ? info.label_en : info.label_hi;
   const Icon = info.Icon;
   if (forcePill || tier === "RED") {
     return (
       <span className={`tier-pill tier-${tier}`}>
         <Icon size={15} aria-hidden="true" />
-        <span>{info.label}</span>
+        <span>{label}</span>
       </span>
     );
   }
   return (
     <span className={`tier-inline tier-inline-${tier}`}>
       <Icon size={15} aria-hidden="true" />
-      <span>{info.label}</span>
+      <span>{label}</span>
     </span>
   );
 }
 
 function WeightTrend({ latestMeas, prevMeas }) {
+  const { tr } = useLang();
   if (!latestMeas) return null;
   const delta =
     prevMeas && typeof prevMeas.weight_kg === "number"
@@ -66,17 +71,17 @@ function WeightTrend({ latestMeas, prevMeas }) {
       : null;
 
   let TrendIcon = Minus;
-  let trendLabel = "वजन →";
+  let trendLabel = tr("वजन →", "Wt →");
   let trendColor = "var(--text-muted)";
 
   if (delta !== null) {
     if (delta > 0.1) {
       TrendIcon = TrendingUp;
-      trendLabel = "वजन ↑";
+      trendLabel = tr("वजन ↑", "Wt ↑");
       trendColor = "var(--tier-green)";
     } else if (delta < -0.05) {
       TrendIcon = TrendingDown;
-      trendLabel = "वजन ↓";
+      trendLabel = tr("वजन ↓", "Wt ↓");
       trendColor = "var(--tier-red)";
     }
   }
@@ -102,6 +107,7 @@ export default function AwwHome({
   onOpenMeasure,
   onRefresh,
 }) {
+  const { lang, tr, pickName } = useLang();
   const [localTab, setLocalTab] = useState("QUEUE");
   const tab = activeTab ?? localTab;
   const setTab = onTabChange ?? setLocalTab;
@@ -112,14 +118,14 @@ export default function AwwHome({
   const [allFilter, setAllFilter] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
 
-  const todayHindi = useMemo(
+  const todayDisplay = useMemo(
     () =>
-      new Date().toLocaleDateString("hi-IN", {
+      new Date().toLocaleDateString(lang === "en" ? "en-IN" : "hi-IN", {
         weekday: "long",
         day: "numeric",
         month: "long",
       }),
-    [],
+    [lang],
   );
 
   const topThree = useMemo(() => {
@@ -264,15 +270,26 @@ export default function AwwHome({
 
       const alertSuffix =
         alertRows.length > 0
-          ? ` · ${alertRows.length} बच्चों के लिए कल सुबह गृह भेंट अलर्ट बना`
+          ? tr(
+              ` · ${alertRows.length} बच्चों के लिए कल सुबह गृह भेंट अलर्ट बना`,
+              ` · ${alertRows.length} home-visit alert(s) scheduled for tomorrow`,
+            )
           : "";
       setRollSavedMsg(
-        `शाबाश! उपस्थिति सहेजी गई (${centreList.length - absentIds.size} उपस्थित, ${absentIds.size} अनुपस्थित)${alertSuffix}`,
+        tr(
+          `शाबाश! उपस्थिति सहेजी गई (${centreList.length - absentIds.size} उपस्थित, ${absentIds.size} अनुपस्थित)${alertSuffix}`,
+          `Saved! Attendance recorded (${centreList.length - absentIds.size} present, ${absentIds.size} absent)${alertSuffix}`,
+        ),
       );
       await onRefresh();
     } catch (err) {
       console.error("Failed to save roll call:", err);
-      setRollSavedMsg("उपस्थिति सहेजने में समस्या आई। कृपया फिर कोशिश करें।");
+      setRollSavedMsg(
+        tr(
+          "उपस्थिति सहेजने में समस्या आई। कृपया फिर कोशिश करें।",
+          "Could not save attendance. Please try again.",
+        ),
+      );
     } finally {
       setRollSaving(false);
     }
@@ -286,12 +303,14 @@ export default function AwwHome({
     return (
       <section className="stack" aria-labelledby="today-title">
         <div>
-          <p className="muted">नमस्ते · {todayHindi}</p>
+          <p className="muted">
+            {tr("नमस्ते", "Namaste")} · {todayDisplay}
+          </p>
           <div className="row-between" style={{ marginTop: "2px" }}>
             <h1 id="today-title" className="page-title">
-              आज के 3 काम
+              {tr("आज के 3 काम", "Today's Top 3 Actions")}
             </h1>
-            <span className="muted">0/3 पूरे</span>
+            <span className="muted">{tr("0/3 पूरे", "0/3 done")}</span>
           </div>
         </div>
 
@@ -299,33 +318,37 @@ export default function AwwHome({
           <article className="hero-card">
             <TierIndicator tier={hero.risk.tier} forcePill />
             <div>
-              <h2 style={{ fontSize: "22px" }}>
-                {hero.child.name_hi || hero.child.name}
-              </h2>
+              <h2 style={{ fontSize: "22px" }}>{pickName(hero.child)}</h2>
               <p className="muted">
-                {hero.risk.ageMonths} माह · {hero.child.sex === "F" ? "बालिका" : "बालक"}
+                {hero.risk.ageMonths} {tr("माह", "mo")} ·{" "}
+                {hero.child.sex === "F" ? tr("बालिका", "Girl") : tr("बालक", "Boy")}
               </p>
             </div>
-            <p className="reason-text reason-clamp">{cleanDisplayReason(hero.risk.reasonHi)}</p>
+            <p className="reason-text reason-clamp">
+              {cleanDisplayReason(
+                lang === "en" ? hero.risk.reasonEn : hero.risk.reasonHi,
+                lang,
+              )}
+            </p>
             <button
               type="button"
               className="primary-btn"
               onClick={() => onOpenMeasure(hero.child.child_id)}
             >
-              {getHeroActionLabel(hero.risk)}
+              {getHeroActionLabel(hero.risk, tr)}
             </button>
             <button
               type="button"
               className="text-link-btn"
               onClick={() => onSelectChild(hero.child.child_id)}
             >
-              पूरा विवरण
+              {tr("पूरा विवरण", "Full Timeline")}
             </button>
           </article>
         ) : (
           <div className="card" style={{ textAlign: "center", padding: "32px 16px" }}>
             <p className="reason-text" style={{ fontWeight: 600 }}>
-              शाबाश! आज के सभी काम पूरे हो गए
+              {tr("शाबाश! आज के सभी काम पूरे हो गए", "Great job! All actions for today are complete")}
             </p>
           </div>
         )}
@@ -333,7 +356,7 @@ export default function AwwHome({
         {rest.length > 0 && (
           <div className="grouped-list">
             {rest.map(({ child, risk }) => {
-              const displayName = child.name_hi || child.name;
+              const displayName = pickName(child);
               return (
                 <button
                   key={child.child_id}
@@ -347,7 +370,7 @@ export default function AwwHome({
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <strong style={{ display: "block", fontSize: "18px" }}>{displayName}</strong>
                     <span className="muted reason-clamp-2" style={{ marginTop: "2px" }}>
-                      {cleanDisplayReason(risk.reasonHi)}
+                      {cleanDisplayReason(lang === "en" ? risk.reasonEn : risk.reasonHi, lang)}
                     </span>
                   </span>
                   <ChevronRight size={20} color="#5c6670" aria-hidden="true" />
@@ -362,7 +385,7 @@ export default function AwwHome({
           className="quiet-link-btn"
           onClick={() => setTab("ALL")}
         >
-          सभी बच्चे देखें ({evaluatedChildren.length})
+          {tr(`सभी बच्चे देखें (${evaluatedChildren.length})`, `View All Children (${evaluatedChildren.length})`)}
         </button>
       </section>
     );
@@ -375,10 +398,10 @@ export default function AwwHome({
       <section className="stack" style={{ paddingBottom: "76px" }} aria-labelledby="centre-title">
         <div>
           <h1 id="centre-title" className="page-title">
-            केंद्र उपस्थिति
+            {tr("केंद्र उपस्थिति", "Centre Roll-Call")}
           </h1>
           <p className="muted" style={{ fontWeight: 600, color: "var(--text-high-contrast)" }}>
-            {presentCount} उपस्थित · {absentIds.size} अनुपस्थित
+            {presentCount} {tr("उपस्थित", "Present")} · {absentIds.size} {tr("अनुपस्थित", "Absent")}
           </p>
         </div>
 
@@ -402,23 +425,25 @@ export default function AwwHome({
                 onClick={() => toggleAbsent(child.child_id)}
               >
                 <strong style={{ fontSize: "16px", lineHeight: 1.25 }}>
-                  {child.name_hi || child.name}
+                  {pickName(child)}
                 </strong>
                 <span className="chip-status">
                   {isAbsent ? (
                     <>
                       <X size={14} aria-hidden="true" />
-                      <span>अनुपस्थित</span>
+                      <span>{tr("अनुपस्थित", "Absent")}</span>
                     </>
                   ) : (
                     <>
                       <Check size={14} aria-hidden="true" />
-                      <span>उपस्थित</span>
+                      <span>{tr("उपस्थित", "Present")}</span>
                     </>
                   )}
                 </span>
                 {missedDays >= 4 && (
-                  <span className="missed-tag">{missedDays} दिन गायब</span>
+                  <span className="missed-tag">
+                    {missedDays} {tr("दिन गायब", "days missed")}
+                  </span>
                 )}
               </button>
             );
@@ -433,8 +458,11 @@ export default function AwwHome({
             disabled={rollSaving || centreList.length === 0}
           >
             {rollSaving
-              ? "सहेजा जा रहा है..."
-              : `उपस्थिति सहेजें (${absentIds.size} अनुपस्थित)`}
+              ? tr("सहेजा जा रहा है...", "Saving...")
+              : tr(
+                  `उपस्थिति सहेजें (${absentIds.size} अनुपस्थित)`,
+                  `Save Attendance (${absentIds.size} absent)`,
+                )}
           </button>
         </div>
       </section>
@@ -446,12 +474,14 @@ export default function AwwHome({
     return (
       <section className="stack" aria-labelledby="home-visit-title">
         <h1 id="home-visit-title" className="page-title">
-          गृह भ्रमण (0-3 वर्ष)
+          {tr("गृह भ्रमण (0-3 वर्ष)", "Home Visits (0–3 yrs)")}
         </h1>
 
         {homeVisitList.length === 0 ? (
           <div className="card" style={{ textAlign: "center", padding: "32px 16px" }}>
-            <p className="reason-text">अभी कोई गृह भ्रमण बाकी नहीं है।</p>
+            <p className="reason-text">
+              {tr("अभी कोई गृह भ्रमण बाकी नहीं है।", "No home visits pending right now.")}
+            </p>
           </div>
         ) : (
           <div className="grouped-list">
@@ -464,12 +494,12 @@ export default function AwwHome({
               >
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span className="row-between">
-                    <strong style={{ fontSize: "18px" }}>{child.name_hi || child.name}</strong>
+                    <strong style={{ fontSize: "18px" }}>{pickName(child)}</strong>
                     <TierIndicator tier={risk.tier} />
                   </span>
                   <span className="row-between" style={{ marginTop: "4px" }}>
                     <span className="muted reason-clamp-2" style={{ flex: 1 }}>
-                      {cleanDisplayReason(risk.reasonHi)}
+                      {cleanDisplayReason(lang === "en" ? risk.reasonEn : risk.reasonHi, lang)}
                     </span>
                     <WeightTrend latestMeas={risk.latestMeas} prevMeas={risk.prevMeas} />
                   </span>
@@ -488,10 +518,10 @@ export default function AwwHome({
     <section className="stack" aria-labelledby="list-title">
       <div className="row-between">
         <h1 id="list-title" className="page-title">
-          सभी बच्चे ({evaluatedChildren.length})
+          {tr(`सभी बच्चे (${evaluatedChildren.length})`, `All Children (${evaluatedChildren.length})`)}
         </h1>
         <button type="button" className="text-link-btn" onClick={() => setTab("QUEUE")}>
-          आज पर वापस
+          {tr("आज पर वापस", "Back to Today")}
         </button>
       </div>
 
@@ -499,17 +529,17 @@ export default function AwwHome({
         <input
           type="search"
           className="plain-input"
-          placeholder="बच्चे का नाम खोजें..."
+          placeholder={tr("बच्चे का नाम खोजें...", "Search child name...")}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          aria-label="बच्चे का नाम खोजें"
+          aria-label={tr("बच्चे का नाम खोजें", "Search child name")}
         />
-        <div className="segmented-bar" role="tablist" aria-label="स्थिति फ़िल्टर">
+        <div className="segmented-bar" role="tablist" aria-label={tr("स्थिति फ़िल्टर", "Status filter")}>
           {[
-            { id: "ALL", label: "सभी" },
-            { id: "RED", label: "तुरंत" },
-            { id: "YELLOW", label: "सलाह" },
-            { id: "GREEN", label: "ठीक" },
+            { id: "ALL", label: tr("सभी", "All") },
+            { id: "RED", label: tr("तुरंत", "Urgent") },
+            { id: "YELLOW", label: tr("सलाह", "Watch") },
+            { id: "GREEN", label: tr("ठीक", "OK") },
           ].map((f) => (
             <button
               key={f.id}
@@ -527,7 +557,7 @@ export default function AwwHome({
 
       {filteredAll.length === 0 ? (
         <div className="card" style={{ textAlign: "center", padding: "32px 16px" }}>
-          <p className="reason-text">कोई बच्चा नहीं मिला।</p>
+          <p className="reason-text">{tr("कोई बच्चा नहीं मिला।", "No children found.")}</p>
         </div>
       ) : (
         <div className="grouped-list">
@@ -540,11 +570,12 @@ export default function AwwHome({
             >
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span className="row-between">
-                  <strong style={{ fontSize: "18px" }}>{child.name_hi || child.name}</strong>
+                  <strong style={{ fontSize: "18px" }}>{pickName(child)}</strong>
                   <TierIndicator tier={risk.tier} />
                 </span>
                 <span className="muted reason-clamp-2" style={{ marginTop: "2px" }}>
-                  {risk.ageMonths} माह · {cleanDisplayReason(risk.reasonHi)}
+                  {risk.ageMonths} {tr("माह", "mo")} ·{" "}
+                  {cleanDisplayReason(lang === "en" ? risk.reasonEn : risk.reasonHi, lang)}
                 </span>
               </span>
               <ChevronRight size={20} color="#5c6670" aria-hidden="true" />

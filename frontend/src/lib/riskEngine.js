@@ -245,19 +245,33 @@ export function validateMeasurementPlausibility(
   { weight_kg, len_ht_cm, muac_cm },
   prevMeas,
   ageMonths,
+  lang = "hi",
 ) {
   const warnings = [];
   const errors = [];
+  const isEn = lang === "en";
 
   if (!Number.isFinite(weight_kg) || weight_kg < 1.0 || weight_kg > 35.0) {
-    errors.push("वजन 1.0 से 35.0 किग्रा के बीच होना चाहिए।");
+    errors.push(
+      isEn
+        ? "Weight must be between 1.0 and 35.0 kg."
+        : "वजन 1.0 से 35.0 किग्रा के बीच होना चाहिए।",
+    );
   }
   if (!Number.isFinite(len_ht_cm) || len_ht_cm < 40.0 || len_ht_cm > 130.0) {
-    errors.push("लंबाई/ऊंचाई 40.0 से 130.0 सेमी के बीच होनी चाहिए।");
+    errors.push(
+      isEn
+        ? "Length/height must be between 40.0 and 130.0 cm."
+        : "लंबाई/ऊंचाई 40.0 से 130.0 सेमी के बीच होनी चाहिए।",
+    );
   }
   if (ageMonths >= 6 && muac_cm !== null && muac_cm !== undefined && muac_cm !== "") {
     if (!Number.isFinite(muac_cm) || muac_cm < 7.0 || muac_cm > 25.0) {
-      errors.push("MUAC 7.0 से 25.0 सेमी के बीच होना चाहिए।");
+      errors.push(
+        isEn
+          ? "MUAC must be between 7.0 and 25.0 cm."
+          : "MUAC 7.0 से 25.0 सेमी के बीच होना चाहिए।",
+      );
     }
   }
 
@@ -265,7 +279,9 @@ export function validateMeasurementPlausibility(
     if (Number.isFinite(len_ht_cm) && typeof prevMeas.len_ht_cm === "number") {
       if (len_ht_cm < prevMeas.len_ht_cm - 0.5) {
         warnings.push(
-          `पिछली लंबाई (${prevMeas.len_ht_cm} सेमी) से कम दर्ज हुई है (${len_ht_cm} सेमी)। क्या आपने सही नापा?`,
+          isEn
+            ? `Recorded length (${len_ht_cm} cm) is less than previous (${prevMeas.len_ht_cm} cm). Did you measure correctly?`
+            : `पिछली लंबाई (${prevMeas.len_ht_cm} सेमी) से कम दर्ज हुई है (${len_ht_cm} सेमी)। क्या आपने सही नापा?`,
         );
       }
     }
@@ -273,11 +289,15 @@ export function validateMeasurementPlausibility(
       const diff = weight_kg - prevMeas.weight_kg;
       if (diff > 2.0) {
         warnings.push(
-          `एक चक्र में वजन ${diff.toFixed(1)} किग्रा बढ़ा है (${prevMeas.weight_kg} → ${weight_kg} किग्रा)। क्या आपने सही नापा?`,
+          isEn
+            ? `Weight increased by ${diff.toFixed(1)} kg in one cycle (${prevMeas.weight_kg} → ${weight_kg} kg). Did you measure correctly?`
+            : `एक चक्र में वजन ${diff.toFixed(1)} किग्रा बढ़ा है (${prevMeas.weight_kg} → ${weight_kg} किग्रा)। क्या आपने सही नापा?`,
         );
       } else if (diff < -1.5) {
         warnings.push(
-          `वजन अचानक ${Math.abs(diff).toFixed(1)} किग्रा घटा है। कृपया दोबारा जांचें।`,
+          isEn
+            ? `Weight dropped suddenly by ${Math.abs(diff).toFixed(1)} kg. Please re-check.`
+            : `वजन अचानक ${Math.abs(diff).toFixed(1)} किग्रा घटा है। कृपया दोबारा जांचें।`,
         );
       }
     }
@@ -342,6 +362,7 @@ export function evaluateChildRisk({
   let l1Class = "NORMAL";
   let trigger = "ROUTINE";
   let reasonHi = "वजन और वृद्धि सामान्य दायरे में हैं।";
+  let reasonEn = "Weight and growth are within normal range.";
 
   if (latest) {
     const muac = latest.muac_cm;
@@ -356,6 +377,11 @@ export function evaluateChildRisk({
         : typeof muac === "number" && muac < 11.5
           ? `MUAC ${muac} सेमी (< 11.5 सेमी) — गंभीर तीव्र कुपोषण।`
           : `वजन-लंबाई मानक स्कोर (${zWfh}) -3 से नीचे है — गंभीर कुपोषण।`;
+      reasonEn = oedema
+        ? "Bilateral pitting oedema detected — severe acute malnutrition sign."
+        : typeof muac === "number" && muac < 11.5
+          ? `MUAC ${muac} cm (< 11.5 cm) — severe acute malnutrition.`
+          : `Weight-for-height z-score (${zWfh}) is below -3 SD — severe acute malnutrition.`;
     } else if ((typeof muac === "number" && muac < 12.5) || (typeof zWfh === "number" && zWfh < -2.0)) {
       l1Class = "MAM";
       trigger = typeof muac === "number" && muac < 12.5 ? "MAM_MUAC" : "MAM_WHZ";
@@ -363,6 +389,10 @@ export function evaluateChildRisk({
         typeof muac === "number" && muac < 12.5
           ? `MUAC ${muac} सेमी (11.5–12.5 सेमी) — मध्यम कुपोषण।`
           : `वजन-लंबाई मानक स्कोर (${zWfh}) -2 से नीचे है — मध्यम कुपोषण।`;
+      reasonEn =
+        typeof muac === "number" && muac < 12.5
+          ? `MUAC ${muac} cm (11.5–12.5 cm) — moderate acute malnutrition.`
+          : `Weight-for-height z-score (${zWfh}) is below -2 SD — moderate acute malnutrition.`;
     }
   }
 
@@ -437,22 +467,40 @@ export function evaluateChildRisk({
     if (l2Flags.includes("FLATLINE")) {
       trigger = "FLATLINE";
       reasonHi = `पिछले दो मापों में वजन नहीं बढ़ा (${prev.weight_kg} → ${latest.weight_kg} किग्रा)।`;
+      reasonEn = `Weight has flatlined across the last 2 weighings (${prev.weight_kg} → ${latest.weight_kg} kg).`;
     } else if (l2Flags.includes("SILENT_DROPOFF")) {
       trigger = "SILENT_DROPOFF";
       reasonHi = "परिवार ने पोषाहार (THR) नहीं लिया और हाल में बीमारी/टीका छूटा है।";
+      reasonEn = "Family missed THR along with recent illness or overdue vaccination.";
     } else if (l2Flags.includes("HCM_DROPOFF")) {
       trigger = "HCM_DROPOFF";
       reasonHi = "बच्चा केंद्र से लगातार 4+ दिन अनुपस्थित रहा है (गर्म भोजन छूटा)।";
+      reasonEn = "Child has been absent from the centre for 4+ days (missed hot cooked meals).";
     } else if (l2Flags.includes("MISSED_VACCINE")) {
       trigger = "MISSED_VACCINE";
       reasonHi = "टीकाकरण समय से बकाया है।";
+      reasonEn = "Scheduled immunisation is overdue.";
     } else if (l3.topReasons.length > 0) {
       trigger = "EARLY_DRIFT";
       reasonHi = l3.topReasons[0].reason_hi;
+      reasonEn = `Early growth drift signal (${l3.topReasons[0].feature.replace(/_/g, " ")}).`;
     }
   }
 
   const action = selectAction(ageBand, tier, trigger);
+  const actionEn = {
+    ...action,
+    action_title_en:
+      action.action_title_en ||
+      (tier === "RED"
+        ? "Refer to NRC immediately"
+        : tier === "YELLOW"
+          ? "Conduct home visit & nutrition counselling"
+          : "Continue routine growth monitoring"),
+    action_detail_en:
+      action.action_detail_en ||
+      "Continue regular monthly growth monitoring and family nutrition counselling.",
+  };
   const forecastWeeks = forecastWeeksToMam(measurements);
 
   return {
@@ -471,7 +519,8 @@ export function evaluateChildRisk({
     tier,
     trigger,
     reasonHi,
-    action,
+    reasonEn,
+    action: actionEn,
   };
 }
 

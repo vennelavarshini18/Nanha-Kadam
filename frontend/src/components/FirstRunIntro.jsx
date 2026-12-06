@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { ClipboardCheck, HeartHandshake, Mic } from "lucide-react";
-import { t } from "../lib/i18n.js";
+import { useLang } from "../lib/i18n.js";
 
 const CARD_ICONS = [HeartHandshake, Mic, ClipboardCheck];
 
 export default function FirstRunIntro({ onDone }) {
+  const { t } = useLang();
   const [step, setStep] = useState(0);
   const cards = t("introCards");
   const current = cards[step];

@@ -9,8 +9,9 @@ import {
   Users,
 } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
+import { useLang } from "../lib/i18n.js";
 
-const WARD_LABELS = {
+const WARD_LABELS_HI = {
   ward_1: "वार्ड 1",
   ward_2: "वार्ड 2",
   ward_3: "वार्ड 3",
@@ -18,12 +19,20 @@ const WARD_LABELS = {
   ward_5: "वार्ड 5",
 };
 
-const REF_STATUS_HI = {
-  OPEN: "पुष्टि बाकी",
-  GENERATED: "पर्ची बनी",
-  SENT: "भेजा गया",
-  ADMITTED: "भर्ती पुष्ट",
-  DISCHARGED: "छुट्टी पूर्ण",
+const WARD_LABELS_EN = {
+  ward_1: "Ward 1",
+  ward_2: "Ward 2",
+  ward_3: "Ward 3",
+  ward_4: "Ward 4",
+  ward_5: "Ward 5",
+};
+
+const REF_STATUS_LABEL = {
+  OPEN: { hi: "पुष्टि बाकी", en: "Unconfirmed" },
+  GENERATED: { hi: "पर्ची बनी", en: "Generated" },
+  SENT: { hi: "भेजा गया", en: "Sent" },
+  ADMITTED: { hi: "भर्ती पुष्ट", en: "Admitted" },
+  DISCHARGED: { hi: "छुट्टी पूर्ण", en: "Discharged" },
 };
 
 export default function SupervisorDashboard({
@@ -35,6 +44,8 @@ export default function SupervisorDashboard({
   onSelectChild,
   onRefresh,
 }) {
+  const { lang, tr, pickName } = useLang();
+  const WARD_LABELS = lang === "en" ? WARD_LABELS_EN : WARD_LABELS_HI;
   const [supTab, setSupTab] = useState("SECTOR");
   const [selectedWard, setSelectedWard] = useState("ward_3");
   const [updatingRefId, setUpdatingRefId] = useState(null);
@@ -91,7 +102,7 @@ export default function SupervisorDashboard({
       const awwTrained = aww ? aww.training_status === "COMPLETED" || Boolean(aww.abhyas_completed) : g.wardId !== "ward_5";
       return { ...g, driftPct, clusterFlag, thrStockout, awwTrained, aww };
     });
-  }, [evaluatedChildren, thrStock, users]);
+  }, [evaluatedChildren, thrStock, users, WARD_LABELS]);
 
   const dqIssues = useMemo(() => {
     const shrinking = [];
@@ -107,7 +118,7 @@ export default function SupervisorDashboard({
         ) {
           shrinking.push({
             childId: item.child.child_id,
-            name: item.child.name_hi || item.child.name,
+            name: pickName(item.child),
             wardId: item.child.ward_id,
             prevCm: meas[i - 1].len_ht_cm,
             currCm: meas[i].len_ht_cm,
@@ -116,7 +127,7 @@ export default function SupervisorDashboard({
       }
     }
     return shrinking;
-  }, [evaluatedChildren, detailsMap]);
+  }, [evaluatedChildren, detailsMap, pickName]);
 
   const thrSummary = useMemo(() => {
     let stockout = 0;
@@ -181,7 +192,10 @@ export default function SupervisorDashboard({
   }
 
   async function handleCopyBmoDraft(w) {
-    const text = `आदरणीय चिकित्सा अधिकारी (BMO), ${w.label} में इस सप्ताह ${w.earlyDrift} बच्चों (${w.driftPct}%) में शुरुआती पोषण गिरावट का संभावित क्लस्टर संकेत देखा गया है (थ्रेशोल्ड 15% से अधिक)। कृपया निरीक्षण एवं पोषण सहायता हेतु निर्देश दें।`;
+    const text = tr(
+      `आदरणीय चिकित्सा अधिकारी (BMO), ${w.label} में इस सप्ताह ${w.earlyDrift} बच्चों (${w.driftPct}%) में शुरुआती पोषण गिरावट का संभावित क्लस्टर संकेत देखा गया है (थ्रेशोल्ड 15% से अधिक)। कृपया निरीक्षण एवं पोषण सहायता हेतु निर्देश दें।`,
+      `Respected Block Medical Officer (BMO), a possible cluster signal of early growth drift was observed in ${w.label} this week (${w.earlyDrift} children, ${w.driftPct}%, above the 15% threshold). Kindly review for supportive supervision.`,
+    );
     try {
       await navigator.clipboard.writeText(text);
       setCopiedBmo(true);
@@ -201,9 +215,14 @@ export default function SupervisorDashboard({
     <section className="stack" style={{ paddingBottom: "48px" }} aria-labelledby="sup-title">
       <div>
         <h1 id="sup-title" className="page-title">
-          मुख्य सेविका डैशबोर्ड
+          {tr("मुख्य सेविका डैशबोर्ड", "Mukhya Sevika Dashboard")}
         </h1>
-        <p className="muted">सैंपल ग्राम · 5 वार्ड · {totalNonScripted} बच्चे · नमूना डेटा</p>
+        <p className="muted">
+          {tr(
+            `सैंपल ग्राम · 5 वार्ड · ${totalNonScripted} बच्चे · नमूना डेटा`,
+            `Sample Gram · 5 Wards · ${totalNonScripted} Children · Synthetic Data`,
+          )}
+        </p>
       </div>
 
       {/* Unconfirmed NRC Banner */}
@@ -211,17 +230,25 @@ export default function SupervisorDashboard({
         <div className="hero-card" style={{ background: "#fef2f2" }}>
           <span className="tier-pill tier-RED">
             <AlertTriangle size={14} aria-hidden="true" />
-            <span>{openReferrals.length} NRC रेफरल भर्ती की पुष्टि बाकी</span>
+            <span>
+              {tr(
+                `${openReferrals.length} NRC रेफरल भर्ती की पुष्टि बाकी`,
+                `${openReferrals.length} NRC referral(s) awaiting admission confirmation`,
+              )}
+            </span>
           </span>
           <p className="reason-text">
-            एनआरसी भेजे गए बच्चों की अस्पताल में भर्ती की पुष्टि अभी लंबित है।
+            {tr(
+              "एनआरसी भेजे गए बच्चों की अस्पताल में भर्ती की पुष्टि अभी लंबित है।",
+              "Admission confirmation at the NRC facility is still pending for referred children.",
+            )}
           </p>
           <button
             type="button"
             className="primary-btn"
             onClick={() => setSupTab("REFERRALS")}
           >
-            रेफरल स्थिति देखें
+            {tr("रेफरल स्थिति देखें", "View Referral Status")}
           </button>
         </div>
       )}
@@ -236,7 +263,7 @@ export default function SupervisorDashboard({
         >
           <span className="muted" style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
             <ClipboardCheck size={16} color="var(--tier-red)" aria-hidden="true" />
-            <span>खुले NRC रेफरल</span>
+            <span>{tr("खुले NRC रेफरल", "Open NRC Referrals")}</span>
           </span>
           <strong style={{ fontSize: "24px" }}>{openReferrals.length}</strong>
         </button>
@@ -249,7 +276,7 @@ export default function SupervisorDashboard({
         >
           <span className="muted" style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
             <PackageX size={16} color="var(--tier-yellow)" aria-hidden="true" />
-            <span>THR स्टॉकआउट वार्ड</span>
+            <span>{tr("THR स्टॉकआउट वार्ड", "THR Stockout Wards")}</span>
           </span>
           <strong style={{ fontSize: "24px" }}>{stockoutWardCount}</strong>
         </button>
@@ -262,7 +289,7 @@ export default function SupervisorDashboard({
         >
           <span className="muted" style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
             <Users size={16} color="var(--brand-primary)" aria-hidden="true" />
-            <span>प्रशिक्षण तैयारी</span>
+            <span>{tr("प्रशिक्षण तैयारी", "Training Readiness")}</span>
           </span>
           <strong style={{ fontSize: "24px" }}>
             {trainedCount}/{wardStats.length}
@@ -279,7 +306,7 @@ export default function SupervisorDashboard({
           className={`seg-btn ${supTab === "SECTOR" ? "active" : ""}`}
           onClick={() => setSupTab("SECTOR")}
         >
-          वार्ड सारांश
+          {tr("वार्ड सारांश", "Ward Summary")}
         </button>
         <button
           type="button"
@@ -288,7 +315,7 @@ export default function SupervisorDashboard({
           className={`seg-btn ${supTab === "REFERRALS" ? "active" : ""}`}
           onClick={() => setSupTab("REFERRALS")}
         >
-          NRC ट्रैक ({referrals.length})
+          {tr(`NRC ट्रैक (${referrals.length})`, `NRC Track (${referrals.length})`)}
         </button>
         <button
           type="button"
@@ -297,7 +324,7 @@ export default function SupervisorDashboard({
           className={`seg-btn ${supTab === "DQ_THR" ? "active" : ""}`}
           onClick={() => setSupTab("DQ_THR")}
         >
-          डेटा व THR
+          {tr("डेटा व THR", "DQ & THR")}
         </button>
       </div>
 
@@ -306,8 +333,8 @@ export default function SupervisorDashboard({
           {/* 5-Ward Early Drift Inline SVG Bar Chart with 15% Threshold */}
           <div className="card stack">
             <div className="row-between">
-              <h3>वार्ड-वार शुरुआती गिरावट दर</h3>
-              <span className="muted">सीमा: 15%</span>
+              <h3>{tr("वार्ड-वार शुरुआती गिरावट दर", "Early-Drift Rate by Ward")}</h3>
+              <span className="muted">{tr("सीमा: 15%", "Threshold: 15%")}</span>
             </div>
 
             <svg
@@ -315,7 +342,7 @@ export default function SupervisorDashboard({
               width="100%"
               height="180"
               role="img"
-              aria-label="5 वार्ड शुरुआती गिरावट दर बार चार्ट"
+              aria-label={tr("5 वार्ड शुरुआती गिरावट दर बार चार्ट", "5-Ward early drift bar chart")}
             >
               <line
                 x1="28"
@@ -327,7 +354,7 @@ export default function SupervisorDashboard({
                 strokeDasharray="5 4"
               />
               <text x={chartW - 14} y={thresholdY - 5} textAnchor="end" fontSize="10" fill="#b91c1c" fontWeight="700">
-                15% सीमा
+                {tr("15% सीमा", "15% limit")}
               </text>
 
               {wardStats.map((w, idx) => {
@@ -373,11 +400,16 @@ export default function SupervisorDashboard({
               <div className="action-box stack" style={{ background: "#fef2f2", borderColor: "#fecaca" }}>
                 <span className="tier-pill tier-RED">
                   <AlertTriangle size={14} aria-hidden="true" />
-                  <span>संभावित क्लस्टर संकेत</span>
+                  <span>{tr("संभावित क्लस्टर संकेत", "Possible Cluster Signal")}</span>
                 </span>
                 <p className="reason-text">
                   {clusterWards
-                    .map((w) => `${w.label}: ${w.earlyDrift} बच्चे (${w.driftPct}%) शुरुआती गिरावट`)
+                    .map((w) =>
+                      tr(
+                        `${w.label}: ${w.earlyDrift} बच्चे (${w.driftPct}%) शुरुआती गिरावट`,
+                        `${w.label}: ${w.earlyDrift} children (${w.driftPct}%) early drift`,
+                      ),
+                    )
                     .join(" · ")}
                 </p>
                 <button
@@ -387,7 +419,11 @@ export default function SupervisorDashboard({
                   style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
                 >
                   <Copy size={16} aria-hidden="true" />
-                  <span>{copiedBmo ? "BMO संदेश कॉपी हुआ" : "BMO संदेश कॉपी करें"}</span>
+                  <span>
+                    {copiedBmo
+                      ? tr("BMO संदेश कॉपी हुआ", "BMO Draft Copied")
+                      : tr("BMO संदेश कॉपी करें", "Copy BMO Message")}
+                  </span>
                 </button>
               </div>
             )}
@@ -397,12 +433,19 @@ export default function SupervisorDashboard({
           {activeWard && (
             <div className="card stack">
               <div className="row-between">
-                <h3>{activeWard.label} — प्राथमिकता सूची</h3>
+                <h3>
+                  {activeWard.label} — {tr("प्राथमिकता सूची", "Priority List")}
+                </h3>
                 {activeWard.clusterFlag ? (
-                  <span className="tier-pill tier-RED">संभावित क्लस्टर संकेत: {activeWard.driftPct}%</span>
+                  <span className="tier-pill tier-RED">
+                    {tr("संभावित क्लस्टर संकेत:", "Possible Cluster Signal:")} {activeWard.driftPct}%
+                  </span>
                 ) : (
                   <span className="info-pill">
-                    कुल {activeWard.total} · लाल {activeWard.red} · पीला {activeWard.yellow}
+                    {tr(
+                      `कुल ${activeWard.total} · लाल ${activeWard.red} · पीला ${activeWard.yellow}`,
+                      `Total ${activeWard.total} · Red ${activeWard.red} · Yellow ${activeWard.yellow}`,
+                    )}
                   </span>
                 )}
               </div>
@@ -420,13 +463,13 @@ export default function SupervisorDashboard({
                       onClick={() => onSelectChild?.(child.child_id)}
                     >
                       <div className="row-between">
-                        <strong>{child.name_hi || child.name}</strong>
+                        <strong>{pickName(child)}</strong>
                         <span className={`tier-inline tier-inline-${risk.tier}`}>
-                          {risk.tier === "RED" ? "तुरंत देखें" : "ध्यान दें"}
+                          {risk.tier === "RED" ? tr("तुरंत देखें", "Urgent") : tr("ध्यान दें", "Watch")}
                         </span>
                       </div>
                       <p className="muted" style={{ marginTop: "2px" }}>
-                        {risk.ageMonths} माह · {risk.reasonHi}
+                        {risk.ageMonths} {tr("माह", "mo")} · {lang === "en" ? risk.reasonEn : risk.reasonHi}
                       </p>
                     </button>
                   ))}
@@ -438,14 +481,14 @@ export default function SupervisorDashboard({
 
       {supTab === "REFERRALS" && (
         <div className="card stack">
-          <h3>NRC रेफरल ट्रैकर</h3>
+          <h3>{tr("NRC रेफरल ट्रैकर", "NRC Referral Tracker")}</h3>
           {referrals.length === 0 ? (
-            <p className="muted">कोई NRC रेफरल दर्ज नहीं है।</p>
+            <p className="muted">{tr("कोई NRC रेफरल दर्ज नहीं है।", "No NRC referrals recorded.")}</p>
           ) : (
             <div className="timeline-list">
               {referrals.map((r) => {
                 const childInfo = detailsMap[r.child_id]?.child;
-                const cName = childInfo?.name_hi || childInfo?.name || r.child_id;
+                const cName = pickName(childInfo) || r.child_id;
                 const isAdmitted = r.status === "ADMITTED";
                 const isDischarged = r.status === "DISCHARGED";
                 return (
@@ -453,11 +496,11 @@ export default function SupervisorDashboard({
                     <div className="row-between">
                       <strong>{cName}</strong>
                       <span className={isAdmitted || isDischarged ? "tier-inline tier-inline-GREEN" : "tier-pill tier-RED"}>
-                        {REF_STATUS_HI[r.status] || r.status}
+                        {REF_STATUS_LABEL[r.status]?.[lang] || r.status}
                       </span>
                     </div>
                     <p className="muted">
-                      {WARD_LABELS[r.ward_id] || r.ward_id} · कारण: {r.criteria}
+                      {WARD_LABELS[r.ward_id] || r.ward_id} · {tr("कारण:", "Criteria:")} {r.criteria}
                     </p>
                     <div className="pill-row">
                       {!isAdmitted && !isDischarged && (
@@ -468,7 +511,7 @@ export default function SupervisorDashboard({
                           disabled={updatingRefId === r.ref_id}
                           onClick={() => handleUpdateReferral(r, "ADMITTED")}
                         >
-                          भर्ती पुष्टि करें
+                          {tr("भर्ती पुष्टि करें", "Confirm Admitted")}
                         </button>
                       )}
                       {isAdmitted && (
@@ -479,7 +522,7 @@ export default function SupervisorDashboard({
                           disabled={updatingRefId === r.ref_id}
                           onClick={() => handleUpdateReferral(r, "DISCHARGED")}
                         >
-                          छुट्टी पूर्ण चिह्नित करें
+                          {tr("छुट्टी पूर्ण चिह्नित करें", "Mark Discharged")}
                         </button>
                       )}
                       <button
@@ -487,7 +530,7 @@ export default function SupervisorDashboard({
                         className="text-link-btn"
                         onClick={() => onSelectChild?.(r.child_id)}
                       >
-                        विवरण देखें
+                        {tr("विवरण देखें", "View Details")}
                       </button>
                     </div>
                   </div>
@@ -501,26 +544,32 @@ export default function SupervisorDashboard({
       {supTab === "DQ_THR" && (
         <div className="stack">
           <div className="card stack">
-            <h3>THR वितरण बनाम स्टॉकआउट विभाजन</h3>
+            <h3>{tr("THR वितरण बनाम स्टॉकआउट विभाजन", "THR Uptake vs. Stockout Split")}</h3>
             <div className="pill-row">
-              <span className="info-pill">प्राप्त: {thrSummary.collected}</span>
-              <span className="info-pill">स्टॉकआउट (प्रशासन): {thrSummary.stockout}</span>
-              <span className="info-pill">परिवार अनुपस्थित: {thrSummary.familyAbsent}</span>
+              <span className="info-pill">{tr("प्राप्त:", "Collected:")} {thrSummary.collected}</span>
+              <span className="info-pill">{tr("स्टॉकआउट (प्रशासन):", "Stockout (Admin):")} {thrSummary.stockout}</span>
+              <span className="info-pill">{tr("परिवार अनुपस्थित:", "Family Absent:")} {thrSummary.familyAbsent}</span>
             </div>
             <p className="muted">
-              स्टॉकआउट वाले महीनों को परिवार की अनदेखी (Drop-off) में नहीं गिना जाता।
+              {tr(
+                "स्टॉकआउट वाले महीनों को परिवार की अनदेखी (Drop-off) में नहीं गिना जाता।",
+                "Months with THR stockouts are excluded from family drop-off metrics.",
+              )}
             </p>
           </div>
 
           <div className="card stack">
             <div className="row-between">
-              <h3>डेटा गुणवत्ता जांच</h3>
+              <h3>{tr("डेटा गुणवत्ता जांच", "Data-Quality Audit")}</h3>
               <span className="info-pill">
-                <ShieldAlert size={14} aria-hidden="true" /> {dqIssues.length} संदिग्ध माप
+                <ShieldAlert size={14} aria-hidden="true" /> {dqIssues.length}{" "}
+                {tr("संदिग्ध माप", "suspicious entries")}
               </span>
             </div>
             {dqIssues.length === 0 ? (
-              <p className="muted">कोई घटती लंबाई या बड़ी त्रुटि नहीं मिली।</p>
+              <p className="muted">
+                {tr("कोई घटती लंबाई या बड़ी त्रुटि नहीं मिली।", "No shrinking heights or major anomalies found.")}
+              </p>
             ) : (
               <div className="timeline-list">
                 {dqIssues.slice(0, 10).map((d, idx) => (
@@ -536,7 +585,8 @@ export default function SupervisorDashboard({
                       <span className="muted">{WARD_LABELS[d.wardId] || d.wardId}</span>
                     </div>
                     <p className="muted">
-                      लंबाई घटी: {d.prevCm} सेमी → {d.currCm} सेमी
+                      {tr("लंबाई घटी:", "Height shrunk:")} {d.prevCm} {tr("सेमी", "cm")} → {d.currCm}{" "}
+                      {tr("सेमी", "cm")}
                     </p>
                   </button>
                 ))}
@@ -545,21 +595,21 @@ export default function SupervisorDashboard({
           </div>
 
           <div className="card stack">
-            <h3>कार्यकर्ता प्रशिक्षण तैयारी (Abhyas)</h3>
+            <h3>{tr("कार्यकर्ता प्रशिक्षण तैयारी (Abhyas)", "Worker Training Readiness (Abhyas)")}</h3>
             <div className="timeline-list">
               {wardStats.map((w) => (
                 <div key={w.wardId} className="timeline-row row-between">
                   <div>
-                    <strong>{w.aww?.name_hi || w.label}</strong>
+                    <strong>{pickName(w.aww) || w.label}</strong>
                     <p className="muted">{w.label}</p>
                   </div>
                   <span className={w.awwTrained ? "tier-inline tier-inline-GREEN" : "tier-inline tier-inline-YELLOW"}>
                     {w.awwTrained ? (
                       <>
-                        <CheckCircle2 size={14} aria-hidden="true" /> प्रशिक्षित
+                        <CheckCircle2 size={14} aria-hidden="true" /> {tr("प्रशिक्षित", "Trained")}
                       </>
                     ) : (
-                      "प्रशिक्षण बाकी"
+                      tr("प्रशिक्षण बाकी", "In Progress")
                     )}
                   </span>
                 </div>

@@ -1,7 +1,9 @@
 import { useMemo } from "react";
 import { Award, TrendingUp } from "lucide-react";
+import { useLang } from "../lib/i18n.js";
 
 export default function MeraPrabhaavCard({ evaluatedChildren = [], detailsMap = {} }) {
+  const { tr } = useLang();
   const stats = useMemo(() => {
     let improved = 0;
     let closedActions = 0;
@@ -28,16 +30,18 @@ export default function MeraPrabhaavCard({ evaluatedChildren = [], detailsMap = 
       <div className="row-between">
         <strong style={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "var(--brand-primary)" }}>
           <Award size={18} aria-hidden="true" />
-          <span>मेरा प्रभाव</span>
+          <span>{tr("मेरा प्रभाव", "My Impact (Mera Prabhaav)")}</span>
         </strong>
         <span className="info-pill">
           <TrendingUp size={14} aria-hidden="true" />
-          <span>{stats.improved} बच्चे सुधरे</span>
+          <span>{stats.improved} {tr("बच्चे सुधरे", "children improved")}</span>
         </span>
       </div>
       <p className="muted" style={{ color: "var(--text-high-contrast)" }}>
-        आपके नियमित प्रयास से {stats.improved} बच्चे पीले/लाल स्तर से सुरक्षित दायरे में आए हैं और{" "}
-        {stats.closedActions} फॉलो-अप पूरे हुए हैं।
+        {tr(
+          `आपके नियमित प्रयास से ${stats.improved} बच्चे पीले/लाल स्तर से सुरक्षित दायरे में आए हैं और ${stats.closedActions} फॉलो-अप पूरे हुए हैं।`,
+          `Through your regular follow-ups, ${stats.improved} child(ren) moved from Yellow/Red to Green and ${stats.closedActions} action(s) were closed.`,
+        )}
       </p>
     </article>
   );
