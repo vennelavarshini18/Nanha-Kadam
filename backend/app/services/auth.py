@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Any
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
 from app.models.core import User
+from app.models.schema_meta import SchemaMeta
 
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "nanha-kadam-dev-secret-key")
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
@@ -36,11 +38,27 @@ def create_access_token(data: dict[str, Any], expires_delta: Optional[timedelta]
     return jwt.encode(to_encode, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
 
 
+def _hash_pin(pin: str) -> str:
+    return hashlib.sha256(pin.encode("utf-8")).hexdigest()
+
+
+def set_user_pin(db: Session, user_id: str, pin: str) -> None:
+    db.merge(
+        SchemaMeta(
+            key=f"user_pin:{user_id}",
+            value=_hash_pin(pin),
+            applied_at=datetime.now(timezone.utc),
+        )
+    )
+
+
 def authenticate_user(db: Session, user_id: str, pin: str) -> Optional[User]:
     user = db.get(User, user_id)
     if user is None:
         return None
-    # Demo environment PIN verification (4+ char PIN, default demo PINs 1234 / 0000)
+    pin_row = db.get(SchemaMeta, f"user_pin:{user_id}")
+    if pin_row is not None:
+        return user if pin_row.value == _hash_pin(pin) else None
     if pin not in {"1234", "0000", "2026"}:
         return None
     return user

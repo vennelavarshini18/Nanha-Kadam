@@ -88,6 +88,7 @@ from app.services.auth import (
     enforce_ward_scope,
     get_current_user,
     get_db,
+    set_user_pin,
 )
 from app.services.l0_guardian import check_measurement_l0
 from app.services.rag import get_grounded_action_advice, retrieve_guidelines
@@ -1418,6 +1419,89 @@ def get_supervisor_readiness(
         training_completed_count=training_done_count,
         awws=aww_items,
     )
+
+
+@api_router.get("/supervisor/awws", tags=["supervisor"])
+def list_supervisor_awws(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    if current_user.role == "AWW":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Supervisor endpoint requires MUKHYA_SEVIKA or ADMIN role",
+        )
+    awws = db.query(User).filter(User.role == "AWW").order_by(User.ward_id.asc()).all()
+    return [
+        {
+            "user_id": u.user_id,
+            "ward_id": u.ward_id,
+            "name": u.name,
+            "name_hi": u.name_hi,
+            "training_status": u.training_status,
+        }
+        for u in awws
+    ]
+
+
+@api_router.post("/supervisor/awws", status_code=status.HTTP_201_CREATED, tags=["supervisor"])
+def appoint_or_replace_aww(
+    payload: dict[str, Any] = Body(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    if current_user.role == "AWW":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only MUKHYA_SEVIKA or ADMIN can appoint or replace an AWW",
+        )
+    import secrets
+
+    ward_id = str(payload.get("ward_id", "")).strip()
+    name = str(payload.get("name", "")).strip()
+    name_hi = payload.get("name_hi")
+    auto_pin = bool(payload.get("auto_generate_pin", False))
+    raw_pin = str(payload.get("pin") or "").strip()
+
+    if not ward_id or not name:
+        raise HTTPException(status_code=422, detail="ward_id and name are required")
+
+    pin = f"{secrets.randbelow(9000) + 1000}" if (auto_pin or not raw_pin) else raw_pin
+    if len(pin) < 4:
+        raise HTTPException(status_code=422, detail="PIN must be at least 4 characters")
+
+    user_id = str(payload.get("user_id") or f"usr_aww_{ward_id.split('_')[-1]}_{secrets.token_hex(2)}")
+    user = db.get(User, user_id)
+    if user is None:
+        user = User(
+            user_id=user_id,
+            role="AWW",
+            ward_id=ward_id,
+            name=name,
+            name_hi=name_hi or name,
+            training_status="IN_PROGRESS",
+            badge_on=False,
+            abhyas_completed=False,
+        )
+        db.add(user)
+    else:
+        user.ward_id = ward_id
+        user.name = name
+        user.name_hi = name_hi or name
+
+    ward = db.get(Ward, ward_id)
+    if ward is not None:
+        ward.aww_user_id = user_id
+
+    set_user_pin(db, user_id, pin)
+    db.commit()
+    return {
+        "user_id": user_id,
+        "ward_id": ward_id,
+        "name": user.name,
+        "name_hi": user.name_hi,
+        "pin": pin,
+    }
 
 
 @api_router.post(

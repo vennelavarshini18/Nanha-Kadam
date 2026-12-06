@@ -4,10 +4,13 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Copy,
+  KeyRound,
   PackageX,
   ShieldAlert,
   Users,
 } from "lucide-react";
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { useLang } from "../lib/i18n.js";
 
@@ -50,6 +53,66 @@ export default function SupervisorDashboard({
   const [selectedWard, setSelectedWard] = useState("ward_3");
   const [updatingRefId, setUpdatingRefId] = useState(null);
   const [copiedBmo, setCopiedBmo] = useState(false);
+  const [awwWard, setAwwWard] = useState("ward_5");
+  const [awwName, setAwwName] = useState("");
+  const [awwPin, setAwwPin] = useState("");
+  const [autoPin, setAutoPin] = useState(true);
+  const [createdCreds, setCreatedCreds] = useState(null);
+  const [awwError, setAwwError] = useState("");
+
+  async function handleAppointAww(e) {
+    e.preventDefault();
+    setAwwError("");
+    setCreatedCreds(null);
+    if (!awwName.trim()) {
+      setAwwError("कृपया कार्यकर्ता का नाम दर्ज करें।");
+      return;
+    }
+    if (!autoPin && awwPin.trim().length < 4) {
+      setAwwError("कस्टम पिन कम से कम 4 अंकों का होना चाहिए।");
+      return;
+    }
+
+    const generated = autoPin ? String(Math.floor(1000 + Math.random() * 9000)) : awwPin.trim();
+    const fallbackUid = `usr_aww_${awwWard.split("_").pop()}_${Math.random().toString(16).slice(2, 6)}`;
+    let result = { user_id: fallbackUid, ward_id: awwWard, name: awwName.trim(), pin: generated };
+
+    try {
+      const token = window.localStorage.getItem("nk_token");
+      if (token) {
+        const resp = await fetch(`${API_BASE}/api/v1/supervisor/awws`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            ward_id: awwWard,
+            name: awwName.trim(),
+            name_hi: awwName.trim(),
+            pin: autoPin ? undefined : awwPin.trim(),
+            auto_generate_pin: autoPin,
+          }),
+        });
+        if (resp.ok) {
+          result = await resp.json();
+        }
+      }
+    } catch {
+      // Offline fallback saves locally
+    }
+
+    try {
+      const pins = JSON.parse(window.localStorage.getItem("nk_local_pins") || "{}");
+      pins[result.user_id] = result.pin;
+      window.localStorage.setItem("nk_local_pins", JSON.stringify(pins));
+    } catch {
+      // Ignore storage errors
+    }
+    setCreatedCreds(result);
+    setAwwName("");
+    setAwwPin("");
+  }
 
   const wardStats = useMemo(() => {
     const groups = {};
@@ -618,6 +681,67 @@ export default function SupervisorDashboard({
           </div>
         </div>
       )}
+
+      <div className="card stack">
+        <h3 style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+          <KeyRound size={18} aria-hidden="true" /> AWW नियुक्ति / पासवर्ड प्रबंधन
+        </h3>
+        <p className="muted">
+          नए कार्यकर्ता की नियुक्ति करें या किसी वार्ड का कार्यकर्ता बदलें और लॉगिन पिन बनाएं।
+        </p>
+        <form onSubmit={handleAppointAww} className="stack">
+          <label className="field">
+            <span>वार्ड चुनें:</span>
+            <select value={awwWard} onChange={(e) => setAwwWard(e.target.value)}>
+              {Object.entries(WARD_LABELS).map(([wid, lbl]) => (
+                <option key={wid} value={wid}>{lbl}</option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>कार्यकर्ता का नाम:</span>
+            <input
+              type="text"
+              value={awwName}
+              onChange={(e) => setAwwName(e.target.value)}
+              placeholder="उदा. Sunita Devi"
+            />
+          </label>
+          <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "14px" }}>
+            <input
+              type="checkbox"
+              checked={autoPin}
+              onChange={(e) => setAutoPin(e.target.checked)}
+            />
+            <span>स्वचालित 4-अंक पिन बनाएं (Auto-create PIN)</span>
+          </label>
+          {!autoPin && (
+            <label className="field">
+              <span>कस्टम पिन (4+ अंक):</span>
+              <input
+                type="text"
+                value={awwPin}
+                onChange={(e) => setAwwPin(e.target.value)}
+                placeholder="उदा. 4589"
+              />
+            </label>
+          )}
+          {awwError && <p style={{ color: "var(--tier-red)" }}>{awwError}</p>}
+          <button type="submit" className="primary-btn">
+            क्रेडेंशियल बनाएं / बदलें
+          </button>
+        </form>
+
+        {createdCreds && (
+          <div className="action-box">
+            <strong>नया AWW क्रेडेंशियल तैयार है:</strong>
+            <p style={{ marginTop: "4px" }}>
+              वार्ड: <strong>{createdCreds.ward_id}</strong> · User ID:{" "}
+              <code>{createdCreds.user_id}</code> · PIN: <code>{createdCreds.pin}</code>
+            </p>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
