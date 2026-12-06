@@ -50,7 +50,7 @@ function normalizeUuid36(val) {
     : "00000000-0000-4000-8000-000000000000";
 }
 
-function resolveUserId(session) {
+export function resolveUserId(session) {
   if (session?.userId) return session.userId;
   try {
     const stored = window.localStorage.getItem("nk_user_id");
@@ -274,9 +274,28 @@ export async function syncNow(session) {
 }
 
 /**
+ * Build Part 3 Hindi clarification prompt when weight is unclear or triggers L0 jump bounds.
+ */
+export function buildVoiceClarificationHi({ extracted = {}, unclearFields = [], prevWeightKg = null } = {}) {
+  if (extracted?.clarification_hi) return extracted.clarification_hi;
+  const wt = extracted?.weight_kg;
+  const wtUnclear = unclearFields.includes("weight_kg") || wt == null;
+  const wtJump =
+    wt != null &&
+    prevWeightKg != null &&
+    Number.isFinite(Number(prevWeightKg)) &&
+    (Number(wt) - Number(prevWeightKg) > 2.0 || Number(wt) - Number(prevWeightKg) < -1.5);
+  if (!wtUnclear && !wtJump) return null;
+  if (prevWeightKg != null && Number.isFinite(Number(prevWeightKg))) {
+    return `वजन स्पष्ट नहीं है (पिछला वजन ${prevWeightKg} किलो था), कृपया वजन दोबारा बोलें या टाइप करें।`;
+  }
+  return "वजन स्पष्ट नहीं है, कृपया वजन दोबारा बोलें या टाइप करें।";
+}
+
+/**
  * Call backend /api/v1/voice/extract when online, falling back gracefully to local parser.
  */
-export async function extractVoiceFields({ transcript, session, childRef = "" }) {
+export async function extractVoiceFields({ transcript, session, childRef = "", prevWeightKg = null }) {
   const localParsed = parseHindiVoiceUtterance(transcript);
   const computeUnclear = (obj) => {
     const unclear = [...(obj.unclear_fields || [])];
@@ -285,12 +304,18 @@ export async function extractVoiceFields({ transcript, session, childRef = "" })
     return unclear;
   };
 
-  if (!navigator.onLine) {
+  if (typeof navigator === "undefined" || !navigator.onLine) {
+    const unclear = computeUnclear(localParsed);
     return {
       source: "LOCAL",
       child_ref: childRef,
       ...localParsed,
-      unclear_fields: computeUnclear(localParsed),
+      unclear_fields: unclear,
+      clarification_hi: buildVoiceClarificationHi({
+        extracted: localParsed,
+        unclearFields: unclear,
+        prevWeightKg,
+      }),
     };
   }
 
@@ -306,21 +331,34 @@ export async function extractVoiceFields({ transcript, session, childRef = "" })
         user_id: resolveUserId(session),
         transcript_hi: transcript,
         asr_conf: 0.9,
+        prev_weight_kg: prevWeightKg,
       }),
     });
     if (!res.ok) throw new Error(`Voice extract ${res.status}`);
     const data = await res.json();
+    const unclear = computeUnclear(data);
     return {
       source: "SERVER",
       ...data,
-      unclear_fields: computeUnclear(data),
+      unclear_fields: unclear,
+      clarification_hi: buildVoiceClarificationHi({
+        extracted: data,
+        unclearFields: unclear,
+        prevWeightKg,
+      }),
     };
   } catch {
+    const unclear = computeUnclear(localParsed);
     return {
       source: "LOCAL",
       child_ref: childRef,
       ...localParsed,
-      unclear_fields: computeUnclear(localParsed),
+      unclear_fields: unclear,
+      clarification_hi: buildVoiceClarificationHi({
+        extracted: localParsed,
+        unclearFields: unclear,
+        prevWeightKg,
+      }),
     };
   }
 }

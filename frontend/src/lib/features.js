@@ -6,7 +6,31 @@ export const PART3_FEATURE_DEFAULTS = Object.freeze({
   poochhiye: false,
 });
 
-let runtimeOverrides = {};
+let runtimeOverrides = readPersistedOverrides();
+
+function readPersistedOverrides() {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem("nk_feature_overrides");
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePersistedOverrides(next) {
+  if (typeof window === "undefined") return;
+  try {
+    if (!next || Object.keys(next).length === 0) {
+      window.localStorage.removeItem("nk_feature_overrides");
+    } else {
+      window.localStorage.setItem("nk_feature_overrides", JSON.stringify(next));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function isFeatureEnabled(flag, fallback = false) {
   if (Object.prototype.hasOwnProperty.call(runtimeOverrides, flag)) {
@@ -38,10 +62,12 @@ export function setFeatureFlags(overrides = {}) {
     }
   }
   runtimeOverrides = next;
+  writePersistedOverrides(next);
   return getAllFeatureFlags();
 }
 
 export function resetFeatureFlags() {
   runtimeOverrides = {};
+  writePersistedOverrides({});
   return getAllFeatureFlags();
 }

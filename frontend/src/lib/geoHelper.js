@@ -166,3 +166,51 @@ export async function recordSoftHomeVisit({ child, household, outcome = "COMPLET
     badgeText: GPS_BADGE_HI[geo.gps_status] || GPS_BADGE_HI.UNVERIFIED,
   };
 }
+
+/**
+ * Update/replace household GPS pin strictly locally on device (F5 "पिन बदलें");
+ * raw coordinates are never queued or sent to /sync/push.
+ */
+export function updateHouseholdPin(household, timeoutMs = GPS_DEFAULTS.timeout_s * 1000) {
+  return new Promise((resolve) => {
+    if (!household?.household_id) {
+      resolve({ ok: false, message_hi: "परिवार की जानकारी नहीं मिली।" });
+      return;
+    }
+    householdGpsCache.delete(household.household_id);
+
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      resolve({ ok: false, message_hi: "इस डिवाइस पर GPS उपलब्ध नहीं है।" });
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        const acc = pos.coords.accuracy != null ? Math.round(Number(pos.coords.accuracy)) : null;
+        if (acc !== null && acc > GPS_DEFAULTS.max_accuracy_m) {
+          resolve({ ok: false, message_hi: "GPS सिग्नल कमज़ोर है — बाहर आकर दोबारा पिन बदलें।" });
+          return;
+        }
+        await db.households.put({
+          ...household,
+          lat,
+          lng,
+          gps_pin_updated_at: new Date().toISOString(),
+        });
+        householdGpsCache.set(household.household_id, {
+          dist_bucket: "<=150m",
+          accuracy_m: acc,
+          gps_status: "VERIFIED",
+          ts: Date.now(),
+        });
+        resolve({ ok: true, message_hi: "✓ घर का स्थान पिन अपडेट किया गया (डिवाइस पर सुरक्षित)" });
+      },
+      () => {
+        resolve({ ok: false, message_hi: "स्थान अनुमति नहीं मिली — पिन नहीं बदला गया।" });
+      },
+      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 0 },
+    );
+  });
+}

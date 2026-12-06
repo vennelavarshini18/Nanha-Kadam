@@ -130,6 +130,7 @@ function AppInner() {
       thrStock,
       users,
       centreDays,
+      counsellingPlays,
     ] = await Promise.all([
       db.ward.toArray(),
       db.households.toArray(),
@@ -146,6 +147,7 @@ function AppInner() {
       db.thr_stock.toArray(),
       db.users.toArray(),
       db.centre_day.toArray(),
+      db.counselling_plays.toArray(),
     ]);
     setSectorMeta({ referrals, thrStock, users });
 
@@ -185,6 +187,7 @@ function AppInner() {
     const actionsBy = groupByChild(actions);
     const visitsBy = groupByChild(visits);
     const referralsBy = groupByChild(referrals);
+    const playsBy = groupByChild(counsellingPlays);
 
     const nextDetails = {};
     const evaluated = children
@@ -222,6 +225,7 @@ function AppInner() {
           actions: actionsBy[child.child_id] || [],
           visits: visitsBy[child.child_id] || [],
           referrals: referralsBy[child.child_id] || [],
+          counsellingPlays: playsBy[child.child_id] || [],
         };
         return { child, risk };
       });
@@ -565,6 +569,8 @@ function AppInner() {
           household={selectedDetail.household}
           risk={selectedDetail.risk}
           actions={selectedDetail.actions}
+          counsellingPlays={selectedDetail.counsellingPlays}
+          session={session}
           onBack={() => navigateTo({ screen: "DETAIL", childId: selectedDetail.child.child_id })}
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
           onOpenReferral={(childId) => navigateTo({ screen: "REFERRAL", childId })}
@@ -606,7 +612,13 @@ function AppInner() {
           onRefresh={(opts) => refreshAndSync(session, opts)}
         />
       ) : awwTab === "ABHYAS" ? (
-        <AbhyasView evaluatedChildren={evaluatedChildren} detailsMap={detailsMap} />
+        <AbhyasView
+          evaluatedChildren={evaluatedChildren}
+          detailsMap={detailsMap}
+          wardInfo={wardInfo}
+          session={session}
+          asof={appAsof}
+        />
       ) : (
         <AwwHome
           evaluatedChildren={evaluatedChildren}
@@ -650,8 +662,10 @@ function AppInner() {
         highContrast={highContrast}
         onToggleContrast={setHighContrast}
         hasSession={Boolean(session)}
+        userId={session?.userId}
         loading={loading}
         onDemoReset={handleDemoReset}
+        onFeaturesChanged={() => refreshFromDb(session)}
         onSwitchRole={async () => {
           try {
             window.localStorage.removeItem("nk_token");

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, FileText, MapPin } from "lucide-react";
 import { isFeatureEnabled } from "../lib/features.js";
-import { GPS_BADGE_HI, recordSoftHomeVisit } from "../lib/geoHelper.js";
+import { GPS_BADGE_HI, recordSoftHomeVisit, updateHouseholdPin } from "../lib/geoHelper.js";
 import { useLang } from "../lib/i18n.js";
 import { evaluateChildSchedule, isVaccinesEnabled, recordChildVaccine } from "../lib/vaccines.js";
 import GrowthChart from "./GrowthChart.jsx";
@@ -51,6 +51,7 @@ export default function ChildTimeline({
   const [detailTab, setDetailTab] = useState("HISTORY");
   const [visitBadge, setVisitBadge] = useState("");
   const [loggingVisit, setLoggingVisit] = useState(false);
+  const [updatingPin, setUpdatingPin] = useState(false);
   const [editingDoseCode, setEditingDoseCode] = useState(null);
   const [markDate, setMarkDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [markSource, setMarkSource] = useState("CARD");
@@ -72,6 +73,18 @@ export default function ChildTimeline({
       if (onRefresh) await onRefresh();
     } finally {
       setLoggingVisit(false);
+    }
+  }
+
+  async function handleUpdatePin() {
+    if (!household || updatingPin) return;
+    setUpdatingPin(true);
+    try {
+      const res = await updateHouseholdPin(household);
+      setVisitBadge(res.message_hi);
+      if (res.ok && onRefresh) await onRefresh({ skipSync: true });
+    } finally {
+      setUpdatingPin(false);
     }
   }
 
@@ -203,7 +216,7 @@ export default function ChildTimeline({
           </div>
         </div>
         {risk.ageMode === "HOME_VISIT" && (
-          <div className="row-between" style={{ marginTop: "4px" }}>
+          <div className="row-between" style={{ marginTop: "4px", gap: "8px", flexWrap: "wrap" }}>
             <button
               type="button"
               className="secondary-btn"
@@ -214,6 +227,17 @@ export default function ChildTimeline({
               <MapPin size={16} aria-hidden="true" />
               <span>{loggingVisit ? tr("दर्ज हो रहा है...", "Logging...") : tr("गृह भेंट दर्ज करें", "Log Home Visit")}</span>
             </button>
+            {isFeatureEnabled("gps", true) && household && (
+              <button
+                type="button"
+                className="text-link-btn"
+                onClick={handleUpdatePin}
+                disabled={updatingPin}
+                style={{ fontSize: "13px" }}
+              >
+                {updatingPin ? tr("पिन सहेज रहे हैं...", "Updating pin...") : tr("पिन बदलें", "Update Pin")}
+              </button>
+            )}
             {(visitBadge || latestVisit?.gps_status) && (
               <span
                 className="nk-tier-badge"

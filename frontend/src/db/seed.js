@@ -1,4 +1,10 @@
+import guidelineKb from "../../../content/guideline_kb.json" with { type: "json" };
 import { db, ensureDbReady, schemaVersion } from "./dexie.js";
+
+const KB_SEED_ROWS = (guidelineKb || []).map((row) => ({
+  ...row,
+  snippet_id: row.snippet_id || row.chunk_id,
+}));
 
 const SEED_TABLES = [
   "village",
@@ -50,7 +56,7 @@ export function getSeedBundleUrl({ scope = "AWW", wardId = "ward_3" } = {}) {
  * Clear all operational, reference, and sync_queue tables in NanhaKadamDB.
  */
 export async function clearAllAppTables() {
-  const allStores = [...SEED_TABLES, ...PRACTICE_TABLES, "sync_queue"];
+  const allStores = [...SEED_TABLES, ...PRACTICE_TABLES, "kb_snippets", "sync_queue"];
   await db.transaction("rw", allStores.map((name) => db.table(name)), async () => {
     for (const name of allStores) {
       await db.table(name).clear();
@@ -71,7 +77,7 @@ export async function loadSeedBundle({ scope = "AWW", wardId = "ward_3", userId 
   const bundle = await response.json();
   const tables = bundle.tables || {};
 
-  const writeStores = [...SEED_TABLES, ...PRACTICE_TABLES, "sync_queue", "meta"];
+  const writeStores = [...SEED_TABLES, ...PRACTICE_TABLES, "kb_snippets", "sync_queue", "meta"];
   await db.transaction("rw", writeStores.map((name) => db.table(name)), async () => {
     for (const name of SEED_TABLES) {
       await db.table(name).clear();
@@ -79,6 +85,10 @@ export async function loadSeedBundle({ scope = "AWW", wardId = "ward_3", userId 
       if (Array.isArray(rows) && rows.length > 0) {
         await db.table(name).bulkPut(rows);
       }
+    }
+    await db.kb_snippets.clear();
+    if (KB_SEED_ROWS.length > 0) {
+      await db.kb_snippets.bulkPut(KB_SEED_ROWS);
     }
     for (const pName of PRACTICE_TABLES) {
       await db.table(pName).clear();
@@ -105,11 +115,20 @@ export async function loadSeedBundle({ scope = "AWW", wardId = "ward_3", userId 
 /**
  * Seed NanhaKadamDB on first launch if no children are present yet.
  */
+export async function ensureKbSeeded() {
+  await ensureDbReady();
+  const cnt = await db.kb_snippets.count();
+  if (cnt === 0 && KB_SEED_ROWS.length > 0) {
+    await db.kb_snippets.bulkPut(KB_SEED_ROWS);
+  }
+}
+
 export async function seedIfEmpty(options = { scope: "AWW", wardId: "ward_3" }) {
   await ensureDbReady();
   const existingCount = await db.children.count();
   const activeScope = await db.meta.get("active_scope");
   if (existingCount > 0 && activeScope?.value) {
+    await ensureKbSeeded();
     return {
       alreadySeeded: true,
       scope: activeScope.value,

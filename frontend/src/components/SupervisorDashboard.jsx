@@ -12,6 +12,7 @@ import {
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { isFeatureEnabled } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
+import { computeLocalWorkerImpact } from "../lib/impact.js";
 import { apiUrl, getAuthToken } from "../lib/syncClient.js";
 
 const WARD_LABELS_HI = {
@@ -55,10 +56,21 @@ export default function SupervisorDashboard({
   const dqAuditEnabled = isFeatureEnabled("dq_audit");
   const thrViewEnabled = isFeatureEnabled("thr_view");
   const readinessEnabled = isFeatureEnabled("readiness");
+  const impactEnabled = isFeatureEnabled("impact", true);
+  const sunaiyeEnabled = isFeatureEnabled("sunaiye", true);
   const [dqEvents, setDqEvents] = useState([]);
   const [dqTypeFilter, setDqTypeFilter] = useState("ALL");
   const [thrCauses, setThrCauses] = useState(null);
   const [readinessByWard, setReadinessByWard] = useState({});
+  const [impactRows, setImpactRows] = useState({});
+  const [praiseDrafts, setPraiseDrafts] = useState({});
+  const [verifiedImpactMap, setVerifiedImpactMap] = useState(() => {
+    try {
+      return JSON.parse(window.localStorage.getItem("nk_impact_verified") || "{}");
+    } catch {
+      return {};
+    }
+  });
   const [copiedCdpo, setCopiedCdpo] = useState(false);
 
   async function loadDqEvents() {
@@ -111,13 +123,73 @@ export default function SupervisorDashboard({
     }
   }
 
+  async function loadSupervisorImpact() {
+    if (!impactEnabled || typeof navigator === "undefined" || !navigator.onLine) return;
+    try {
+      const token = await getAuthToken(session || { scope: "MUKHYA_SEVIKA" });
+      const res = await fetch(apiUrl("/api/v1/supervisor/impact"), {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const byWard = {};
+        for (const row of data?.items || data || []) {
+          if (row.ward_id) byWard[row.ward_id] = row;
+        }
+        setImpactRows(byWard);
+      }
+    } catch {
+      // Offline / fallback to local aggregate
+    }
+  }
+
   useEffect(() => {
     if (supTab === "DQ_THR") {
       loadDqEvents();
       loadThrCauses();
       loadReadiness();
+      loadSupervisorImpact();
     }
-  }, [supTab, dqAuditEnabled, thrViewEnabled, readinessEnabled]);
+  }, [supTab, dqAuditEnabled, thrViewEnabled, readinessEnabled, impactEnabled]);
+
+  async function handleVerifyImpact(wardStat, localMetrics) {
+    const monthStr = localMetrics.month;
+    const praise =
+      (praiseDrafts[wardStat.wardId] || "").trim() ||
+      tr("नियमित गृह भेंट और फॉलो-अप के लिए शाबाश!", "Great work on regular home visits and follow-ups!");
+    const nowIso = new Date().toISOString();
+    const recordId = impactRows[wardStat.wardId]?.id || wardStat.aww?.user_id || wardStat.wardId;
+    if (typeof navigator !== "undefined" && navigator.onLine) {
+      try {
+        const token = await getAuthToken(session || { scope: "MUKHYA_SEVIKA" });
+        await fetch(apiUrl(`/api/v1/supervisor/impact/${recordId}/verify`), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            month: monthStr,
+            praise_note: praise,
+            verified_at: nowIso,
+          }),
+        });
+      } catch {
+        // Persist local verification offline
+      }
+    }
+    const key = `${wardStat.wardId}:${monthStr}`;
+    const next = {
+      ...verifiedImpactMap,
+      [key]: { verified_at: nowIso, praise_note: praise },
+    };
+    setVerifiedImpactMap(next);
+    try {
+      window.localStorage.setItem("nk_impact_verified", JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }
 
   async function handleResolveDq(dqId, statusVal) {
     try {
@@ -960,6 +1032,90 @@ export default function SupervisorDashboard({
                         {status === "FIELD_READY" && <CheckCircle2 size={14} aria-hidden="true" />}
                         <span>{chipLabel}</span>
                       </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {impactEnabled && (
+            <div className="card stack">
+              <div className="row-between">
+                <h3>{tr("मेरा प्रभाव सत्यापन एवं प्रोत्साहन (F6)", "Worker Impact Verification & Praise")}</h3>
+                {sunaiyeEnabled && (
+                  <span className="info-pill">
+                    {tr("सुनिए परामर्श:", "Sunaiye plays:")}{" "}
+                    {Object.values(detailsMap).reduce(
+                      (acc, d) => acc + (d.counsellingPlays?.filter((p) => !p.deleted_at)?.length || 0),
+                      0,
+                    )}
+                  </span>
+                )}
+              </div>
+              <p className="muted">
+                {tr(
+                  "वार्ड-वार गैर-प्रतिस्पर्धी सारांश (कोई रैंकिंग नहीं) — सुपरवाइज़र सत्यापन और प्रोत्साहन संदेश भेजें।",
+                  "Non-ranking per-ward summary (alphabetical) — verify impact cards and send encouragement.",
+                )}
+              </p>
+              <div className="timeline-list">
+                {wardStats.map((w) => {
+                  const localImp = computeLocalWorkerImpact({
+                    evaluatedChildren: w.items,
+                    detailsMap,
+                    asof,
+                  });
+                  const srvImp = impactRows[w.wardId];
+                  const merged = srvImp ? { ...localImp, ...srvImp } : localImp;
+                  const verifyEntry =
+                    verifiedImpactMap[`${w.wardId}:${merged.month}`] ||
+                    (merged.verified_at ? { verified_at: merged.verified_at, praise_note: merged.praise_note } : null);
+                  const ratioStr =
+                    merged.actions_opened > 0
+                      ? `${merged.actions_closed}/${merged.actions_opened}`
+                      : String(merged.actions_closed);
+                  return (
+                    <div key={w.wardId} className="timeline-row stack" style={{ gap: "6px" }}>
+                      <div className="row-between">
+                        <strong>
+                          {w.label} · {pickName(w.aww) || w.aww?.user_id || tr("आंगनवाड़ी कार्यकर्ता", "AWW")}
+                        </strong>
+                        <span className={verifyEntry ? "tier-inline tier-inline-GREEN" : "tier-inline tier-inline-YELLOW"}>
+                          {verifyEntry ? tr("सत्यापित ✓", "Verified ✓") : tr("प्रतीक्षित", "Pending")}
+                        </span>
+                      </div>
+                      <p className="muted" style={{ fontSize: "13px" }}>
+                        {tr(
+                          `निगरानी: ${merged.children_followed} · सुधार (21+ दिन): ${merged.improved} · समय पूर्व पहचान: ${merged.flagged_early} · कार्य: ${ratioStr}`,
+                          `Followed: ${merged.children_followed} · Improved (21d+): ${merged.improved} · Early: ${merged.flagged_early} · Actions: ${ratioStr}`,
+                        )}
+                      </p>
+                      {verifyEntry?.praise_note ? (
+                        <p className="muted" style={{ color: "#2F483B", fontSize: "12px" }}>
+                          ★ {verifyEntry.praise_note}
+                        </p>
+                      ) : (
+                        <div className="row-between" style={{ gap: "6px", flexWrap: "wrap" }}>
+                          <input
+                            type="text"
+                            className="plain-input"
+                            style={{ flex: 1, minWidth: "160px" }}
+                            value={praiseDrafts[w.wardId] || ""}
+                            onChange={(e) =>
+                              setPraiseDrafts((prev) => ({ ...prev, [w.wardId]: e.target.value }))
+                            }
+                            placeholder={tr("प्रोत्साहन संदेश (वैकल्पिक)", "Optional praise note...")}
+                          />
+                          <button
+                            type="button"
+                            className="secondary-btn"
+                            onClick={() => handleVerifyImpact(w, merged)}
+                          >
+                            {tr("सत्यापित करें ✓", "Verify & Praise ✓")}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}

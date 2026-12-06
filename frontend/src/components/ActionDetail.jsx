@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, Clock, FileText, MapPin } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
+import { isFeatureEnabled } from "../lib/features.js";
 import { recordSoftHomeVisit } from "../lib/geoHelper.js";
 import { useLang } from "../lib/i18n.js";
+import SunaiyePlayer from "./SunaiyePlayer.jsx";
 
 const TIER_UI = {
   RED: { label_hi: "तुरंत देखें", label_en: "Urgent", Icon: AlertTriangle },
@@ -15,6 +17,8 @@ export default function ActionDetail({
   household,
   risk,
   actions = [],
+  counsellingPlays = [],
+  session = null,
   onBack,
   onOpenMeasure,
   onOpenReferral,
@@ -155,6 +159,16 @@ export default function ActionDetail({
           </button>
         )}
       </article>
+
+      {isFeatureEnabled("sunaiye", true) && (
+        <SunaiyePlayer
+          child={child}
+          risk={risk}
+          session={session}
+          plays={counsellingPlays}
+          onLogged={() => onUpdated?.()}
+        />
+      )}
 
       {gpsBadge && (
         <div className="card" style={{ display: "flex", alignItems: "center", gap: "8px", background: "var(--brand-tint)" }}>
