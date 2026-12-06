@@ -301,7 +301,7 @@ function AppInner() {
 
   useEffect(() => {
     if (!isReplayActive || !session || replayDates.length === 0) return;
-    const wardTarget = session.wardId || "ward_3";
+    const wardTarget = session.scope === "MUKHYA_SEVIKA" ? "ALL" : session.wardId || "ward_3";
     const key = `${wardTarget}:${replayDates[0]}:${replayDates[replayDates.length - 1]}`;
     if (lastFetchedReplayKeyRef.current === key) return;
     lastFetchedReplayKeyRef.current = key;

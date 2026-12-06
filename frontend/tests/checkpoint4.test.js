@@ -192,4 +192,12 @@ test("F11 buildZScoreForecastSeries computes Kalman trajectory and 80% projectio
 
   const noForecast = buildZScoreForecastSeries({ measurements, kalman: null, forecast: null, asof: "2026-10-15" });
   assert.equal(noForecast.hasProjection, false);
+
+  // Part 2 §F11 Rule: hide forecast when L0 flags the latest point
+  const dqFlaggedMeas = [
+    ...measurements.slice(0, 3),
+    { ...measurements[3], dq_flagged: true },
+  ];
+  const flaggedRisk = evaluateChildRisk({ child, measurements: dqFlaggedMeas, asof: "2026-10-15" });
+  assert.equal(flaggedRisk.forecast, null);
 });

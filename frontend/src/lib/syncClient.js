@@ -14,6 +14,7 @@ const SYNCABLE_TABLES = new Set([
   "referrals",
   "vhsnd_session",
   "supply_reports",
+  "practice_case",
 ]);
 
 export const API_BASE = (import.meta.env?.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -122,20 +123,13 @@ export async function syncNow(session) {
 
   const pendingRows = await db.sync_queue.where("status").equals("PENDING").toArray();
   const validRows = pendingRows.filter((r) => SYNCABLE_TABLES.has(r.table));
-  const practiceEventRows = pendingRows.filter((r) => r.table === "practice_case");
   const nonSyncableIds = pendingRows
-    .filter((r) => !SYNCABLE_TABLES.has(r.table) && r.table !== "practice_case")
+    .filter((r) => !SYNCABLE_TABLES.has(r.table))
     .map((r) => r.queue_id);
 
-  // Clean up any unsupported non-syncable local rows while marking practice_case summaries processed
+  // Clean up any unsupported non-syncable local rows so the pending badge stays accurate
   if (nonSyncableIds.length > 0) {
     await db.sync_queue.bulkDelete(nonSyncableIds);
-  }
-  if (practiceEventRows.length > 0) {
-    const ackTs = new Date().toISOString();
-    await db.sync_queue.bulkPut(
-      practiceEventRows.map((r) => ({ ...r, status: "SYNCED", synced_at: ackTs })),
-    );
   }
 
   let token;

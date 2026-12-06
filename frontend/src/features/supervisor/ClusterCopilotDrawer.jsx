@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Copy, MessageCircle, Search, Sparkles, X } from "lucide-react";
 import { useLang } from "../../lib/i18n.js";
+import { sliceIsoDate } from "../../lib/riskEngine.js";
+import { apiUrl, getAuthToken } from "../../lib/syncClient.js";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
-
-function buildLocalInvestigation(wardStat, evaluatedChildren = [], detailsMap = {}, questionHi = "") {
+function buildLocalInvestigation(wardStat, evaluatedChildren = [], detailsMap = {}, questionHi = "", asof = "2026-10-15") {
+  const asofStr = sliceIsoDate(asof) || "2026-10-15";
+  const asofMonth = asofStr.slice(0, 7);
   const wardItems = evaluatedChildren.filter(
     (it) => !it.child.is_practice && it.child.ward_id === wardStat.wardId,
   );
@@ -18,6 +20,8 @@ function buildLocalInvestigation(wardStat, evaluatedChildren = [], detailsMap = 
   for (const item of wardItems) {
     const det = detailsMap[item.child.child_id] || {};
     for (const m of det.measurements || []) {
+      const dt = sliceIsoDate(m.date || m.measured_at);
+      if (m.deleted_at || (dt && dt > asofStr)) continue;
       if (typeof m.weight_kg === "number") {
         totalMeas += 1;
         const d = Math.round(m.weight_kg * 10) % 10;
@@ -25,12 +29,17 @@ function buildLocalInvestigation(wardStat, evaluatedChildren = [], detailsMap = 
       }
     }
     for (const t of det.thr || []) {
+      const period = String(t.period || "").slice(0, 7);
+      if (t.deleted_at || (period && period > asofMonth)) continue;
       if (!t.collected) {
         if (t.miss_reason === "STOCKOUT") stockout += 1;
         else familyAbsent += 1;
       }
     }
-    const illList = det.illness || [];
+    const illList = (det.illness || []).filter((i) => {
+      const dt = sliceIsoDate(i.start || i.onset_date || i.date);
+      return !i.deleted_at && (!dt || dt <= asofStr);
+    });
     const hasDiar = illList.some((i) => String(i.type).toUpperCase() === "DIARRHOEA");
     diarrhoea += illList.filter((i) => String(i.type).toUpperCase() === "DIARRHOEA").length;
     if (hasDiar && item.risk.tier !== "GREEN") overlap += 1;
@@ -116,6 +125,9 @@ export default function ClusterCopilotDrawer({
   wardStat,
   evaluatedChildren = [],
   detailsMap = {},
+  session = null,
+  asof = "2026-10-15",
+  readOnly = false,
   onClose,
 }) {
   const { lang, tr } = useLang();
@@ -131,30 +143,32 @@ export default function ClusterCopilotDrawer({
   async function runInvestigate(customQuestion = "") {
     setLoading(true);
     try {
-      const token = window.localStorage.getItem("nk_token");
-      const endpoint = customQuestion.trim()
-        ? `${API_BASE}/api/v1/supervisor/clusters/${wardStat.wardId}/ask`
-        : `${API_BASE}/api/v1/supervisor/clusters/${wardStat.wardId}/investigate`;
       let data = null;
-      if (navigator.onLine && token) {
-        const resp = await fetch(endpoint, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: customQuestion.trim() ? JSON.stringify({ question_hi: customQuestion.trim() }) : undefined,
-        });
-        if (resp.ok) data = await resp.json();
+      if (!readOnly && typeof navigator !== "undefined" && navigator.onLine) {
+        const token = await getAuthToken(session || { scope: "MUKHYA_SEVIKA" });
+        const endpoint = customQuestion.trim()
+          ? apiUrl(`/api/v1/supervisor/clusters/${wardStat.wardId}/ask`)
+          : apiUrl(`/api/v1/supervisor/clusters/${wardStat.wardId}/investigate`);
+        if (token) {
+          const resp = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: customQuestion.trim() ? JSON.stringify({ question_hi: customQuestion.trim() }) : "{}",
+          });
+          if (resp.ok) data = await resp.json();
+        }
       }
       if (!data) {
-        data = buildLocalInvestigation(wardStat, evaluatedChildren, detailsMap, customQuestion.trim());
+        data = buildLocalInvestigation(wardStat, evaluatedChildren, detailsMap, customQuestion.trim(), asof);
       }
       setResult(data);
       setBmoDraft(data.bmo_draft_hi || "");
       setCdpoDraft(data.cdpo_draft_hi || "");
     } catch {
-      const fallback = buildLocalInvestigation(wardStat, evaluatedChildren, detailsMap, customQuestion.trim());
+      const fallback = buildLocalInvestigation(wardStat, evaluatedChildren, detailsMap, customQuestion.trim(), asof);
       setResult(fallback);
       setBmoDraft(fallback.bmo_draft_hi);
       setCdpoDraft(fallback.cdpo_draft_hi);
@@ -300,6 +314,16 @@ export default function ClusterCopilotDrawer({
                   <strong>{lang === "en" ? h.title_en || h.title_hi : h.title_hi}</strong>
                 </div>
               ))}
+            </div>
+
+            <div className="action-box stack" style={{ gap: "4px", background: "#F3EFEA" }}>
+              <strong style={{ fontSize: "13px" }}>{tr("क्षेत्र जांच चेकलिस्ट (सबसे पहले क्या देखें):", "Field Verification Checklist (What to check first):")}</strong>
+              <p className="muted" style={{ fontSize: "12.5px" }}>
+                {tr(
+                  "• पेयजल स्रोत और स्वच्छता • आंगनवाड़ी केंद्र में THR राशन आपूर्ति • हाल के दस्त/बुखार मामले • बाजार/घरेलू खाद्य उपलब्धता",
+                  "• Drinking water source & hygiene • THR supply & stockouts • Recent diarrhoea/fever logs • Household food access",
+                )}
+              </p>
             </div>
 
             <div className="stack">

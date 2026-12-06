@@ -4,6 +4,7 @@ import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { isFeatureEnabled } from "../lib/features.js";
 import { recordSoftHomeVisit } from "../lib/geoHelper.js";
 import { useLang } from "../lib/i18n.js";
+import LocalFoodCard from "./LocalFoodCard.jsx";
 import SunaiyePlayer from "./SunaiyePlayer.jsx";
 
 const TIER_UI = {
@@ -172,6 +173,8 @@ export default function ActionDetail({
           onLogged={() => onUpdated?.()}
         />
       )}
+
+      <LocalFoodCard ageMonths={risk.ageMonths} trigger={risk.trigger} />
 
       {gpsBadge && (
         <div className="card" style={{ display: "flex", alignItems: "center", gap: "8px", background: "var(--brand-tint)" }}>

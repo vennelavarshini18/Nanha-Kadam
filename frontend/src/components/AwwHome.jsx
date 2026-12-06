@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Minus,
+  Navigation,
   TrendingDown,
   TrendingUp,
   X,
@@ -14,6 +15,7 @@ import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { isFeatureEnabled } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
 import { evaluateChildRisk, TIER_ORDER } from "../lib/riskEngine.js";
+import { planHomeVisitRoute } from "../lib/stretchFeatures.js";
 import { apiUrl, getAuthToken } from "../lib/syncClient.js";
 import PoochhiyeModal from "./PoochhiyeModal.jsx";
 import { TierBadge } from "../ui/Primitives.jsx";
@@ -121,6 +123,8 @@ export default function AwwHome({
   const thrViewEnabled = isFeatureEnabled("thr_view");
   const lethargyEnabled = isFeatureEnabled("lethargy");
   const poochhiyeEnabled = isFeatureEnabled("poochhiye");
+  const routeEnabled = isFeatureEnabled("route", false);
+  const [routeOpen, setRouteOpen] = useState(false);
   const [poochhiyeOpen, setPoochhiyeOpen] = useState(false);
   const [myReadiness, setMyReadiness] = useState(null);
   const [activityByChild, setActivityByChild] = useState({});
@@ -203,6 +207,18 @@ export default function AwwHome({
       .filter((item) => item.risk.ageMode === "HOME_VISIT")
       .sort((a, b) => TIER_ORDER[a.risk.tier] - TIER_ORDER[b.risk.tier]);
   }, [evaluatedChildren]);
+
+  const plannedRoute = useMemo(() => {
+    if (!routeEnabled || !routeOpen || homeVisitList.length === 0) return null;
+    const households = {};
+    for (const det of Object.values(detailsMap || {})) {
+      if (det?.household?.household_id) households[det.household.household_id] = det.household;
+    }
+    return planHomeVisitRoute({
+      items: homeVisitList,
+      households,
+    });
+  }, [routeEnabled, routeOpen, homeVisitList, detailsMap]);
 
   const centreList = useMemo(() => {
     return evaluatedChildren
@@ -928,9 +944,54 @@ export default function AwwHome({
   if (tab === "HOME_VISIT") {
     return (
       <section className="stack" aria-labelledby="home-visit-title">
-        <h1 id="home-visit-title" className="page-title">
-          {tr("गृह भ्रमण (0-3 वर्ष)", "Home Visits (0–3 yrs)")}
-        </h1>
+        <div className="row-between">
+          <h1 id="home-visit-title" className="page-title">
+            {tr("गृह भ्रमण (0-3 वर्ष)", "Home Visits (0–3 yrs)")}
+          </h1>
+          {routeEnabled && homeVisitList.length > 0 && (
+            <button
+              type="button"
+              className="secondary-btn"
+              style={{ width: "auto", padding: "6px 12px", display: "inline-flex", alignItems: "center", gap: "6px" }}
+              onClick={() => setRouteOpen((r) => !r)}
+            >
+              <Navigation size={15} aria-hidden="true" />
+              <span>{routeOpen ? tr("क्रम छिपाएं", "Hide Route") : tr("पैदल मार्ग क्रम (F16)", "Plan Route (F16)")}</span>
+            </button>
+          )}
+        </div>
+
+        {plannedRoute && (
+          <div className="card stack" style={{ background: "#FAF8F5" }}>
+            <div className="row-between">
+              <strong>{tr("अनुशंसित गृह भ्रमण मार्ग (RED पहले)", "Suggested Visit Order (RED First)")}</strong>
+              <span className="muted" style={{ fontSize: "12px" }}>
+                {plannedRoute.usedPins
+                  ? tr(`~${plannedRoute.totalDistanceKm} किमी · ~${plannedRoute.estWalkMinutes} मिनट`, `~${plannedRoute.totalDistanceKm} km · ~${plannedRoute.estWalkMinutes} min walk`)
+                  : tr("प्राथमिकता क्रम (GPS पिन प्रतीक्षित)", "Priority queue order (no GPS pins)")}
+              </span>
+            </div>
+            <div className="timeline-list">
+              {plannedRoute.stops.map((s) => (
+                <button
+                  key={s.item.child.child_id}
+                  type="button"
+                  className="timeline-row row-between"
+                  style={{ width: "100%", textAlign: "left" }}
+                  onClick={() => onSelectChild(s.item.child.child_id)}
+                >
+                  <span>
+                    <strong>#{s.order} {pickName(s.item.child)}</strong>{" "}
+                    {s.approxKmFromPrev != null && (
+                      <span className="muted" style={{ fontSize: "12px" }}>· ~{s.approxKmFromPrev} km</span>
+                    )}
+                  </span>
+                  <TierIndicator tier={s.item.risk.tier} />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {homeVisitList.length === 0 ? (
           <div className="card" style={{ textAlign: "center", padding: "32px 16px" }}>

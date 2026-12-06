@@ -11,6 +11,12 @@ import {
 } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import ClusterCopilotDrawer from "../features/supervisor/ClusterCopilotDrawer.jsx";
+import {
+  buildWardEwmaHistory,
+  compute3MonthThrBreakdown,
+  computeLocalVisitsSummary,
+  detectWardHeapingShare,
+} from "../lib/ewmaCluster.js";
 import { isFeatureEnabled } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
 import { computeLocalWorkerImpact } from "../lib/impact.js";
@@ -76,6 +82,39 @@ export default function SupervisorDashboard({
   });
   const [copiedCdpo, setCopiedCdpo] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
+  const [serverClusters, setServerClusters] = useState({});
+  const [visitsSummary, setVisitsSummary] = useState(null);
+  const [copiedDqWard, setCopiedDqWard] = useState("");
+  const [clusterAckMap, setClusterAckMap] = useState(() => {
+    try {
+      return JSON.parse(window.localStorage.getItem("nk_cluster_ack") || "{}");
+    } catch {
+      return {};
+    }
+  });
+
+  async function loadSectorExtras() {
+    if (readOnly || typeof navigator === "undefined" || !navigator.onLine) return;
+    try {
+      const token = await getAuthToken(session || { scope: "MUKHYA_SEVIKA" });
+      if (!token) return;
+      const [clRes, visRes] = await Promise.all([
+        fetch(apiUrl("/api/v1/supervisor/clusters"), { headers: { Authorization: `Bearer ${token}` } }).catch(() => null),
+        fetch(apiUrl("/api/v1/supervisor/visits/summary"), { headers: { Authorization: `Bearer ${token}` } }).catch(() => null),
+      ]);
+      if (clRes?.ok) {
+        const list = await clRes.json();
+        if (Array.isArray(list)) {
+          setServerClusters(Object.fromEntries(list.map((c) => [c.ward_id, c])));
+        }
+      }
+      if (visRes?.ok) {
+        setVisitsSummary(await visRes.json());
+      }
+    } catch {
+      // Offline / unreachable: local fallback remains active
+    }
+  }
 
   async function loadDqEvents() {
     if (!dqAuditEnabled || typeof navigator === "undefined" || !navigator.onLine) return;
@@ -148,6 +187,10 @@ export default function SupervisorDashboard({
   }
 
   useEffect(() => {
+    loadSectorExtras();
+  }, [readOnly, asof]);
+
+  useEffect(() => {
     if (supTab === "DQ_THR") {
       loadDqEvents();
       loadThrCauses();
@@ -155,6 +198,21 @@ export default function SupervisorDashboard({
       loadSupervisorImpact();
     }
   }, [supTab, dqAuditEnabled, thrViewEnabled, readinessEnabled, impactEnabled]);
+
+  function handleUpdateClusterState(wardId, statusVal) {
+    if (readOnly) return;
+    const key = `${wardId}:${String(asof || "2026-10-15").slice(0, 7)}`;
+    const next = {
+      ...clusterAckMap,
+      [key]: { status: statusVal, updated_at: new Date().toISOString() },
+    };
+    setClusterAckMap(next);
+    try {
+      window.localStorage.setItem("nk_cluster_ack", JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }
 
   async function handleVerifyImpact(wardStat, localMetrics) {
     if (readOnly) return;
@@ -418,6 +476,46 @@ export default function SupervisorDashboard({
   const clusterWards = wardStats.filter((w) => w.clusterFlag);
   const totalSectorChildren = wardStats.reduce((s, w) => s + w.total, 0);
 
+  const ewmaTargetWard = clusterWards[0] || activeWard;
+  const ewmaHistory = useMemo(
+    () =>
+      ewmaTargetWard
+        ? buildWardEwmaHistory({
+            wardId: ewmaTargetWard.wardId,
+            evaluatedChildren,
+            detailsMap,
+            asof,
+            weeks: 12,
+          })
+        : null,
+    [ewmaTargetWard, evaluatedChildren, detailsMap, asof],
+  );
+  const effectiveVisitsSummary = useMemo(
+    () =>
+      (!readOnly && visitsSummary) ||
+      computeLocalVisitsSummary({ evaluatedChildren, detailsMap, asof }),
+    [readOnly, visitsSummary, evaluatedChildren, detailsMap, asof],
+  );
+  const thr3MonthRows = useMemo(
+    () => compute3MonthThrBreakdown({ evaluatedChildren, detailsMap, asof }),
+    [evaluatedChildren, detailsMap, asof],
+  );
+  const wardHeapingRows = useMemo(
+    () =>
+      wardStats
+        .map((w) =>
+          detectWardHeapingShare({
+            wardId: w.wardId,
+            wardLabel: w.label,
+            evaluatedChildren,
+            detailsMap,
+            asof,
+          }),
+        )
+        .filter((h) => h.isHeaping),
+    [wardStats, evaluatedChildren, detailsMap, asof],
+  );
+
   async function handleUpdateReferral(refRow, nextStatus) {
     if (readOnly) return;
     setUpdatingRefId(refRow.ref_id);
@@ -487,12 +585,18 @@ export default function SupervisorDashboard({
             `सैंपल ग्राम · 5 वार्ड · ${totalSectorChildren} बच्चे · नमूना डेटा`,
             `Sample Gram · 5 Wards · ${totalSectorChildren} Children · Synthetic Data`,
           )}
-          {readOnly && replayFrames?.length > 0 && (
-            <span>
-              {" · "}
-              {tr(`रीप्ले सर्वर स्नैपशॉट (${asof})`, `Server Replay Snapshot (${asof})`)}
-            </span>
-          )}
+          {readOnly && replayFrames?.length > 0 && (() => {
+            const activeFrame = replayFrames[replayFrames.length - 1];
+            return (
+              <span>
+                {" · "}
+                {tr(
+                  `रीप्ले सर्वर स्नैपशॉट (${asof}${activeFrame?.cluster_flag ? " · क्लस्टर" : ""})`,
+                  `Server Replay (${asof}${activeFrame?.cluster_flag ? " · Cluster" : ""})`,
+                )}
+              </span>
+            );
+          })()}
         </p>
       </div>
 
@@ -669,10 +773,26 @@ export default function SupervisorDashboard({
 
             {clusterWards.length > 0 && (
               <div className="action-box stack" style={{ background: "#F9EAEA", borderColor: "#ECC8C8" }}>
-                <span className="tier-pill tier-RED">
-                  <AlertTriangle size={14} aria-hidden="true" />
-                  <span>{tr("संभावित क्लस्टर संकेत", "Possible Cluster Signal")}</span>
-                </span>
+                <div className="row-between">
+                  <span className="tier-pill tier-RED">
+                    <AlertTriangle size={14} aria-hidden="true" />
+                    <span>{tr("संभावित क्लस्टर संकेत", "Possible Cluster Signal")}</span>
+                  </span>
+                  {(() => {
+                    const cw = clusterWards[0];
+                    const ackKey = `${cw.wardId}:${String(asof || "2026-10-15").slice(0, 7)}`;
+                    const st = clusterAckMap[ackKey]?.status || "DETECTED";
+                    return (
+                      <span className="info-pill" style={{ fontSize: "12px" }}>
+                        {st === "ACTIONED"
+                          ? tr("कार्रवाई दर्ज ✓", "Actioned ✓")
+                          : st === "ACKNOWLEDGED"
+                            ? tr("स्वीकृत (Acknowledged)", "Acknowledged")
+                            : tr("नया संकेत (Detected)", "Detected")}
+                      </span>
+                    );
+                  })()}
+                </div>
                 <p className="reason-text">
                   {clusterWards
                     .map((w) =>
@@ -705,6 +825,92 @@ export default function SupervisorDashboard({
                         : tr("BMO संदेश कॉपी करें", "Copy BMO Message")}
                     </span>
                   </button>
+                </div>
+                <div className="pill-row" style={{ gap: "8px" }}>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    disabled={readOnly}
+                    style={{ flex: 1 }}
+                    onClick={() => handleUpdateClusterState(clusterWards[0].wardId, "ACKNOWLEDGED")}
+                  >
+                    {tr("स्वीकार करें (Acknowledge)", "Acknowledge")}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    disabled={readOnly}
+                    style={{ flex: 1 }}
+                    onClick={() => handleUpdateClusterState(clusterWards[0].wardId, "ACTIONED")}
+                  >
+                    {tr("कार्रवाई पूर्ण चिह्नित करें ✓", "Mark Actioned ✓")}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 12-Week EWMA Trend Chart & Visits Summary */}
+            {ewmaHistory && ewmaHistory.points.length > 0 && (
+              <div className="card stack" style={{ background: "#FAF8F5", boxShadow: "none" }}>
+                <div className="row-between">
+                  <strong>
+                    {ewmaTargetWard.label} — {tr("12-सप्ताह EWMA प्रवृत्ति चार्ट", "12-Week EWMA Control Chart")}
+                  </strong>
+                  <span className="muted" style={{ fontSize: "12px" }}>
+                    EWMA {serverClusters[ewmaTargetWard.wardId]?.ewma != null
+                      ? `${Math.round(serverClusters[ewmaTargetWard.wardId].ewma * 1000) / 10}%`
+                      : `${ewmaHistory.ewmaPct}%`}{" "}
+                    · UCL {ewmaHistory.uclPct}%
+                  </span>
+                </div>
+                {(() => {
+                  const eW = 340;
+                  const eH = 115;
+                  const pX = 24;
+                  const pY = 16;
+                  const maxE = Math.max(25, ewmaHistory.uclPct + 5, ...ewmaHistory.points.map((p) => p.pct + 2));
+                  const toY = (pctVal) => Number((eH - pY - (pctVal / maxE) * (eH - pY * 2)).toFixed(1));
+                  const ptsCoords = ewmaHistory.points.map((pt, i) => ({
+                    ...pt,
+                    x: Number((pX + (i / Math.max(1, ewmaHistory.points.length - 1)) * (eW - pX * 2)).toFixed(1)),
+                    yRate: toY(pt.pct),
+                    yEwma: toY(pt.ewmaPct),
+                  }));
+                  const yUcl = toY(ewmaHistory.uclPct);
+                  return (
+                    <svg viewBox={`0 0 ${eW} ${eH}`} width="100%" height="115" role="img" aria-label="12-Week EWMA Control Chart">
+                      <line x1={pX} y1={yUcl} x2={eW - pX} y2={yUcl} stroke="#C83E3B" strokeDasharray="4 4" strokeWidth="1.2" />
+                      <text x={eW - pX} y={yUcl - 4} textAnchor="end" fontSize="9" fontWeight="700" fill="#C83E3B">
+                        UCL ({ewmaHistory.uclPct}%)
+                      </text>
+                      <polyline
+                        fill="none"
+                        stroke="#94A3B8"
+                        strokeWidth="1.5"
+                        points={ptsCoords.map((c) => `${c.x},${c.yRate}`).join(" ")}
+                      />
+                      <polyline
+                        fill="none"
+                        stroke="#1E2925"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        points={ptsCoords.map((c) => `${c.x},${c.yEwma}`).join(" ")}
+                      />
+                      {ptsCoords.map((pt, i) => (
+                        <circle
+                          key={i}
+                          cx={pt.x}
+                          cy={pt.yEwma}
+                          r={i === ptsCoords.length - 1 ? 4 : 2.5}
+                          fill={pt.ewmaPct >= ewmaHistory.uclPct ? "#C83E3B" : "#1E2925"}
+                        />
+                      ))}
+                    </svg>
+                  );
+                })()}
+                <div className="row-between" style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                  <span>{tr(`गृह भेंट सत्यापन: ${effectiveVisitsSummary.verified_count}/${effectiveVisitsSummary.total_visits} (${effectiveVisitsSummary.verified_pct}%)`, `Home visits verified: ${effectiveVisitsSummary.verified_count}/${effectiveVisitsSummary.total_visits} (${effectiveVisitsSummary.verified_pct}%)`)}</span>
+                  <span>{tr("काली रेखा: EWMA · लाल: नियंत्रण सीमा", "Dark line: EWMA · Red: UCL")}</span>
                 </div>
               </div>
             )}
@@ -897,6 +1103,37 @@ export default function SupervisorDashboard({
                 </div>
               )}
 
+              {thr3MonthRows.length > 0 && (
+                <div className="stack" style={{ gap: "8px", marginTop: "6px" }}>
+                  <strong style={{ fontSize: "13px" }}>
+                    {tr("पिछले 3 माह का मासिक THR रुझान (F10)", "3-Month THR Trend Split")}
+                  </strong>
+                  {thr3MonthRows.map((mRow) => {
+                    const tot = Math.max(1, mRow.total);
+                    const pC = Math.round((mRow.collected / tot) * 100);
+                    const pS = Math.round((mRow.stockout / tot) * 100);
+                    const pF = Math.round((mRow.familyAbsent / tot) * 100);
+                    const pM = Math.round((mRow.migrated / tot) * 100);
+                    return (
+                      <div key={mRow.period} className="stack" style={{ gap: "3px" }}>
+                        <div className="row-between" style={{ fontSize: "12px" }}>
+                          <strong>{mRow.period}</strong>
+                          <span className="muted">
+                            {pC}% ✓ · {pS}% {tr("स्टॉकआउट", "stockout")}
+                          </span>
+                        </div>
+                        <div style={{ display: "flex", height: "10px", borderRadius: "999px", overflow: "hidden", background: "#e5e7eb" }}>
+                          <div style={{ width: `${pC}%`, background: "#16a34a" }} />
+                          <div style={{ width: `${pS}%`, background: "#dc2626" }} />
+                          <div style={{ width: `${pF}%`, background: "#d97706" }} />
+                          <div style={{ width: `${pM}%`, background: "#6b7280" }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               {thrCauses?.cdpo_draft_hi && (
                 <div className="action-box stack" style={{ gap: "6px", marginTop: "6px" }}>
                   <strong>{tr("CDPO को भेजने हेतु ड्राफ्ट संदेश", "CDPO Escalation Draft")}</strong>
@@ -932,9 +1169,36 @@ export default function SupervisorDashboard({
                 <h3>{tr("डेटा गुणवत्ता जांच", "Data-Quality Audit")}</h3>
                 <span className="info-pill">
                   <ShieldAlert size={14} aria-hidden="true" /> {dqEvents.length || dqIssues.length}{" "}
-                  {tr("संदिग्ध माप", "flagged events")}
+                  {tr("संदिग्ध माप", "flagged events")} · {dqEvents.length > 0 ? "4w ↑" : "4w →"}
                 </span>
               </div>
+              {wardHeapingRows.length > 0 && (
+                <div className="action-box stack" style={{ gap: "6px" }}>
+                  <strong style={{ fontSize: "13px" }}>
+                    {tr("हीपिंग / तराजू कोचिंग सुझाव (F9):", "Digit Heaping Coaching Drafts (F9):")}
+                  </strong>
+                  {wardHeapingRows.map((h) => (
+                    <div key={h.wardId} className="stack" style={{ gap: "4px" }}>
+                      <p className="muted" style={{ fontSize: "12.5px", color: "var(--text-high-contrast)" }}>
+                        {lang === "en" ? h.coachingDraftEn : h.coachingDraftHi}
+                      </p>
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        style={{ alignSelf: "flex-start", padding: "6px 10px", display: "inline-flex", alignItems: "center", gap: "4px" }}
+                        onClick={() => {
+                          navigator.clipboard?.writeText(lang === "en" ? h.coachingDraftEn : h.coachingDraftHi);
+                          setCopiedDqWard(h.wardId);
+                          setTimeout(() => setCopiedDqWard(""), 1800);
+                        }}
+                      >
+                        <Copy size={13} aria-hidden="true" />
+                        <span>{copiedDqWard === h.wardId ? tr("कॉपी हो गया ✓", "Copied ✓") : tr("कोचिंग संदेश कॉपी करें", "Copy Coaching Msg")}</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
               {dqEvents.length > 0 && (
                 <div className="stack" style={{ gap: "8px" }}>
                   <select
@@ -1224,6 +1488,9 @@ export default function SupervisorDashboard({
         wardStat={clusterWards[0] || activeWard}
         evaluatedChildren={evaluatedChildren}
         detailsMap={detailsMap}
+        session={session}
+        asof={asof}
+        readOnly={readOnly}
         onClose={() => setCopilotOpen(false)}
       />
     </section>

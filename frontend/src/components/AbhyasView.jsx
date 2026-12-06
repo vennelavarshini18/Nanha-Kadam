@@ -273,6 +273,49 @@ export default function AbhyasView({
           <strong>{tr(activeCase.title_hi, activeCase.title_en)}</strong>
           <p>{tr(activeCase.scenario_hi, activeCase.scenario_en)}</p>
 
+          {(() => {
+            const measList = activeCase.measurements || [];
+            const latestM = measList[measList.length - 1];
+            const overdueImm = (activeCase.immunisation || []).filter((im) => im.status === "OVERDUE").length;
+            const missedThrCnt = (activeCase.thr || []).filter((t) => !t.collected).length;
+            const lethargicCnt = (activeCase.attendance || []).filter((a) => a.lethargic).length;
+            return (
+              <div className="action-box stack" style={{ gap: "6px", background: "#FFFBF5", borderColor: "#FDBA74" }}>
+                <strong style={{ fontSize: "13px", color: "#9A3412" }}>
+                  {tr("बच्चे का क्लिनिकल विवरण (Embedded Child Record)", "Embedded Child Vitals & Context")}
+                </strong>
+                <div className="pill-row" style={{ gap: "6px", flexWrap: "wrap" }}>
+                  <span className="info-pill">
+                    {activeCase.age_pillar} · {activeCase.child.sex === "F" ? tr("बालिका", "Girl") : tr("बालक", "Boy")}
+                  </span>
+                  {latestM && (
+                    <span className="info-pill">
+                      {tr("वजन", "Wt")}: {latestM.weight_kg} {tr("किग्रा", "kg")} · {tr("लंबाई", "Ht")}: {latestM.len_ht_cm} {tr("सेमी", "cm")}
+                    </span>
+                  )}
+                  {latestM?.muac_cm != null && (
+                    <span className="info-pill">MUAC: {latestM.muac_cm} {tr("सेमी", "cm")}</span>
+                  )}
+                  {latestM?.z_wfh != null && (
+                    <span className="info-pill">WHZ: {latestM.z_wfh}</span>
+                  )}
+                  {latestM?.oedema && (
+                    <span className="tier-inline tier-inline-RED">{tr("सूजन (Oedema): हाँ", "Oedema: YES")}</span>
+                  )}
+                  {overdueImm > 0 && (
+                    <span className="info-pill">{tr(`टीका बकाया: ${overdueImm}`, `Overdue Vaccine: ${overdueImm}`)}</span>
+                  )}
+                  {missedThrCnt > 0 && (
+                    <span className="info-pill">{tr(`THR छूटा: ${missedThrCnt}`, `Missed THR: ${missedThrCnt}`)}</span>
+                  )}
+                  {lethargicCnt > 0 && (
+                    <span className="tier-inline tier-inline-YELLOW">{tr(`सुस्ती दिन: ${lethargicCnt}`, `Lethargic days: ${lethargicCnt}`)}</span>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
           {(activeCase.interactiveMode === "MEASURE_TYPO" || activeCase.interactiveMode === "CLOSURE_REMEASURE") && (
             <div className="action-box stack" style={{ gap: "8px" }}>
               <strong>{tr("अभ्यास माप दर्ज करें (L0 + इंजन जाँच)", "Enter Practice Measurement (L0 + Real Engine)")}</strong>

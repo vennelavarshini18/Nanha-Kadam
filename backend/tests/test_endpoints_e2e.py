@@ -325,3 +325,151 @@ def test_demo_reset_endpoint_and_guard(monkeypatch: pytest.MonkeyPatch) -> None:
                 assert db.query(Child).count() == 208
     finally:
         fastapi_app.dependency_overrides.clear()
+
+
+def test_sync_push_accepts_vhsnd_and_supply_reports(unit_client) -> None:
+    from app.models.core import SupplyReport, VhsndSession
+
+    client, SessionLocal = unit_client
+    headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    now_iso = datetime(2026, 10, 15, 11, 0, tzinfo=timezone.utc).isoformat()
+    vhsnd_uuid = str(uuid.uuid4())
+    supply_uuid = str(uuid.uuid4())
+
+    r_push = client.post(
+        "/api/v1/sync/push",
+        headers=headers,
+        json={
+            "device_id": "dev_cp5",
+            "records": [
+                {
+                    "table": "vhsnd_session",
+                    "client_uuid": vhsnd_uuid,
+                    "updated_at": now_iso,
+                    "version": 1,
+                    "payload": {
+                        "session_id": "vhsnd_sync_1",
+                        "ward_id": "ward_3",
+                        "session_date": "2026-10-15",
+                        "started_at": now_iso,
+                        "n_due": 5,
+                        "n_measured": 4,
+                        "n_absent": 1,
+                        "mode": "LIVE",
+                    },
+                },
+                {
+                    "table": "supply_reports",
+                    "client_uuid": supply_uuid,
+                    "updated_at": now_iso,
+                    "version": 1,
+                    "payload": {
+                        "report_id": "sup_sync_1",
+                        "ward_id": "ward_3",
+                        "month": "2026-10",
+                        "kind": "STOCKOUT",
+                        "note": "THR packets short",
+                        "reported_by": "usr_aww_3",
+                        "reported_at": now_iso,
+                        "status": "OPEN",
+                    },
+                },
+            ],
+        },
+    )
+    assert r_push.status_code == 200, r_push.text
+    assert r_push.json()["accepted"] == 2
+
+    with SessionLocal() as db:
+        assert db.get(VhsndSession, "vhsnd_sync_1") is not None
+        assert db.get(SupplyReport, "sup_sync_1") is not None
+
+
+def test_replay_frames_and_practice_case_sync_checkpoint4(unit_client, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.models.core import Child, TrainingProgress, User
+    from app.models.derived import WardMetricsWeekly
+    from app.models.hero import RiskSnapshotWeekly
+
+    client, SessionLocal = unit_client
+    with SessionLocal() as db:
+        db.add(
+            Child(
+                child_id="chd_prac_ignored",
+                household_id="hh_3_1",
+                ward_id="ward_3",
+                name="Practice Child",
+                dob=date(2025, 1, 1),
+                sex="F",
+                is_practice=True,
+                client_uuid=str(uuid.uuid4()),
+                updated_at=datetime(2026, 10, 15, 9, 0, tzinfo=timezone.utc),
+                version=1,
+            )
+        )
+        db.add(RiskSnapshotWeekly(child_id="chd_e2e_1", week="2026-W42", tier="YELLOW", l2_flags=["FLATLINE"]))
+        db.add(RiskSnapshotWeekly(child_id="chd_prac_ignored", week="2026-W42", tier="RED", l2_flags=[]))
+        db.add(
+            WardMetricsWeekly(
+                ward_id="ward_3",
+                week="2026-W42",
+                drift_rate=0.22,
+                drift_n=6,
+                cluster_flag=True,
+                thr_uptake=0.85,
+                dq_flags={},
+            )
+        )
+        db.commit()
+
+    aww_headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    sup_headers = {"Authorization": f"Bearer {_login(client, 'usr_sup_01')}"}
+
+    monkeypatch.setenv("FEATURE_REPLAY", "false")
+    assert client.get("/api/v1/replay/frames?ward_id=ward_3", headers=aww_headers).status_code == 404
+
+    monkeypatch.setenv("FEATURE_REPLAY", "true")
+    # AWW cannot inspect another ward
+    assert client.get("/api/v1/replay/frames?ward_id=ward_4", headers=aww_headers).status_code == 403
+
+    r_frames = client.get(
+        "/api/v1/replay/frames?ward_id=ward_3&from=2026-10-01&to=2026-10-20",
+        headers=sup_headers,
+    )
+    assert r_frames.status_code == 200, r_frames.text
+    frames = r_frames.json()["frames"]
+    assert len(frames) == 1
+    assert frames[0]["week"] == "2026-W42"
+    assert frames[0]["total_children"] == 1  # practice child excluded
+    assert frames[0]["tier_counts"]["YELLOW"] == 1
+    assert frames[0]["tier_counts"]["RED"] == 0
+    assert frames[0]["cluster_flag"] is True
+
+    # F7 practice_case sync updates TrainingProgress without touching Child count
+    child_cnt_before = 0
+    with SessionLocal() as db:
+        child_cnt_before = db.query(Child).count()
+    now_iso = datetime(2026, 10, 15, 12, 0, tzinfo=timezone.utc).isoformat()
+    r_pc = client.post(
+        "/api/v1/sync/push",
+        headers=aww_headers,
+        json={
+            "device_id": "dev_abhyas",
+            "records": [
+                {
+                    "table": "practice_case",
+                    "client_uuid": str(uuid.uuid4()),
+                    "updated_at": now_iso,
+                    "version": 1,
+                    "payload": {"case_id": "ABHYAS_01_MEASURE", "passed": True},
+                }
+            ],
+        },
+    )
+    assert r_pc.status_code == 200, r_pc.text
+    assert r_pc.json()["accepted"] == 1
+    with SessionLocal() as db:
+        assert db.query(Child).count() == child_cnt_before
+        tp = db.query(TrainingProgress).filter_by(user_id="usr_aww_3", module="ABHYAS_01_MEASURE").first()
+        assert tp is not None
+        assert tp.status == "PASSED"
+        assert db.get(User, "usr_aww_3") is not None

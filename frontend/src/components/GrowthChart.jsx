@@ -33,6 +33,12 @@ export default function GrowthChart({
     }
   }, [showZTab, metric]);
 
+  useEffect(() => {
+    if (showZTab && (forecast || zCount >= 2)) {
+      setMetric("z_wfh");
+    }
+  }, [measurements]);
+
   const zSeries = useMemo(
     () =>
       metric === "z_wfh"
@@ -252,6 +258,24 @@ export default function GrowthChart({
             </strong>
           ) : (
             <span>{tr("WHO: -2 MAM · -3 SAM", "WHO: -2 MAM · -3 SAM")}</span>
+          )}
+        </div>
+        <div className="pill-row" style={{ gap: "10px", fontSize: "11px", color: "var(--text-muted)", flexWrap: "wrap" }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+            <span style={{ width: "10px", height: "3px", background: "#64748B", display: "inline-block" }} />
+            {tr("मापा गया WHZ", "Observed WHZ")}
+          </span>
+          {filtered.length > 1 && (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+              <span style={{ width: "10px", height: "3px", background: "#0F766E", display: "inline-block" }} />
+              {tr("फ़िल्टर्ड रुझान", "Kalman Filtered")}
+            </span>
+          )}
+          {hasProjection && (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+              <span style={{ width: "10px", height: "8px", background: "rgba(217, 119, 6, 0.25)", border: "1px dashed #D97706", display: "inline-block" }} />
+              {tr("80% अनुमानित दायरा", "80% Projection Band")}
+            </span>
           )}
         </div>
       </div>

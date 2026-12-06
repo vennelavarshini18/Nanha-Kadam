@@ -1,10 +1,12 @@
 import { useMemo, useState } from "react";
-import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, FileText, MapPin } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, FileText, MapPin, SlidersHorizontal } from "lucide-react";
 import { isFeatureEnabled } from "../lib/features.js";
 import { GPS_BADGE_HI, recordSoftHomeVisit, updateHouseholdPin } from "../lib/geoHelper.js";
 import { useLang } from "../lib/i18n.js";
+import { computeWhatIfSimulation } from "../lib/stretchFeatures.js";
 import { evaluateChildSchedule, isVaccinesEnabled, recordChildVaccine } from "../lib/vaccines.js";
 import GrowthChart from "./GrowthChart.jsx";
+import LocalFoodCard from "./LocalFoodCard.jsx";
 import { TierBadge } from "../ui/Primitives.jsx";
 
 const TIER_UI = {
@@ -58,6 +60,17 @@ export default function ChildTimeline({
   const [markDate, setMarkDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [markSource, setMarkSource] = useState("CARD");
   const [savingVaccine, setSavingVaccine] = useState(false);
+  const whatIfEnabled = isFeatureEnabled("whatif", false);
+  const [whatIfChanges, setWhatIfChanges] = useState({
+    thrCollected: false,
+    attendanceImproved: false,
+    vaccinesUpToDate: false,
+    illnessPrevented: false,
+  });
+  const whatIfResult = useMemo(
+    () => (whatIfEnabled && risk?.l3Features ? computeWhatIfSimulation(risk, whatIfChanges) : null),
+    [whatIfEnabled, risk, whatIfChanges],
+  );
 
   const latestVisit = useMemo(
     () =>
@@ -398,6 +411,46 @@ export default function ChildTimeline({
             kalman={risk.kalman}
             asof={asof}
           />
+
+          <LocalFoodCard ageMonths={risk.ageMonths} trigger={risk.trigger} />
+
+          {whatIfResult && (
+            <div className="card stack" aria-label={tr("क्या-होगा सिम्युलेटर (F14)", "What-If Simulator")}>
+              <div className="row-between">
+                <strong style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                  <SlidersHorizontal size={16} color="var(--brand-primary)" aria-hidden="true" />
+                  <span>{tr("अगर अगले 4 सप्ताह में (F14):", "What If Over Next 4 Weeks:")}</span>
+                </strong>
+                <span className="tier-inline tier-inline-GREEN">
+                  {lang === "en" ? whatIfResult.label_en : whatIfResult.label_hi}
+                </span>
+              </div>
+              <div className="pill-row" style={{ gap: "8px", flexWrap: "wrap" }}>
+                {[
+                  { key: "thrCollected", label: tr("पूरा THR राशन मिले", "Full THR collected") },
+                  { key: "attendanceImproved", label: tr("नियमित केंद्र उपस्थिति", "Regular AWC meals") },
+                  { key: "vaccinesUpToDate", label: tr("टीकाकरण पूरा हो", "Vaccines updated") },
+                  { key: "illnessPrevented", label: tr("संक्रमण से बचाव", "Illness-free month") },
+                ].map((opt) => (
+                  <label key={opt.key} className="checkbox-row" style={{ fontSize: "13px" }}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(whatIfChanges[opt.key])}
+                      onChange={(e) =>
+                        setWhatIfChanges((prev) => ({ ...prev, [opt.key]: e.target.checked }))
+                      }
+                    />
+                    <span>{opt.label}</span>
+                  </label>
+                ))}
+              </div>
+              <p className="muted" style={{ fontSize: "12px" }}>
+                {tr("जोखिम घटने की संभावना:", "Estimated risk direction:")}{" "}
+                <strong>{lang === "en" ? whatIfResult.label_en : whatIfResult.label_hi}</strong> ·{" "}
+                {tr(whatIfResult.disclaimer_hi, whatIfResult.disclaimer_en)}
+              </p>
+            </div>
+          )}
 
           <div className="card stack">
             <h3>{tr("संक्षिप्त संकेत", "Signal Summary")}</h3>

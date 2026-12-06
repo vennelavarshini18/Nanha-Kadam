@@ -128,6 +128,9 @@ export default function SettingsSheet({
                 { key: "kalman_growth", label: tr("कालमन वृद्धि फ़िल्टर", "Kalman Growth Filter") },
                 { key: "cluster_agent", label: tr("क्लस्टर कोपायलट (F1)", "Cluster Copilot (F1)") },
                 { key: "muac_band", label: tr("MUAC रंग पट्टी (F17)", "MUAC Colour Band (F17)") },
+                { key: "whatif", label: tr("क्या-होगा सिम्युलेटर (F14)", "What-If Simulator (F14)") },
+                { key: "foods", label: tr("स्थानीय भोजन सुझाव (F15)", "Local Food Advice (F15)") },
+                { key: "route", label: tr("गृह भ्रमण मार्ग (F16)", "Home-Visit Route (F16)") },
               ].map((item) => (
                 <label key={item.key} className="checkbox-row" style={{ fontSize: "13px" }}>
                   <input

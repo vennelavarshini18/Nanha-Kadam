@@ -35,7 +35,7 @@ from app.models.core import (
 )
 from app.models.derived import DqEvent, WardMetricsWeekly
 from app.models.enums import ActionStatus, DqEventType, ImmunisationStatus, ReferralStatus, Role, Tier
-from app.models.hero import ReferralEvent
+from app.models.hero import ReferralEvent, RiskSnapshotWeekly
 from app.schemas.supervisor import (
     ClusterAskRequest,
     ClusterInvestigateResponse,
@@ -198,6 +198,59 @@ def sync_push(
     conflicts: list[str] = []
 
     for rec in payload.records:
+        if rec.table == "practice_case":
+            case_id = str(rec.payload.get("case_id") or rec.payload.get("module") or "").strip()
+            if not case_id:
+                conflicts.append(rec.client_uuid)
+                continue
+            passed = bool(rec.payload.get("passed", False))
+            target_uid = current_user.user_id
+            incoming_ts = _to_utc(rec.updated_at)
+            existing_tp = (
+                db.query(TrainingProgress)
+                .filter(
+                    TrainingProgress.user_id == target_uid,
+                    TrainingProgress.module == case_id,
+                    TrainingProgress.attempt == 1,
+                )
+                .first()
+            )
+            if existing_tp is None:
+                db.add(
+                    TrainingProgress(
+                        user_id=target_uid,
+                        module=case_id,
+                        attempt=1,
+                        training_id=f"trn_{target_uid}_{case_id}",
+                        ward_id=current_user.ward_id,
+                        module_name=case_id,
+                        status="PASSED" if passed else "FAILED",
+                        score=100.0 if passed else 0.0,
+                        completed_on=incoming_ts,
+                    )
+                )
+            else:
+                existing_tp.status = "PASSED" if passed else "FAILED"
+                existing_tp.score = 100.0 if passed else 0.0
+                existing_tp.completed_on = incoming_ts
+            db.flush()
+            passed_modules = (
+                db.query(TrainingProgress)
+                .filter(
+                    TrainingProgress.user_id == target_uid,
+                    TrainingProgress.status == "PASSED",
+                )
+                .count()
+            )
+            if passed_modules >= 8:
+                current_user.abhyas_completed = True
+                current_user.training_status = "COMPLETED"
+                current_user.badge_on = True
+            elif passed_modules > 0 and not current_user.abhyas_completed:
+                current_user.training_status = "IN_PROGRESS"
+            accepted += 1
+            continue
+
         model_cls, pk_field = _SYNC_MODEL_MAP[rec.table]
         # Enforce AWW ward boundary on pushed records if ward_id present
         rec_ward = rec.payload.get("ward_id")
@@ -2249,3 +2302,115 @@ def ask_supervisor_cluster(
     ward_id = _resolve_cluster_ward_id(db, signal_id)
     res = investigate_cluster(db, ward_id, week=week, question_hi=payload.question_hi)
     return ClusterInvestigateResponse(**res)
+
+
+def _date_str_to_iso_week(val: Optional[str]) -> Optional[str]:
+    if not val:
+        return None
+    s = str(val).strip()
+    if len(s) >= 7 and "-W" in s:
+        return s[:8]
+    try:
+        d = date.fromisoformat(s[:10])
+        iso = d.isocalendar()
+        return f"{iso.year}-W{iso.week:02d}"
+    except ValueError:
+        return None
+
+
+@api_router.get("/replay/frames", tags=["replay"])
+def get_replay_frames(
+    ward_id: Optional[str] = Query(default=None),
+    from_date: Optional[str] = Query(default=None, alias="from"),
+    to_date: Optional[str] = Query(default=None, alias="to"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    require_feature("replay")
+    if current_user.role == Role.AWW.value:
+        if ward_id and ward_id != current_user.ward_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="forbidden_ward",
+            )
+        target_ward = current_user.ward_id
+    else:
+        target_ward = None if ward_id in (None, "", "ALL") else ward_id
+
+    from_wk = _date_str_to_iso_week(from_date)
+    to_wk = _date_str_to_iso_week(to_date)
+
+    snap_q = db.query(RiskSnapshotWeekly, Child.ward_id).join(
+        Child, RiskSnapshotWeekly.child_id == Child.child_id
+    ).filter(Child.is_practice.is_(False))
+    if target_ward:
+        snap_q = snap_q.filter(Child.ward_id == target_ward)
+    if from_wk:
+        snap_q = snap_q.filter(RiskSnapshotWeekly.week >= from_wk)
+    if to_wk:
+        snap_q = snap_q.filter(RiskSnapshotWeekly.week <= to_wk)
+
+    wm_q = db.query(WardMetricsWeekly)
+    if target_ward:
+        wm_q = wm_q.filter(WardMetricsWeekly.ward_id == target_ward)
+    if from_wk:
+        wm_q = wm_q.filter(WardMetricsWeekly.week >= from_wk)
+    if to_wk:
+        wm_q = wm_q.filter(WardMetricsWeekly.week <= to_wk)
+
+    by_week: dict[str, dict[str, Any]] = {}
+    for snap, wid in snap_q.all():
+        slot = by_week.setdefault(
+            snap.week,
+            {
+                "week": snap.week,
+                "ward_id": target_ward or "SECTOR",
+                "tier_counts": {"GREEN": 0, "YELLOW": 0, "RED": 0},
+                "total_children": 0,
+                "drift_n": 0,
+                "drift_rate": 0.0,
+                "cluster_flag": False,
+                "thr_uptake": 0.0,
+            },
+        )
+        t_key = snap.tier if snap.tier in ("GREEN", "YELLOW", "RED") else "GREEN"
+        slot["tier_counts"][t_key] += 1
+        slot["total_children"] += 1
+
+    wm_rows = wm_q.all()
+    wm_by_week: dict[str, list[WardMetricsWeekly]] = {}
+    for wm in wm_rows:
+        wm_by_week.setdefault(wm.week, []).append(wm)
+
+    for wk, rows in wm_by_week.items():
+        slot = by_week.setdefault(
+            wk,
+            {
+                "week": wk,
+                "ward_id": target_ward or "SECTOR",
+                "tier_counts": {"GREEN": 0, "YELLOW": 0, "RED": 0},
+                "total_children": 0,
+                "drift_n": 0,
+                "drift_rate": 0.0,
+                "cluster_flag": False,
+                "thr_uptake": 0.0,
+            },
+        )
+        slot["drift_n"] = sum(int(r.drift_n or 0) for r in rows)
+        slot["drift_rate"] = round(
+            sum(float(r.drift_rate or 0.0) for r in rows) / max(len(rows), 1),
+            4,
+        )
+        slot["cluster_flag"] = any(bool(r.cluster_flag) for r in rows)
+        slot["thr_uptake"] = round(
+            sum(float(r.thr_uptake or 0.0) for r in rows) / max(len(rows), 1),
+            4,
+        )
+
+    frames = [by_week[wk] for wk in sorted(by_week.keys())]
+    return {
+        "ward_id": target_ward or "SECTOR",
+        "from_date": from_date,
+        "to_date": to_date,
+        "frames": frames,
+    }

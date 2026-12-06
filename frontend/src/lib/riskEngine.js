@@ -383,7 +383,15 @@ export function validateMeasurementPlausibility(
       );
     } else if (muac_band) {
       const expectedBand = muac_cm < 11.5 ? "RED" : muac_cm < 12.5 ? "YELLOW" : "GREEN";
-      if (muac_band !== expectedBand) {
+      const bandRank = { RED: 0, YELLOW: 1, GREEN: 2 };
+      const diff = Math.abs((bandRank[muac_band] ?? 2) - (bandRank[expectedBand] ?? 2));
+      if (diff >= 2) {
+        errors.push(
+          isEn
+            ? `MUAC measurement (${muac_cm} cm) severely conflicts with selected band (${muac_band}). Please re-check.`
+            : `MUAC माप (${muac_cm} सेमी) और रंग पट्टी (${muac_band}) में बड़ा अंतर है — सही मान दर्ज करें।`,
+        );
+      } else if (diff === 1) {
         warnings.push(
           isEn
             ? `MUAC measurement (${muac_cm} cm) conflicts with selected band (${muac_band}). Please re-check.`
@@ -523,27 +531,36 @@ export function evaluateChildRisk({
         ? "पैरों में सूजन पाई गई है — गंभीर कुपोषण संकेत।"
         : typeof muac === "number" && muac < 11.5
           ? `MUAC ${muac} सेमी (< 11.5 सेमी) — गंभीर तीव्र कुपोषण।`
-          : `वजन-लंबाई मानक स्कोर (${zWfh}) -3 से नीचे है — गंभीर कुपोषण।`;
+          : muacBand === "RED"
+            ? "MUAC लाल पट्टी (< 11.5 सेमी) — गंभीर तीव्र कुपोषण।"
+            : `वजन-लंबाई मानक स्कोर (${zWfh}) -3 से नीचे है — गंभीर कुपोषण।`;
       reasonEn = oedema
         ? "Bilateral pitting oedema detected — severe acute malnutrition sign."
         : typeof muac === "number" && muac < 11.5
           ? `MUAC ${muac} cm (< 11.5 cm) — severe acute malnutrition.`
-          : `Weight-for-height z-score (${zWfh}) is below -3 SD — severe acute malnutrition.`;
+          : muacBand === "RED"
+            ? "RED MUAC tape band (< 11.5 cm) — severe acute malnutrition."
+            : `Weight-for-height z-score (${zWfh}) is below -3 SD — severe acute malnutrition.`;
     } else if (
       (typeof muac === "number" && muac < 12.5) ||
       muacBand === "YELLOW" ||
       (typeof zWfh === "number" && zWfh < -2.0)
     ) {
       l1Class = "MAM";
-      trigger = typeof muac === "number" && muac < 12.5 ? "MAM_MUAC" : "MAM_WHZ";
+      trigger =
+        (typeof muac === "number" && muac < 12.5) || muacBand === "YELLOW" ? "MAM_MUAC" : "MAM_WHZ";
       reasonHi =
         typeof muac === "number" && muac < 12.5
           ? `MUAC ${muac} सेमी (11.5–12.5 सेमी) — मध्यम कुपोषण।`
-          : `वजन-लंबाई मानक स्कोर (${zWfh}) -2 से नीचे है — मध्यम कुपोषण।`;
+          : muacBand === "YELLOW"
+            ? "MUAC पीली पट्टी (11.5–12.5 सेमी) — मध्यम कुपोषण।"
+            : `वजन-लंबाई मानक स्कोर (${zWfh}) -2 से नीचे है — मध्यम कुपोषण।`;
       reasonEn =
         typeof muac === "number" && muac < 12.5
           ? `MUAC ${muac} cm (11.5–12.5 cm) — moderate acute malnutrition.`
-          : `Weight-for-height z-score (${zWfh}) is below -2 SD — moderate acute malnutrition.`;
+          : muacBand === "YELLOW"
+            ? "YELLOW MUAC tape band (11.5–12.5 cm) — moderate acute malnutrition."
+            : `Weight-for-height z-score (${zWfh}) is below -2 SD — moderate acute malnutrition.`;
     }
   }
 
@@ -619,8 +636,8 @@ export function evaluateChildRisk({
   }
 
   // L3 Compact On-Device Logistic Risk (must run before DANGER_SIGN threshold check)
-  const l3 = latest
-    ? scoreCompactL3({
+  const l3Features = latest
+    ? {
         age_days: ageDays,
         sex: String(child.sex || "M").toUpperCase() === "M" ? 1 : 0,
         lbw: child.lbw ? 1 : 0,
@@ -651,7 +668,11 @@ export function evaluateChildRisk({
         illness_count_60d: illFiltered.length,
         vaccines_overdue_cnt: overdueVaccCount,
         season: 2.0,
-      })
+      }
+    : null;
+
+  const l3 = l3Features
+    ? scoreCompactL3(l3Features)
     : (() => {
         const { q30, q60 } = getConformalQuantiles();
         return {
@@ -745,9 +766,11 @@ export function evaluateChildRisk({
 
   const kalmanEnabled = isFeatureEnabled("kalman_growth", false);
   const kalman = kalmanEnabled ? evaluateKalmanGrowth(measurements, asofStr) : null;
-  const forecast = kalmanEnabled
-    ? computeKalmanForecast(measurements, asofStr) || computeTrajectoryForecast(measurements, asofStr)
-    : computeTrajectoryForecast(measurements, asofStr);
+  const forecast = latest?.dq_flagged
+    ? null
+    : kalmanEnabled
+      ? computeKalmanForecast(measurements, asofStr) || computeTrajectoryForecast(measurements, asofStr)
+      : computeTrajectoryForecast(measurements, asofStr);
   const forecastWeeks = forecast ? forecast.weeksLow : null;
 
   return {
@@ -763,6 +786,7 @@ export function evaluateChildRisk({
     p60: l3.p60,
     p30Interval: l3.p30Interval,
     p60Interval: l3.p60Interval,
+    l3Features,
     l3Reasons: l3.topReasons,
     kalman,
     forecast,
