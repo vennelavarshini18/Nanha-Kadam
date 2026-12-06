@@ -12,6 +12,9 @@ export default function SettingsSheet({
   hasSession,
   userId = null,
   loading,
+  readOnly = false,
+  demoMode = true,
+  onToggleDemoMode = null,
   onDemoReset,
   onSwitchRole,
   onFeaturesChanged = null,
@@ -120,6 +123,7 @@ export default function SettingsSheet({
                 <span>{tr("डेमो / AI प्रीव्यू फ़ीचर", "Preview Flags (Part 2/3)")}</span>
               </strong>
               {[
+                { key: "replay", label: tr("महीना-2 रीप्ले (F13)", "Month-2 Replay (F13)") },
                 { key: "poochhiye", label: tr("पूछिए IYCF गाइडबुक (F18)", "Poochhiye Q&A (F18)") },
                 { key: "kalman_growth", label: tr("कालमन वृद्धि फ़िल्टर", "Kalman Growth Filter") },
                 { key: "cluster_agent", label: tr("क्लस्टर कोपायलट (F1)", "Cluster Copilot (F1)") },
@@ -134,6 +138,16 @@ export default function SettingsSheet({
                   <span>{item.label}</span>
                 </label>
               ))}
+              {onToggleDemoMode && (
+                <label className="checkbox-row" style={{ fontSize: "13px" }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(demoMode)}
+                    onChange={(e) => onToggleDemoMode(e.target.checked)}
+                  />
+                  <span>{tr("डेमो रीप्ले बटन दिखाएँ", "Show Demo Replay control")}</span>
+                </label>
+              )}
             </div>
 
             <form onSubmit={handleSaveLocalPin} className="row-between" style={{ gap: "6px", flexWrap: "wrap" }}>
@@ -166,7 +180,8 @@ export default function SettingsSheet({
                 onClose();
                 onDemoReset();
               }}
-              disabled={loading}
+              disabled={loading || readOnly}
+              title={readOnly ? tr("रीप्ले में बंद", "Disabled in replay mode") : undefined}
             >
               <span>{t("demoReset")}</span>
               <RefreshCw size={18} aria-hidden="true" />

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { BookOpen, CalendarCheck, Home, LogOut, Mic, Settings, Users } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BookOpen, CalendarCheck, ChevronLeft, ChevronRight, History, Home, Lock, LogOut, Mic, Settings, Users } from "lucide-react";
 import AbhyasView from "./components/AbhyasView.jsx";
 import ActionDetail from "./components/ActionDetail.jsx";
 import AwwHome from "./components/AwwHome.jsx";
@@ -21,6 +21,12 @@ import { loadSeedBundle, resetDemoData } from "./db/seed.js";
 import { isFeatureEnabled } from "./lib/features.js";
 import { LanguageProvider, useLang } from "./lib/i18n.js";
 import { evaluateChildRisk, TIER_ORDER } from "./lib/riskEngine.js";
+import {
+  buildReplayDates,
+  fetchReplayFrames,
+  filterSectorDataByAsof,
+  REPLAY_FRAME_COUNT,
+} from "./lib/replay.js";
 import { syncNow } from "./lib/syncClient.js";
 
 function readStorage(key, fallback) {
@@ -52,7 +58,13 @@ function AppInner() {
   const [evaluatedChildren, setEvaluatedChildren] = useState([]);
   const [detailsMap, setDetailsMap] = useState({});
   const [sectorMeta, setSectorMeta] = useState({ referrals: [], thrStock: [], users: [] });
+  const [rawSnapshot, setRawSnapshot] = useState(null);
+  const [realAsof, setRealAsof] = useState("2026-10-15");
   const [appAsof, setAppAsof] = useState("2026-10-15");
+  const [demoMode, setDemoMode] = useState(() => readStorage("nk_demo_mode", "1") === "1");
+  const [replayWeekIdx, setReplayWeekIdx] = useState(null);
+  const [replayServerFrames, setReplayServerFrames] = useState(null);
+  const lastFetchedReplayKeyRef = useRef("");
   const [showOverview, setShowOverview] = useState(false);
   const [showCredentialLogin, setShowCredentialLogin] = useState(false);
   const [view, setView] = useState({ screen: "HOME", childId: null });
@@ -76,14 +88,28 @@ function AppInner() {
     writeStorage("nk_high_contrast", highContrast ? "1" : "0");
   }, [highContrast]);
 
-  const navigateTo = useCallback((nextView) => {
-    setView(nextView);
-    try {
-      window.history.pushState({ view: nextView }, "");
-    } catch {
-      // Ignore history errors
-    }
-  }, []);
+  const replayEnabled = isFeatureEnabled("replay", true) && demoMode;
+  const replayDates = useMemo(
+    () => buildReplayDates(realAsof, REPLAY_FRAME_COUNT),
+    [realAsof],
+  );
+  const isReplayActive = Boolean(session && replayEnabled && replayWeekIdx !== null);
+  const effectiveAsof = isReplayActive ? replayDates[replayWeekIdx] || realAsof : realAsof;
+
+  const navigateTo = useCallback(
+    (nextView) => {
+      if (isReplayActive && (nextView?.screen === "MEASURE" || nextView?.screen === "VHSND")) {
+        return;
+      }
+      setView(nextView);
+      try {
+        window.history.pushState({ view: nextView }, "");
+      } catch {
+        // Ignore history errors
+      }
+    },
+    [isReplayActive],
+  );
 
   useEffect(() => {
     const onPopState = (event) => {
@@ -105,92 +131,51 @@ function AppInner() {
     return () => window.removeEventListener("popstate", onPopState);
   }, [settingsOpen, syncPanelOpen]);
 
-  const refreshFromDb = useCallback(async (activeSession) => {
-    await ensureDbReady();
-    const syncCount = await db.sync_queue.where("status").equals("PENDING").count();
-    setPendingSyncCount(syncCount);
-    const savedSyncTs = (await db.meta.get("last_sync_at"))?.value || null;
-    setLastSyncAt(savedSyncTs);
+  const applySnapshotState = useCallback((snapshot, targetSession, targetAsof) => {
+    if (!snapshot || !targetSession) return;
+    const sliced = filterSectorDataByAsof(snapshot, targetAsof);
+    setSectorMeta({
+      referrals: sliced.referrals,
+      thrStock: sliced.thrStock,
+      users: snapshot.users || [],
+    });
+    setAppAsof(targetAsof);
 
-    if (!activeSession) return;
-
-    const [
-      wards,
-      households,
-      children,
-      measurements,
-      attendance,
-      thr,
-      illness,
-      immunisation,
-      ashaNotes,
-      actions,
-      visits,
-      referrals,
-      thrStock,
-      users,
-      centreDays,
-      counsellingPlays,
-    ] = await Promise.all([
-      db.ward.toArray(),
-      db.households.toArray(),
-      db.children.toArray(),
-      db.measurements.toArray(),
-      db.attendance.toArray(),
-      db.thr.toArray(),
-      db.illness.toArray(),
-      db.immunisation.toArray(),
-      db.asha_notes.toArray(),
-      db.actions.toArray(),
-      db.visits.toArray(),
-      db.referrals.toArray(),
-      db.thr_stock.toArray(),
-      db.users.toArray(),
-      db.centre_day.toArray(),
-      db.counselling_plays.toArray(),
-    ]);
-    setSectorMeta({ referrals, thrStock, users });
-
-    const maxRecordDate = [...measurements, ...attendance].reduce((mx, row) => {
-      const dt = String(row.date || row.measured_at || "").slice(0, 10);
-      return dt && dt > mx ? dt : mx;
-    }, "2026-10-15");
-    setAppAsof(maxRecordDate);
-
+    const wards = snapshot.wards || [];
     const currentWard =
-      wards.find((w) => w.ward_id === activeSession.wardId) || wards[0] || null;
+      wards.find((w) => w.ward_id === targetSession.wardId) || wards[0] || null;
     setWardInfo(currentWard);
 
     const centreDaysByWard = {};
-    for (const cd of centreDays) {
+    for (const cd of snapshot.centreDays || []) {
       if (!cd.ward_id) continue;
       if (!centreDaysByWard[cd.ward_id]) centreDaysByWard[cd.ward_id] = [];
       centreDaysByWard[cd.ward_id].push(cd);
     }
 
-    const hhMap = Object.fromEntries(households.map((h) => [h.household_id, h]));
+    const hhMap = Object.fromEntries((snapshot.households || []).map((h) => [h.household_id, h]));
     const groupByChild = (rows) => {
       const map = {};
-      for (const r of rows) {
+      for (const r of rows || []) {
         if (!map[r.child_id]) map[r.child_id] = [];
         map[r.child_id].push(r);
       }
       return map;
     };
 
-    const measBy = groupByChild(measurements);
-    const attBy = groupByChild(attendance);
-    const thrBy = groupByChild(thr);
-    const illBy = groupByChild(illness);
-    const immBy = groupByChild(immunisation);
-    const notesBy = groupByChild(ashaNotes);
-    const actionsBy = groupByChild(actions);
-    const visitsBy = groupByChild(visits);
-    const referralsBy = groupByChild(referrals);
-    const playsBy = groupByChild(counsellingPlays);
+    const measBy = groupByChild(sliced.measurements);
+    const attBy = groupByChild(sliced.attendance);
+    const thrBy = groupByChild(sliced.thr);
+    const illBy = groupByChild(sliced.illness);
+    const immBy = groupByChild(sliced.immunisation);
+    const notesBy = groupByChild(sliced.ashaNotes);
+    const actionsBy = groupByChild(sliced.actions);
+    const visitsBy = groupByChild(sliced.visits);
+    const referralsBy = groupByChild(sliced.referrals);
+    const playsBy = groupByChild(sliced.counsellingPlays);
 
     const nextDetails = {};
-    const evaluated = children
+    const evaluated = (snapshot.children || [])
       .filter((c) => !c.deleted_at)
       .map((child) => {
         const cMeas = measBy[child.child_id] || [];
@@ -209,7 +194,7 @@ function AppInner() {
           illness: cIll,
           immunisation: cImm,
           centreDays: centreDaysByWard[child.ward_id] || [],
-          asof: maxRecordDate,
+          asof: targetAsof,
         });
 
         nextDetails[child.child_id] = {
@@ -233,6 +218,151 @@ function AppInner() {
     setDetailsMap(nextDetails);
     setEvaluatedChildren(evaluated);
   }, []);
+
+  const refreshFromDb = useCallback(
+    async (activeSession) => {
+      await ensureDbReady();
+      const syncCount = await db.sync_queue.where("status").equals("PENDING").count();
+      setPendingSyncCount(syncCount);
+      const savedSyncTs = (await db.meta.get("last_sync_at"))?.value || null;
+      setLastSyncAt(savedSyncTs);
+
+      if (!activeSession) return;
+
+      const [
+        wards,
+        households,
+        children,
+        measurements,
+        attendance,
+        thr,
+        illness,
+        immunisation,
+        ashaNotes,
+        actions,
+        visits,
+        referrals,
+        thrStock,
+        users,
+        centreDays,
+        counsellingPlays,
+      ] = await Promise.all([
+        db.ward.toArray(),
+        db.households.toArray(),
+        db.children.toArray(),
+        db.measurements.toArray(),
+        db.attendance.toArray(),
+        db.thr.toArray(),
+        db.illness.toArray(),
+        db.immunisation.toArray(),
+        db.asha_notes.toArray(),
+        db.actions.toArray(),
+        db.visits.toArray(),
+        db.referrals.toArray(),
+        db.thr_stock.toArray(),
+        db.users.toArray(),
+        db.centre_day.toArray(),
+        db.counselling_plays.toArray(),
+      ]);
+
+      const maxRecordDate = [...measurements, ...attendance].reduce((mx, row) => {
+        const dt = String(row.date || row.measured_at || "").slice(0, 10);
+        return dt && dt > mx ? dt : mx;
+      }, "2026-10-15");
+
+      const nextSnapshot = {
+        wards,
+        households,
+        children,
+        measurements,
+        attendance,
+        thr,
+        illness,
+        immunisation,
+        ashaNotes,
+        actions,
+        visits,
+        referrals,
+        thrStock,
+        users,
+        centreDays,
+        counsellingPlays,
+      };
+      setRealAsof(maxRecordDate);
+      setRawSnapshot(nextSnapshot);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!rawSnapshot || !session) return;
+    applySnapshotState(rawSnapshot, session, effectiveAsof);
+  }, [rawSnapshot, session, effectiveAsof, applySnapshotState]);
+
+  useEffect(() => {
+    if (!isReplayActive || !session || replayDates.length === 0) return;
+    const wardTarget = session.wardId || "ward_3";
+    const key = `${wardTarget}:${replayDates[0]}:${replayDates[replayDates.length - 1]}`;
+    if (lastFetchedReplayKeyRef.current === key) return;
+    lastFetchedReplayKeyRef.current = key;
+    let cancelled = false;
+    fetchReplayFrames({
+      wardId: wardTarget,
+      fromDate: replayDates[0],
+      toDate: replayDates[replayDates.length - 1],
+      session,
+    }).then((res) => {
+      if (!cancelled && res?.frames) {
+        setReplayServerFrames(res.frames);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isReplayActive, session, replayDates]);
+
+  function handleExitReplay() {
+    lastFetchedReplayKeyRef.current = "";
+    setReplayWeekIdx(null);
+    setReplayServerFrames(null);
+    setSyncMessage("");
+    setView((prev) =>
+      prev.screen === "MEASURE" || prev.screen === "VHSND"
+        ? { screen: "HOME", childId: null }
+        : prev,
+    );
+  }
+
+  async function clearSessionAndReplay({ showLogin = false } = {}) {
+    try {
+      window.localStorage.removeItem("nk_token");
+      window.localStorage.removeItem("nk_user_id");
+    } catch {
+      // Ignore storage errors
+    }
+    await db.meta.bulkDelete(["active_scope", "active_ward_id", "active_user_id", "auth_token"]);
+    lastFetchedReplayKeyRef.current = "";
+    setReplayWeekIdx(null);
+    setReplayServerFrames(null);
+    setSession(null);
+    setShowCredentialLogin(showLogin);
+    setShowOverview(false);
+    setView({ screen: "HOME", childId: null });
+  }
+
+  function handleToggleReplay() {
+    if (!replayEnabled || !session) return;
+    if (replayWeekIdx === null) {
+      setView((prev) =>
+        prev.screen === "MEASURE" || prev.screen === "VHSND"
+          ? { screen: "HOME", childId: null }
+          : prev,
+      );
+      setReplayWeekIdx(0);
+    } else {
+      handleExitReplay();
+    }
+  }
 
   useEffect(() => {
     (async () => {
@@ -265,7 +395,7 @@ function AppInner() {
   }, [refreshFromDb]);
 
   const handleSyncNow = useCallback(async () => {
-    if (!session) return;
+    if (!session || isReplayActive) return;
     setSyncing(true);
     setSyncMessage("");
     try {
@@ -275,13 +405,13 @@ function AppInner() {
     } finally {
       setSyncing(false);
     }
-  }, [session, refreshFromDb]);
+  }, [session, isReplayActive, refreshFromDb]);
 
   const refreshAndSync = useCallback(
     async (targetSession = session, { skipSync = false } = {}) => {
       if (!targetSession) return;
       await refreshFromDb(targetSession);
-      if (!skipSync && navigator.onLine) {
+      if (!skipSync && !isReplayActive && navigator.onLine) {
         setSyncing(true);
         try {
           const result = await syncNow(targetSession);
@@ -292,7 +422,7 @@ function AppInner() {
         }
       }
     },
-    [session, refreshFromDb],
+    [session, isReplayActive, refreshFromDb],
   );
 
   useEffect(() => {
@@ -339,9 +469,11 @@ function AppInner() {
   }
 
   async function handleDemoReset() {
-    if (!session) return;
+    if (!session || isReplayActive) return;
     setLoading(true);
     try {
+      lastFetchedReplayKeyRef.current = "";
+      setReplayWeekIdx(null);
       await resetDemoData(session);
       setView({ screen: "HOME", childId: null });
       await refreshFromDb(session);
@@ -353,6 +485,7 @@ function AppInner() {
   }
 
   function handleQuickVoiceMeasure() {
+    if (isReplayActive) return;
     const topChild = [...evaluatedChildren].sort(
       (a, b) => TIER_ORDER[a.risk.tier] - TIER_ORDER[b.risk.tier],
     )[0];
@@ -385,16 +518,34 @@ function AppInner() {
           <div className="brand-block">
             <strong className="brand-title">{tr("नन्हा कदम", "Nanha Kadam")}</strong>
             <span className="brand-sub">
-              {session
-                ? session.scope === "AWW"
-                  ? pickName(wardInfo) || tr("वार्ड 3", "Ward 3")
-                  : tr("मुख्य सेविका · 5 वार्ड", "Mukhya Sevika · 5 Wards")
-                : tr("आँगनवाड़ी सहयोग", "Anganwadi Companion")}
+              {isReplayActive
+                ? tr(`डेमो: दिनांक ${effectiveAsof}`, `Demo: Date ${effectiveAsof}`)
+                : session
+                  ? session.scope === "AWW"
+                    ? pickName(wardInfo) || tr("वार्ड 3", "Ward 3")
+                    : tr("मुख्य सेविका · 5 वार्ड", "Mukhya Sevika · 5 Wards")
+                  : tr("आँगनवाड़ी सहयोग", "Anganwadi Companion")}
             </span>
           </div>
         </div>
 
         <div className="top-actions">
+          {session && replayEnabled && (
+            <button
+              type="button"
+              className="status-pill-btn"
+              onClick={handleToggleReplay}
+              style={
+                isReplayActive
+                  ? { background: "#FEF3C7", borderColor: "#D97706", color: "#92400E" }
+                  : undefined
+              }
+              aria-pressed={isReplayActive}
+            >
+              <History size={15} aria-hidden="true" />
+              <span>{isReplayActive ? tr("रीप्ले चालू", "Replay On") : tr("रीप्ले", "Replay")}</span>
+            </button>
+          )}
           <button
             type="button"
             className="status-pill-btn"
@@ -427,19 +578,7 @@ function AppInner() {
             <button
               type="button"
               className="status-pill-btn"
-              onClick={async () => {
-                try {
-                  window.localStorage.removeItem("nk_token");
-                  window.localStorage.removeItem("nk_user_id");
-                } catch {
-                  // Ignore storage errors
-                }
-                await db.meta.bulkDelete(["active_scope", "active_ward_id", "active_user_id", "auth_token"]);
-                setSession(null);
-                setShowCredentialLogin(false);
-                setShowOverview(false);
-                setView({ screen: "HOME", childId: null });
-              }}
+              onClick={() => clearSessionAndReplay({ showLogin: false })}
               aria-label={tr("लॉगआउट करें", "Logout")}
             >
               <LogOut size={16} aria-hidden="true" />
@@ -503,6 +642,78 @@ function AppInner() {
         </nav>
       )}
 
+      {isReplayActive && (
+        <div
+          className="card stack"
+          role="region"
+          aria-label={tr("महीना-2 रीप्ले नियंत्रण", "Month-2 Replay Controls")}
+          style={{
+            background: "#FFFBEB",
+            border: "1.5px solid #D97706",
+            padding: "12px 14px",
+            gap: "8px",
+          }}
+        >
+          <div className="row-between" style={{ gap: "8px" }}>
+            <strong style={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#92400E", fontSize: "13px" }}>
+              <Lock size={15} aria-hidden="true" />
+              <span>
+                {tr(
+                  `डेमो: दिनांक ${effectiveAsof} · केवल देखने के लिए (बदलाव बंद)`,
+                  `Demo: Date ${effectiveAsof} · Read-Only (Writes Blocked)`,
+                )}
+              </span>
+            </strong>
+            <button
+              type="button"
+              className="text-link-btn"
+              style={{ color: "#92400E", fontSize: "13px", padding: "2px 6px" }}
+              onClick={handleExitReplay}
+            >
+              {tr("आज पर लौटें ✕", "Exit Replay ✕")}
+            </button>
+          </div>
+          <div className="row-between" style={{ gap: "8px", alignItems: "center" }}>
+            <button
+              type="button"
+              className="secondary-btn"
+              style={{ width: "auto", padding: "6px 10px" }}
+              disabled={replayWeekIdx <= 0}
+              onClick={() => setReplayWeekIdx((i) => Math.max(0, (i ?? 0) - 1))}
+              aria-label={tr("पिछला सप्ताह", "Previous week")}
+            >
+              <ChevronLeft size={16} aria-hidden="true" />
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={replayDates.length - 1}
+              value={replayWeekIdx ?? 0}
+              onChange={(e) => setReplayWeekIdx(Number(e.target.value))}
+              aria-label={tr("13-सप्ताह रीप्ले स्लाइडर", "13-week replay slider")}
+              style={{ flex: 1, accentColor: "#D97706" }}
+            />
+            <button
+              type="button"
+              className="secondary-btn"
+              style={{ width: "auto", padding: "6px 10px" }}
+              disabled={replayWeekIdx >= replayDates.length - 1}
+              onClick={() => setReplayWeekIdx((i) => Math.min(replayDates.length - 1, (i ?? 0) + 1))}
+              aria-label={tr("अगला सप्ताह", "Next week")}
+            >
+              <ChevronRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="row-between" style={{ fontSize: "12px", color: "#78350F" }}>
+            <span>
+              {tr(`सप्ताह ${(replayWeekIdx ?? 0) + 1} / ${replayDates.length}`, `Week ${(replayWeekIdx ?? 0) + 1} / ${replayDates.length}`)} ·{" "}
+              {replayServerFrames ? tr("सर्वर फ़्रेम लिंक", "Server frames linked") : tr("लोकल शुद्ध as-of गणना", "Local pure as-of compute")}
+            </span>
+            <span>{replayDates[0]} → {replayDates[replayDates.length - 1]}</span>
+          </div>
+        </div>
+      )}
+
       {!isOnline && (
         <div className="offline-banner" role="status">
           {t("offlineBanner")}
@@ -537,7 +748,7 @@ function AppInner() {
             onOpenCredentialLogin={() => setShowCredentialLogin(true)}
           />
         )
-      ) : view.screen === "VHSND" && isFeatureEnabled("vhsnd") ? (
+      ) : view.screen === "VHSND" && isFeatureEnabled("vhsnd") && !isReplayActive ? (
         <VhsndBatchView
           wardId={session?.wardId || "ward_3"}
           children={evaluatedChildren.map((e) => e.child)}
@@ -550,6 +761,8 @@ function AppInner() {
               .map((d) => [d.household.household_id, d.household]),
           )}
           session={session}
+          asof={appAsof}
+          readOnly={isReplayActive}
           onBack={() => navigateTo({ screen: "HOME", childId: null })}
           onRefresh={() => refreshAndSync(session)}
         />
@@ -557,6 +770,8 @@ function AppInner() {
         <ChildTimeline
           {...selectedDetail}
           session={session}
+          asof={appAsof}
+          readOnly={isReplayActive}
           onBack={() => navigateTo({ screen: "HOME", childId: null })}
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
           onOpenAction={(childId) => navigateTo({ screen: "ACTION", childId })}
@@ -571,6 +786,7 @@ function AppInner() {
           actions={selectedDetail.actions}
           counsellingPlays={selectedDetail.counsellingPlays}
           session={session}
+          readOnly={isReplayActive}
           onBack={() => navigateTo({ screen: "DETAIL", childId: selectedDetail.child.child_id })}
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
           onOpenReferral={(childId) => navigateTo({ screen: "REFERRAL", childId })}
@@ -583,16 +799,18 @@ function AppInner() {
           wardInfo={wardInfo}
           risk={selectedDetail.risk}
           referrals={selectedDetail.referrals}
+          readOnly={isReplayActive}
           onBack={() => navigateTo({ screen: "DETAIL", childId: selectedDetail.child.child_id })}
           onSaved={() => refreshAndSync(session)}
         />
-      ) : view.screen === "MEASURE" && selectedDetail ? (
+      ) : view.screen === "MEASURE" && selectedDetail && !isReplayActive ? (
         <MeasurementForm
           child={selectedDetail.child}
           prevMeas={selectedDetail.risk.latestMeas}
           isOnline={isOnline}
           session={session}
           asof={appAsof}
+          readOnly={isReplayActive}
           onCancel={() => navigateTo({ screen: "DETAIL", childId: selectedDetail.child.child_id })}
           onSaved={async () => {
             await refreshAndSync(session);
@@ -608,6 +826,8 @@ function AppInner() {
           users={sectorMeta.users}
           session={session}
           asof={appAsof}
+          readOnly={isReplayActive}
+          replayFrames={replayServerFrames}
           onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
           onRefresh={(opts) => refreshAndSync(session, opts)}
         />
@@ -618,6 +838,7 @@ function AppInner() {
           wardInfo={wardInfo}
           session={session}
           asof={appAsof}
+          readOnly={isReplayActive}
         />
       ) : (
         <AwwHome
@@ -626,12 +847,13 @@ function AppInner() {
           wardInfo={wardInfo}
           session={session}
           asof={appAsof}
+          readOnly={isReplayActive}
           activeTab={awwTab}
           onTabChange={setAwwTab}
           onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
           onOpenReferral={(childId) => navigateTo({ screen: "REFERRAL", childId })}
-          onStartVhsnd={isFeatureEnabled("vhsnd") ? () => navigateTo({ screen: "VHSND", childId: null }) : null}
+          onStartVhsnd={isFeatureEnabled("vhsnd") && !isReplayActive ? () => navigateTo({ screen: "VHSND", childId: null }) : null}
           onRefresh={(opts) => refreshAndSync(session, opts)}
         />
       )}
@@ -664,20 +886,16 @@ function AppInner() {
         hasSession={Boolean(session)}
         userId={session?.userId}
         loading={loading}
+        readOnly={isReplayActive}
+        demoMode={demoMode}
+        onToggleDemoMode={(nextVal) => {
+          setDemoMode(nextVal);
+          writeStorage("nk_demo_mode", nextVal ? "1" : "0");
+          if (!nextVal) handleExitReplay();
+        }}
         onDemoReset={handleDemoReset}
         onFeaturesChanged={() => refreshFromDb(session)}
-        onSwitchRole={async () => {
-          try {
-            window.localStorage.removeItem("nk_token");
-            window.localStorage.removeItem("nk_user_id");
-          } catch {
-            // Ignore storage errors
-          }
-          await db.meta.bulkDelete(["active_scope", "active_ward_id", "active_user_id", "auth_token"]);
-          setSession(null);
-          setView({ screen: "HOME", childId: null });
-          setShowCredentialLogin(true);
-        }}
+        onSwitchRole={() => clearSessionAndReplay({ showLogin: true })}
         onClose={() => setSettingsOpen(false)}
       />
 

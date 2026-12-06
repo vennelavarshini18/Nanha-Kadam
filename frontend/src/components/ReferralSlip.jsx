@@ -9,6 +9,7 @@ export default function ReferralSlip({
   wardInfo,
   risk,
   referrals = [],
+  readOnly = false,
   onBack,
   onSaved,
 }) {
@@ -60,6 +61,7 @@ export default function ReferralSlip({
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(summaryText)}`;
 
   async function saveReferralStatus(nextStatus) {
+    if (readOnly) return;
     const nowIso = new Date().toISOString();
     const meta = buildSyncMeta({
       updated_at: nowIso,
@@ -110,7 +112,9 @@ export default function ReferralSlip({
   }
 
   function handlePrint() {
-    saveReferralStatus(status === "GENERATED" ? "GENERATED" : status).catch(() => {});
+    if (!readOnly) {
+      saveReferralStatus(status === "GENERATED" ? "GENERATED" : status).catch(() => {});
+    }
     window.print();
   }
 

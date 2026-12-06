@@ -48,6 +48,8 @@ export default function SupervisorDashboard({
   users = [],
   session = null,
   asof = "2026-10-15",
+  readOnly = false,
+  replayFrames = null,
   onSelectChild,
   onRefresh,
 }) {
@@ -155,6 +157,7 @@ export default function SupervisorDashboard({
   }, [supTab, dqAuditEnabled, thrViewEnabled, readinessEnabled, impactEnabled]);
 
   async function handleVerifyImpact(wardStat, localMetrics) {
+    if (readOnly) return;
     const monthStr = localMetrics.month;
     const praise =
       (praiseDrafts[wardStat.wardId] || "").trim() ||
@@ -194,6 +197,7 @@ export default function SupervisorDashboard({
   }
 
   async function handleResolveDq(dqId, statusVal) {
+    if (readOnly) return;
     try {
       const token = await getAuthToken(session || { scope: "MUKHYA_SEVIKA" });
       const res = await fetch(apiUrl(`/api/v1/supervisor/dq/${dqId}/resolve`), {
@@ -223,6 +227,7 @@ export default function SupervisorDashboard({
 
   async function handleAppointAww(e) {
     e.preventDefault();
+    if (readOnly) return;
     setAwwError("");
     setCreatedCreds(null);
     if (!awwName.trim()) {
@@ -414,6 +419,7 @@ export default function SupervisorDashboard({
   const totalSectorChildren = wardStats.reduce((s, w) => s + w.total, 0);
 
   async function handleUpdateReferral(refRow, nextStatus) {
+    if (readOnly) return;
     setUpdatingRefId(refRow.ref_id);
     try {
       const nowIso = new Date().toISOString();
@@ -480,6 +486,12 @@ export default function SupervisorDashboard({
           {tr(
             `सैंपल ग्राम · 5 वार्ड · ${totalSectorChildren} बच्चे · नमूना डेटा`,
             `Sample Gram · 5 Wards · ${totalSectorChildren} Children · Synthetic Data`,
+          )}
+          {readOnly && replayFrames?.length > 0 && (
+            <span>
+              {" · "}
+              {tr(`रीप्ले सर्वर स्नैपशॉट (${asof})`, `Server Replay Snapshot (${asof})`)}
+            </span>
           )}
         </p>
       </div>
@@ -798,7 +810,7 @@ export default function SupervisorDashboard({
                           type="button"
                           className="primary-btn"
                           style={{ width: "auto", padding: "8px 14px" }}
-                          disabled={updatingRefId === r.ref_id}
+                          disabled={readOnly || updatingRefId === r.ref_id}
                           onClick={() => handleUpdateReferral(r, "ADMITTED")}
                         >
                           {tr("भर्ती पुष्टि करें", "Confirm Admitted")}
@@ -809,7 +821,7 @@ export default function SupervisorDashboard({
                           type="button"
                           className="secondary-btn"
                           style={{ width: "auto", padding: "8px 14px" }}
-                          disabled={updatingRefId === r.ref_id}
+                          disabled={readOnly || updatingRefId === r.ref_id}
                           onClick={() => handleUpdateReferral(r, "DISCHARGED")}
                         >
                           {tr("छुट्टी पूर्ण चिह्नित करें", "Mark Discharged")}
@@ -954,6 +966,7 @@ export default function SupervisorDashboard({
                             <button
                               type="button"
                               className="secondary-btn"
+                              disabled={readOnly}
                               onClick={() => handleResolveDq(ev.dq_id, "re-measured")}
                             >
                               {tr("पुनः माप", "re-measured")}
@@ -961,6 +974,7 @@ export default function SupervisorDashboard({
                             <button
                               type="button"
                               className="secondary-btn"
+                              disabled={readOnly}
                               onClick={() => handleResolveDq(ev.dq_id, "confirmed")}
                             >
                               {tr("पुष्ट", "confirmed")}
@@ -968,6 +982,7 @@ export default function SupervisorDashboard({
                             <button
                               type="button"
                               className="secondary-btn"
+                              disabled={readOnly}
                               onClick={() => handleResolveDq(ev.dq_id, "device issue")}
                             >
                               {tr("मशीन त्रुटि", "device issue")}
@@ -1122,6 +1137,7 @@ export default function SupervisorDashboard({
                           <button
                             type="button"
                             className="secondary-btn"
+                            disabled={readOnly}
                             onClick={() => handleVerifyImpact(w, merged)}
                           >
                             {tr("सत्यापित करें ✓", "Verify & Praise ✓")}
@@ -1188,7 +1204,7 @@ export default function SupervisorDashboard({
             </label>
           )}
           {awwError && <p style={{ color: "var(--tier-red)" }}>{awwError}</p>}
-          <button type="submit" className="primary-btn">
+          <button type="submit" className="primary-btn" disabled={readOnly}>
             {tr("क्रेडेंशियल बनाएं / बदलें", "Create / Update Credentials")}
           </button>
         </form>

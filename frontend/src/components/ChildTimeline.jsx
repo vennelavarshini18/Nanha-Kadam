@@ -40,6 +40,8 @@ export default function ChildTimeline({
   ashaNotes,
   visits = [],
   session = null,
+  asof = "2026-10-15",
+  readOnly = false,
   onBack,
   onOpenMeasure,
   onOpenAction,
@@ -66,6 +68,7 @@ export default function ChildTimeline({
   );
 
   async function handleLogHomeVisit() {
+    if (readOnly) return;
     setLoggingVisit(true);
     try {
       const { badgeText } = await recordSoftHomeVisit({ child, household });
@@ -77,7 +80,7 @@ export default function ChildTimeline({
   }
 
   async function handleUpdatePin() {
-    if (!household || updatingPin) return;
+    if (readOnly || !household || updatingPin) return;
     setUpdatingPin(true);
     try {
       const res = await updateHouseholdPin(household);
@@ -101,17 +104,18 @@ export default function ChildTimeline({
     const evaluated = evaluateChildSchedule({
       dob: child.dob,
       records: immunisation,
-      asof: "2026-10-15",
+      asof,
     });
     const order = { OVERDUE: 0, DUE: 1, UNKNOWN: 2, UPCOMING: 3, GIVEN: 4 };
     return [...evaluated].sort(
       (a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9),
     );
-  }, [child.dob, immunisation, vaccinesEnabled]);
+  }, [child.dob, immunisation, vaccinesEnabled, asof]);
 
   const overdueVaccines = sortedVaccines.filter((i) => i.status === "OVERDUE");
 
   async function handleSaveVaccine(dose) {
+    if (readOnly) return;
     setSavingVaccine(true);
     try {
       await recordChildVaccine({
@@ -221,7 +225,7 @@ export default function ChildTimeline({
               type="button"
               className="secondary-btn"
               onClick={handleLogHomeVisit}
-              disabled={loggingVisit}
+              disabled={readOnly || loggingVisit}
               style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
             >
               <MapPin size={16} aria-hidden="true" />
@@ -232,7 +236,7 @@ export default function ChildTimeline({
                 type="button"
                 className="text-link-btn"
                 onClick={handleUpdatePin}
-                disabled={updatingPin}
+                disabled={readOnly || updatingPin}
                 style={{ fontSize: "13px" }}
               >
                 {updatingPin ? tr("पिन सहेज रहे हैं...", "Updating pin...") : tr("पिन बदलें", "Update Pin")}
@@ -325,7 +329,7 @@ export default function ChildTimeline({
                         <span> · {tr("टीकाकरण कार्ड देखें", "Check immunisation card")}</span>
                       )}
                     </p>
-                    {v.status !== "GIVEN" && !isEditing && (
+                    {v.status !== "GIVEN" && !isEditing && !readOnly && (
                       <button
                         type="button"
                         className="text-link-btn"
@@ -388,7 +392,12 @@ export default function ChildTimeline({
         </div>
       ) : (
         <>
-          <GrowthChart measurements={measurements} />
+          <GrowthChart
+            measurements={measurements}
+            forecast={risk.forecast}
+            kalman={risk.kalman}
+            asof={asof}
+          />
 
           <div className="card stack">
             <h3>{tr("संक्षिप्त संकेत", "Signal Summary")}</h3>
@@ -453,9 +462,10 @@ export default function ChildTimeline({
         <button
           type="button"
           className="primary-btn"
+          disabled={readOnly}
           onClick={() => onOpenMeasure(child.child_id)}
         >
-          {tr("नया माप दर्ज करें", "Record New Measurement")}
+          {readOnly ? tr("रीप्ले मोड में नया माप बंद है", "Read-Only in Replay Mode") : tr("नया माप दर्ज करें", "Record New Measurement")}
         </button>
       </div>
     </section>

@@ -11,7 +11,7 @@ import { THRESHOLDS } from "./thresholds.js";
 import { evaluateChildSchedule, isVaccinesEnabled } from "./vaccines.js";
 import whoLms from "./whoLms.json" with { type: "json" };
 
-function sliceIsoDate(value) {
+export function sliceIsoDate(value) {
   if (!value) return null;
   const s = String(value).trim().slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
@@ -185,14 +185,21 @@ function scoreLogistic(subModel, featureMap) {
   };
 }
 
+export function getConformalQuantiles() {
+  const c = compactModel.conformal || {};
+  return {
+    q30: c.q_30d ?? c.q30 ?? 0.08,
+    q60: c.q_60d ?? c.q60 ?? 0.09,
+  };
+}
+
 /**
  * On-device Compact L3 early-risk scorer using ml/compact_model.json.
  */
 export function scoreCompactL3(featureMap = {}) {
   const m30 = scoreLogistic(compactModel.model_30d, featureMap);
   const m60 = scoreLogistic(compactModel.model_60d, featureMap);
-  const q30 = compactModel.conformal?.q30 ?? 0.08;
-  const q60 = compactModel.conformal?.q60 ?? 0.09;
+  const { q30, q60 } = getConformalQuantiles();
   return {
     p30: m30.prob,
     p60: m60.prob,
@@ -645,13 +652,16 @@ export function evaluateChildRisk({
         vaccines_overdue_cnt: overdueVaccCount,
         season: 2.0,
       })
-    : {
-        p30: 0,
-        p60: 0,
-        p30Interval: conformalInterval(0, compactModel.conformal?.q30 ?? 0.08),
-        p60Interval: conformalInterval(0, compactModel.conformal?.q60 ?? 0.09),
-        topReasons: [],
-      };
+    : (() => {
+        const { q30, q60 } = getConformalQuantiles();
+        return {
+          p30: 0,
+          p60: 0,
+          p30Interval: conformalInterval(0, q30),
+          p60Interval: conformalInterval(0, q60),
+          topReasons: [],
+        };
+      })();
 
   // F12 Energy & Activity Check (L2 DANGER_SIGN)
   const lethargyEnabled = isFeatureEnabled("lethargy", true);

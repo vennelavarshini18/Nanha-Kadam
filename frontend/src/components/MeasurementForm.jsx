@@ -34,6 +34,7 @@ export default function MeasurementForm({
   isOnline = navigator.onLine,
   session = null,
   asof = "2026-10-15",
+  readOnly = false,
   onSaved,
   onCancel,
 }) {
@@ -126,6 +127,7 @@ export default function MeasurementForm({
   }
 
   async function persistMeasurement(guardianAccepted) {
+    if (readOnly) return;
     setSaving(true);
     try {
       const wt = Number(Number(weightKg).toFixed(1));

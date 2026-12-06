@@ -53,6 +53,19 @@ function TierIndicator({ tier, forcePill = false }) {
   return <TierBadge tier={tier} label={label} Icon={Icon} solid={forcePill && tier === "RED"} />;
 }
 
+function ForecastChip({ risk, tr, compact = true }) {
+  if (!isFeatureEnabled("forecast") || risk.tier !== "YELLOW" || !risk.forecast) return null;
+  return (
+    <span
+      className="info-pill"
+      style={compact ? { fontSize: "12px" } : undefined}
+      title={tr("अनुमान, गारंटी नहीं", "Estimate, not a guarantee")}
+    >
+      ~{risk.forecast.weeksLow}–{risk.forecast.weeksHigh} {tr("सप्ताह", "wk")}
+    </span>
+  );
+}
+
 function WeightTrend({ latestMeas, prevMeas }) {
   const { tr } = useLang();
   if (!latestMeas) return null;
@@ -94,6 +107,7 @@ export default function AwwHome({
   wardInfo,
   session = null,
   asof = "2026-10-15",
+  readOnly = false,
   activeTab,
   onTabChange,
   onSelectChild,
@@ -215,6 +229,7 @@ export default function AwwHome({
   }
 
   function toggleAbsent(childId) {
+    if (readOnly) return;
     setAbsentIds((prev) => {
       const next = new Set(prev);
       if (next.has(childId)) next.delete(childId);
@@ -225,11 +240,13 @@ export default function AwwHome({
   }
 
   function setChildActivity(childId, nextState) {
+    if (readOnly) return;
     setActivityByChild((prev) => ({ ...prev, [childId]: nextState }));
     setRollSavedMsg("");
   }
 
   async function handleUndoLethargy(childId) {
+    if (readOnly) return;
     setChildActivity(childId, "ACTIVE");
     const today = todayIso;
     const nowIso = new Date().toISOString();
@@ -307,7 +324,7 @@ export default function AwwHome({
   }
 
   async function handleSaveRollCall() {
-    if (!centreList.length) return;
+    if (readOnly || !centreList.length) return;
     setRollSaving(true);
     setRollSavedMsg("");
     try {
@@ -536,6 +553,7 @@ export default function AwwHome({
 
   async function handleSubmitSupplyReport(e) {
     e.preventDefault();
+    if (readOnly) return;
     const nowIso = new Date().toISOString();
     const monthStr = nowIso.slice(0, 7);
     const reportId = createId(ID_PREFIXES.supply_reports);
@@ -628,11 +646,7 @@ export default function AwwHome({
           <article className={`hero-card hero-accent-${hero.risk.tier}`}>
             <div className="row-between">
               <TierIndicator tier={hero.risk.tier} forcePill />
-              {isFeatureEnabled("forecast") && hero.risk.tier === "YELLOW" && hero.risk.forecast && (
-                <span className="info-pill" title={tr("अनुमान, गारंटी नहीं", "Estimate, not a guarantee")}>
-                  ~{hero.risk.forecast.weeksLow}–{hero.risk.forecast.weeksHigh} {tr("सप्ताह", "wk")}
-                </span>
-              )}
+              <ForecastChip risk={hero.risk} tr={tr} compact={false} />
             </div>
             <div>
               <h2 style={{ fontSize: "22px" }}>{pickName(hero.child)}</h2>
@@ -655,7 +669,9 @@ export default function AwwHome({
             <button
               type="button"
               className="primary-btn"
+              disabled={readOnly}
               onClick={() => {
+                if (readOnly) return;
                 if ((hero.risk.action?.requires_referral || hero.risk.tier === "RED") && onOpenReferral) {
                   onOpenReferral(hero.child.child_id);
                 } else {
@@ -701,11 +717,7 @@ export default function AwwHome({
                       {cleanDisplayReason(lang === "en" ? risk.reasonEn : risk.reasonHi, lang)}
                     </span>
                   </span>
-                  {isFeatureEnabled("forecast") && risk.tier === "YELLOW" && risk.forecast && (
-                    <span className="info-pill" style={{ fontSize: "12px" }}>
-                      ~{risk.forecast.weeksLow}–{risk.forecast.weeksHigh} {tr("सप्ताह", "wk")}
-                    </span>
-                  )}
+                  <ForecastChip risk={risk} tr={tr} />
                   <ChevronRight size={20} color="#6B726E" aria-hidden="true" />
                 </button>
               );
@@ -735,7 +747,7 @@ export default function AwwHome({
           </button>
         )}
 
-        {thrViewEnabled && (
+        {thrViewEnabled && !readOnly && (
           <div className="stack" style={{ gap: "8px" }}>
             <button
               type="button"
@@ -898,7 +910,7 @@ export default function AwwHome({
             type="button"
             className="primary-btn"
             onClick={handleSaveRollCall}
-            disabled={rollSaving || centreList.length === 0}
+            disabled={readOnly || rollSaving || centreList.length === 0}
           >
             {rollSaving
               ? tr("सहेजा जा रहा है...", "Saving...")
@@ -938,7 +950,10 @@ export default function AwwHome({
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span className="row-between">
                     <strong style={{ fontSize: "18px" }}>{pickName(child)}</strong>
-                    <TierIndicator tier={risk.tier} />
+                    <span className="pill-row" style={{ gap: "6px" }}>
+                      <ForecastChip risk={risk} tr={tr} />
+                      <TierIndicator tier={risk.tier} />
+                    </span>
                   </span>
                   <span className="row-between" style={{ marginTop: "4px" }}>
                     <span className="muted reason-clamp-2" style={{ flex: 1 }}>
@@ -1014,7 +1029,10 @@ export default function AwwHome({
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span className="row-between">
                   <strong style={{ fontSize: "18px" }}>{pickName(child)}</strong>
-                  <TierIndicator tier={risk.tier} />
+                  <span className="pill-row" style={{ gap: "6px" }}>
+                    <ForecastChip risk={risk} tr={tr} />
+                    <TierIndicator tier={risk.tier} />
+                  </span>
                 </span>
                 <span className="muted reason-clamp-2" style={{ marginTop: "2px" }}>
                   {risk.ageMonths} {tr("माह", "mo")} ·{" "}

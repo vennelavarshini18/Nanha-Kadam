@@ -21,10 +21,11 @@ export default function VhsndBatchView({
   households = {},
   session = null,
   asof = "2026-10-15",
+  readOnly = false,
   onBack,
   onRefresh,
 }) {
-  const { tr, pickName } = useLang();
+  const { lang, tr, pickName } = useLang();
   const weightInputRef = useRef(null);
 
   const [vhsndSession, setVhsndSession] = useState(null);
@@ -103,6 +104,7 @@ export default function VhsndBatchView({
   useEffect(() => {
     let cancelled = false;
     async function initSession() {
+      if (readOnly) return;
       const existing = await db.vhsnd_session
         .where("ward_id")
         .equals(wardId)
@@ -116,7 +118,7 @@ export default function VhsndBatchView({
 
       const nowIso = new Date().toISOString();
       const sessionId = createId(ID_PREFIXES.vhsnd_session);
-      const syncMeta = buildSyncMeta(1);
+      const syncMeta = buildSyncMeta({ updated_at: nowIso });
       const newSess = {
         session_id: sessionId,
         ward_id: wardId,
@@ -186,7 +188,7 @@ export default function VhsndBatchView({
 
   async function handleSaveChild(e) {
     if (e) e.preventDefault();
-    if (!currentSlot || saving) return;
+    if (readOnly || !currentSlot || saving) return;
 
     const ch = currentSlot.child;
     const prevMeas = currentSlot.lastMeas;
@@ -195,13 +197,16 @@ export default function VhsndBatchView({
     const muac = muacCm.trim() === "" ? null : Number(muacCm);
     const ageDays = ageDaysFromDob(ch.dob, asof);
 
-    const l0 = validateMeasurementPlausibility({
-      weightKg: wt,
-      lenHtCm: ht,
-      muacCm: muac,
-      ageDays,
+    const l0 = validateMeasurementPlausibility(
+      {
+        weight_kg: wt,
+        len_ht_cm: ht,
+        muac_cm: muac,
+      },
       prevMeas,
-    });
+      currentSlot.ageMonths,
+      lang,
+    );
 
     if (l0.errors.length > 0) {
       setErrors(l0.errors);
@@ -230,13 +235,16 @@ export default function VhsndBatchView({
       const nowIso = new Date().toISOString();
       const measId = createId(ID_PREFIXES.measurements);
       const measType = ageDays < 731 ? "LENGTH" : "HEIGHT";
-      const approxZ = estimateApproxWfhZ({
-        sex: ch.sex,
-        ageDays,
-        weightKg: Number(wt.toFixed(1)),
-        lenHtCm: Number(ht.toFixed(1)),
-        measType,
-      });
+      const approxZ = estimateApproxWfhZ(
+        Number(wt.toFixed(1)),
+        Number(ht.toFixed(1)),
+        prevMeas,
+        {
+          sex: ch.sex,
+          ageDays,
+          measType,
+        },
+      );
 
       const measRecord = {
         meas_id: measId,
@@ -256,7 +264,7 @@ export default function VhsndBatchView({
         entry_mode: "LIVE",
         is_scripted: Boolean(ch.is_scripted),
         is_practice: Boolean(ch.is_practice),
-        ...buildSyncMeta(1),
+        ...buildSyncMeta({ updated_at: nowIso }),
       };
 
       const childHist = measurements.filter((m) => m.child_id === ch.child_id).concat(measRecord);

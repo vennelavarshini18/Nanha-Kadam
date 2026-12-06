@@ -19,6 +19,7 @@ export default function ActionDetail({
   actions = [],
   counsellingPlays = [],
   session = null,
+  readOnly = false,
   onBack,
   onOpenMeasure,
   onOpenReferral,
@@ -39,6 +40,7 @@ export default function ActionDetail({
   const showReferral = risk.tier === "RED" || Boolean(risk.action?.requires_referral);
 
   async function handleMarkDone() {
+    if (readOnly) return;
     setSaving(true);
     try {
       const nowIso = new Date().toISOString();
@@ -166,6 +168,7 @@ export default function ActionDetail({
           risk={risk}
           session={session}
           plays={counsellingPlays}
+          readOnly={readOnly}
           onLogged={() => onUpdated?.()}
         />
       )}
@@ -204,20 +207,23 @@ export default function ActionDetail({
           <button
             type="button"
             className="primary-btn"
+            disabled={readOnly}
             onClick={() => onOpenMeasure(child.child_id)}
           >
-            {tr("नया माप दर्ज करें", "Record New Measurement")}
+            {readOnly ? tr("रीप्ले मोड में नया माप बंद है", "Read-Only in Replay Mode") : tr("नया माप दर्ज करें", "Record New Measurement")}
           </button>
         ) : (
           <button
             type="button"
             className="primary-btn"
             onClick={handleMarkDone}
-            disabled={saving}
+            disabled={readOnly || saving}
           >
-            {saving
-              ? tr("सहेजा जा रहा है...", "Saving...")
-              : tr("काम पूरा हुआ चिह्नित करें", "Mark Action Done")}
+            {readOnly
+              ? tr("रीप्ले मोड में बदलाव बंद है", "Read-Only in Replay Mode")
+              : saving
+                ? tr("सहेजा जा रहा है...", "Saving...")
+                : tr("काम पूरा हुआ चिह्नित करें", "Mark Action Done")}
           </button>
         )}
       </div>

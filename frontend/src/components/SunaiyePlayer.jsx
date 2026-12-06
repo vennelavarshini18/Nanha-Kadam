@@ -10,6 +10,7 @@ export default function SunaiyePlayer({
   risk,
   session = null,
   plays = [],
+  readOnly = false,
   onLogged = null,
 }) {
   const { tr } = useLang();
@@ -144,6 +145,7 @@ export default function SunaiyePlayer({
   }
 
   async function handleMarkPlayed() {
+    if (readOnly) return;
     setSavingPlay(true);
     try {
       const nowIso = new Date().toISOString();
@@ -291,7 +293,7 @@ export default function SunaiyePlayer({
         </div>
       )}
 
-      {!loggedPlay && (
+      {!loggedPlay && !readOnly && (
         <button
           type="button"
           className="secondary-btn"

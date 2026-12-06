@@ -41,6 +41,8 @@ test("conformalInterval clamps to [0, 1] and scoreCompactL3 returns calibrated i
   assert.deepEqual(conformalInterval(0.9, 0.25), { low: 0.65, high: 1, q: 0.25 });
 
   const l3 = scoreCompactL3({ age_days: 400, z_wfh: -1.6, flatline_2m: 1 });
+  assert.equal(l3.p30Interval.q, 0.212);
+  assert.equal(l3.p60Interval.q, 0.276);
   assert.ok(l3.p30Interval.low <= l3.p30 && l3.p30 <= l3.p30Interval.high);
   assert.ok(l3.p60Interval.low <= l3.p60 && l3.p60 <= l3.p60Interval.high);
 });
