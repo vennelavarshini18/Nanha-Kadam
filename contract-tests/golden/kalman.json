@@ -1,0 +1,95 @@
+[
+  {
+    "id": "declining_to_mam",
+    "input": {
+      "dates_days": [
+        0,
+        30,
+        60,
+        90
+      ],
+      "z_obs": [
+        -0.9,
+        -1.2,
+        -1.5,
+        -1.8
+      ]
+    },
+    "expected": {
+      "z_filtered": -1.797521,
+      "velocity_per_day": -0.00999083,
+      "velocity_std": 0.00731942,
+      "flatline_prob": 0.862524,
+      "forecast": {
+        "target": "MAM",
+        "weeks_low": 1,
+        "weeks_mid": 2.9,
+        "weeks_high": 12
+      }
+    }
+  },
+  {
+    "id": "noisy_flatline",
+    "input": {
+      "dates_days": [
+        0,
+        30,
+        60,
+        90
+      ],
+      "z_obs": [
+        -1.4,
+        -1.45,
+        -1.42,
+        -1.44
+      ]
+    },
+    "expected": {
+      "z_filtered": -1.439372,
+      "velocity_per_day": -0.00023348,
+      "velocity_std": 0.00731942,
+      "flatline_prob": 0.404643,
+      "forecast": null
+    }
+  },
+  {
+    "id": "recovering_child",
+    "input": {
+      "dates_days": [
+        0,
+        30,
+        60
+      ],
+      "z_obs": [
+        -1.8,
+        -1.5,
+        -1.2
+      ]
+    },
+    "expected": {
+      "z_filtered": -1.205829,
+      "velocity_per_day": 0.00983379,
+      "velocity_std": 0.00776932,
+      "flatline_prob": 0.063862,
+      "forecast": null
+    }
+  },
+  {
+    "id": "single_point",
+    "input": {
+      "dates_days": [
+        0
+      ],
+      "z_obs": [
+        -1.2
+      ]
+    },
+    "expected": {
+      "z_filtered": -1.2,
+      "velocity_per_day": 0.0,
+      "velocity_std": 0.03162278,
+      "flatline_prob": 0.474785,
+      "forecast": null
+    }
+  }
+]

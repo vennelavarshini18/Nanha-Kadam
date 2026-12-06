@@ -141,5 +141,13 @@
       "vaccines_overdue_cnt": 1.0,
       "season": 0.5
     }
+  },
+  "conformal": {
+    "alpha": 0.1,
+    "cal_n": 500,
+    "q_30d": 0.212,
+    "q_60d": 0.276,
+    "test_coverage_30d": 0.9014,
+    "test_coverage_60d": 0.8982
   }
 }
