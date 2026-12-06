@@ -13,6 +13,7 @@ const SYNCABLE_TABLES = new Set([
   "actions",
   "referrals",
   "vhsnd_session",
+  "supply_reports",
 ]);
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");

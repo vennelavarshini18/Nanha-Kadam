@@ -101,7 +101,12 @@ export default function AwwHome({
 }) {
   const { lang, tr, pickName } = useLang();
   const readinessEnabled = isFeatureEnabled("readiness");
+  const thrViewEnabled = isFeatureEnabled("thr_view");
   const [myReadiness, setMyReadiness] = useState(null);
+  const [supplyOpen, setSupplyOpen] = useState(false);
+  const [supplyKind, setSupplyKind] = useState("STOCKOUT");
+  const [supplyNote, setSupplyNote] = useState("");
+  const [supplyStatusMsg, setSupplyStatusMsg] = useState("");
 
   useEffect(() => {
     if (!readinessEnabled || typeof navigator === "undefined" || !navigator.onLine) return;
@@ -311,6 +316,60 @@ export default function AwwHome({
     }
   }
 
+  async function handleSubmitSupplyReport(e) {
+    e.preventDefault();
+    const nowIso = new Date().toISOString();
+    const monthStr = nowIso.slice(0, 7);
+    const reportId = createId(ID_PREFIXES.supply_reports);
+    const meta = buildSyncMeta(1);
+    const wId = wardInfo?.ward_id || "ward_3";
+    const row = {
+      report_id: reportId,
+      ward_id: wId,
+      month: monthStr,
+      kind: supplyKind,
+      note: supplyNote.trim() || null,
+      reported_by: `usr_aww_${String(wId).replace("ward_", "")}`,
+      reported_at: nowIso,
+      status: "OPEN",
+      ...meta,
+    };
+    await db.supply_reports.put(row);
+    await db.sync_queue.put({
+      queue_id: createId(ID_PREFIXES.sync_queue),
+      table: "supply_reports",
+      record_id: reportId,
+      operation: "INSERT",
+      status: "PENDING",
+      created_at: nowIso,
+      ...meta,
+      payload: row,
+    });
+    if (typeof navigator !== "undefined" && navigator.onLine) {
+      try {
+        const token = await getAuthToken({ scope: "AWW", wardId: wId });
+        const apiBase = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+        await fetch(`${apiBase}/api/v1/supply/report`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            ward_id: wId,
+            month: monthStr,
+            kind: supplyKind,
+            note: supplyNote.trim() || null,
+            client_uuid: row.client_uuid,
+          }),
+        });
+      } catch {
+        // Offline-first: queued in Dexie
+      }
+    }
+    setSupplyNote("");
+    setSupplyOpen(false);
+    setSupplyStatusMsg(tr("राशन रिपोर्ट सहेजी गई ✓", "Supply report saved ✓"));
+    setTimeout(() => setSupplyStatusMsg(""), 3000);
+  }
+
   // TODAY SCREEN ("आज")
   if (tab === "QUEUE") {
     const hero = topThree[0];
@@ -418,6 +477,39 @@ export default function AwwHome({
           >
             {tr("VHSND दिवस शुरू करें (बैच वजन)", "Start VHSND Batch Weighing")}
           </button>
+        )}
+
+        {thrViewEnabled && (
+          <div className="stack" style={{ gap: "8px" }}>
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => setSupplyOpen((o) => !o)}
+              style={{ width: "100%" }}
+            >
+              {tr("राशन स्टॉकआउट / कमी रिपोर्ट करें", "Report THR Stockout / Shortage")}
+            </button>
+            {supplyStatusMsg && <p className="muted">{supplyStatusMsg}</p>}
+            {supplyOpen && (
+              <form className="card stack" onSubmit={handleSubmitSupplyReport}>
+                <select value={supplyKind} onChange={(e) => setSupplyKind(e.target.value)} aria-label={tr("प्रकार", "Kind")}>
+                  <option value="STOCKOUT">{tr("स्टॉक समाप्त (Stockout)", "Stockout")}</option>
+                  <option value="SHORT_QUANTITY">{tr("कम मात्रा प्राप्त", "Short Quantity")}</option>
+                  <option value="LATE_DELIVERY">{tr("देरी से आपूर्ति", "Late Delivery")}</option>
+                </select>
+                <input
+                  type="text"
+                  className="plain-input"
+                  value={supplyNote}
+                  onChange={(e) => setSupplyNote(e.target.value)}
+                  placeholder={tr("टिप्पणी (वैकल्पिक)", "Optional note")}
+                />
+                <button type="submit" className="primary-btn">
+                  {tr("रिपोर्ट भेजें ✓", "Submit Report ✓")}
+                </button>
+              </form>
+            )}
+          </div>
         )}
 
         <button

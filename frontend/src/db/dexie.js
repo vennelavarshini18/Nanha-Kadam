@@ -25,6 +25,7 @@ export const ID_PREFIXES = {
   risk_reasons: "rsn",
   training_progress: "trn",
   vhsnd_session: "ses",
+  supply_reports: "sup",
   sync_queue: "sync",
 };
 
@@ -122,6 +123,11 @@ db.version(3).stores({
 // v4: additive VHSND session store for F2 batch weighing
 db.version(4).stores({
   vhsnd_session: `session_id, ward_id, session_date, ended_at, ${SYNC_INDEXES}`,
+});
+
+// v5: additive supply_reports store for F10 THR bottleneck reporting
+db.version(5).stores({
+  supply_reports: `report_id, ward_id, month, kind, reported_at, ${SYNC_INDEXES}`,
 });
 
 /**

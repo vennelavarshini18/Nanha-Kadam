@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Optional
+from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
+from app.models.enums import SupplyReportKind
 from app.schemas.entities import ReferralRead
 
 
@@ -53,6 +54,24 @@ class TerminalDigitHeapingItem(BaseModel):
     flagged: bool
 
 
+class DqEventRead(BaseModel):
+    dq_id: str
+    ward_id: str
+    user_id: Optional[str] = None
+    meas_id: Optional[str] = None
+    type: str
+    severity: str
+    source: Optional[str] = None
+    detected_at: datetime
+    resolved: bool
+    resolution: Optional[str] = None
+
+
+class DqResolveRequest(BaseModel):
+    status: Literal["re-measured", "confirmed", "device issue"]
+    note: Optional[str] = Field(default=None, max_length=300)
+
+
 class SupervisorDqResponse(BaseModel):
     same_minute_bulk: list[SameMinuteBulkItem] = Field(default_factory=list)
     shrinking_heights: list[ShrinkingHeightItem] = Field(default_factory=list)
@@ -60,6 +79,9 @@ class SupervisorDqResponse(BaseModel):
     total_same_minute_batches: int = 0
     total_shrinking_heights: int = 0
     total_heaping_flagged: int = 0
+    unresolved_events_count: int = 0
+    resolved_events_count: int = 0
+    events_by_type: dict[str, int] = Field(default_factory=dict)
 
 
 class SupervisorThrWardItem(BaseModel):
@@ -73,6 +95,8 @@ class SupervisorThrWardItem(BaseModel):
     family_absent_count: int
     migrated_count: int
     other_missed_count: int
+    stockout_rate: float = 0.0
+    is_bottleneck: bool = False
 
 
 class SupervisorThrResponse(BaseModel):
@@ -83,7 +107,47 @@ class SupervisorThrResponse(BaseModel):
     total_family_absent: int
     total_migrated: int
     total_other_missed: int
+    bottleneck_wards: list[str] = Field(default_factory=list)
     wards: list[SupervisorThrWardItem] = Field(default_factory=list)
+
+
+class SupplyReportCreate(BaseModel):
+    ward_id: Optional[str] = None
+    month: Optional[str] = Field(default=None, max_length=16)
+    kind: SupplyReportKind
+    note: Optional[str] = Field(default=None, max_length=500)
+    client_uuid: Optional[str] = None
+
+
+class SupplyReportRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    report_id: str
+    ward_id: str
+    month: str
+    kind: str
+    note: Optional[str] = None
+    reported_by: str
+    reported_at: datetime
+    status: str
+    client_uuid: str
+    updated_at: datetime
+    version: int
+
+
+class SupervisorThrCausesResponse(BaseModel):
+    period: Optional[str] = None
+    bottleneck_threshold: float = 0.25
+    bottleneck_wards: list[str] = Field(default_factory=list)
+    total_entitled: int
+    total_collected: int
+    total_stockout: int
+    total_family_absent: int
+    total_migrated: int
+    total_other_missed: int
+    cdpo_draft_hi: str
+    wards: list[SupervisorThrWardItem] = Field(default_factory=list)
+    supply_reports: list[SupplyReportRead] = Field(default_factory=list)
 
 
 class TrainingModuleItem(BaseModel):

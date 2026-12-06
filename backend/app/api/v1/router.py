@@ -25,6 +25,7 @@ from app.models.core import (
     Referral,
     Risk,
     RiskReason,
+    SupplyReport,
     Thr,
     TrainingProgress,
     User,
@@ -32,8 +33,8 @@ from app.models.core import (
     Visit,
     Ward,
 )
-from app.models.derived import WardMetricsWeekly
-from app.models.enums import ActionStatus, ImmunisationStatus, ReferralStatus, Role, Tier
+from app.models.derived import DqEvent, WardMetricsWeekly
+from app.models.enums import ActionStatus, DqEventType, ImmunisationStatus, ReferralStatus, Role, Tier
 from app.models.hero import ReferralEvent
 from app.schemas import (
     ActionDoneRequest,
@@ -46,6 +47,8 @@ from app.schemas import (
     ChildTimelineResponse,
     ChildVaccinesResponse,
     DemoResetResponse,
+    DqEventRead,
+    DqResolveRequest,
     GroundedActionAdviceRead,
     GuidelineSnippetRead,
     IllnessRead,
@@ -68,10 +71,13 @@ from app.schemas import (
     SupervisorDqResponse,
     SupervisorReadinessResponse,
     SupervisorSummaryResponse,
+    SupervisorThrCausesResponse,
     SupervisorThrResponse,
     SupervisorThrWardItem,
     SupervisorVisitWardItem,
     SupervisorVisitsSummaryResponse,
+    SupplyReportCreate,
+    SupplyReportRead,
     SyncPullResponse,
     SyncPushRequest,
     SyncPushResponse,
@@ -102,6 +108,7 @@ from app.services.auth import (
     get_db,
     set_user_pin,
 )
+from app.services.dq_detectors import is_live_vhsnd_measurement, run_dq_detectors
 from app.services.features import require_feature
 from app.services.l0_guardian import check_measurement_l0
 from app.services.rag import get_grounded_action_advice, retrieve_guidelines
@@ -117,6 +124,7 @@ from app.services.risk_engine import (
     score_measurement_who,
 )
 from app.services.seed_db import seed_database_from_village
+from app.services.thr_causes import compute_thr_causes
 from app.services.vaccines import evaluate_child_schedule, load_uip_schedule
 from app.services.vhsnd import build_vhsnd_due_list
 from app.services.voice_extractor import extract_voice_measurement
@@ -134,6 +142,7 @@ _SYNC_MODEL_MAP: dict[str, tuple[Any, str]] = {
     "actions": (Action, "action_id"),
     "referrals": (Referral, "ref_id"),
     "vhsnd_session": (VhsndSession, "session_id"),
+    "supply_reports": (SupplyReport, "report_id"),
 }
 
 
@@ -1195,11 +1204,22 @@ def get_supervisor_dq(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> SupervisorDqResponse:
+    require_feature("dq_audit")
     _require_supervisor(current_user)
 
-    # 1. Same-minute bulk entries from MeasurementAudit
+    if run_dq_detectors(db, ward_id=ward_id):
+        db.commit()
+
+    live_session_ids = {
+        s.session_id
+        for s in db.query(VhsndSession)
+        .filter(VhsndSession.mode == "LIVE", VhsndSession.deleted_at.is_(None))
+        .all()
+    }
+
+    # 1. Same-minute bulk entries from MeasurementAudit (excluding LIVE VHSND sessions)
     audit_q = (
-        db.query(MeasurementAudit, Measurement.ward_id, Measurement.weight_kg)
+        db.query(MeasurementAudit, Measurement)
         .join(Measurement, MeasurementAudit.meas_id == Measurement.meas_id)
         .filter(Measurement.deleted_at.is_(None))
     )
@@ -1209,11 +1229,13 @@ def get_supervisor_dq(
 
     minute_buckets: dict[tuple[str, datetime], list[tuple[str, Optional[str]]]] = {}
     weights_by_worker: dict[str, list[tuple[Optional[str], float]]] = {}
-    for audit, m_ward, m_wt in audit_rows:
+    for audit, meas in audit_rows:
+        weights_by_worker.setdefault(audit.entered_by, []).append((meas.ward_id, float(meas.weight_kg)))
+        if is_live_vhsnd_measurement(meas, live_session_ids):
+            continue
         ts_utc = _to_utc(audit.entered_at)
         minute_key = ts_utc.replace(second=0, microsecond=0)
-        minute_buckets.setdefault((audit.entered_by, minute_key), []).append((audit.meas_id, m_ward))
-        weights_by_worker.setdefault(audit.entered_by, []).append((m_ward, float(m_wt)))
+        minute_buckets.setdefault((audit.entered_by, minute_key), []).append((audit.meas_id, meas.ward_id))
 
     same_minute_bulk: list[SameMinuteBulkItem] = []
     for (uid, minute_dt), items in sorted(minute_buckets.items(), key=lambda kv: kv[0][1], reverse=True):
@@ -1275,6 +1297,20 @@ def get_supervisor_dq(
             )
         )
 
+    ev_q = db.query(DqEvent)
+    if ward_id:
+        ev_q = ev_q.filter(DqEvent.ward_id == ward_id)
+    dq_events = ev_q.all()
+    events_by_type: dict[str, int] = {}
+    unresolved_cnt = 0
+    resolved_cnt = 0
+    for ev in dq_events:
+        events_by_type[ev.type] = events_by_type.get(ev.type, 0) + 1
+        if ev.resolved:
+            resolved_cnt += 1
+        else:
+            unresolved_cnt += 1
+
     return SupervisorDqResponse(
         same_minute_bulk=same_minute_bulk,
         shrinking_heights=shrinking_heights,
@@ -1282,6 +1318,86 @@ def get_supervisor_dq(
         total_same_minute_batches=len(same_minute_bulk),
         total_shrinking_heights=len(shrinking_heights),
         total_heaping_flagged=sum(1 for t in terminal_digit_heaping if t.flagged),
+        unresolved_events_count=unresolved_cnt,
+        resolved_events_count=resolved_cnt,
+        events_by_type=events_by_type,
+    )
+
+
+@api_router.get(
+    "/supervisor/dq/events",
+    response_model=list[DqEventRead],
+    tags=["supervisor"],
+)
+def list_supervisor_dq_events(
+    ward_id: Optional[str] = Query(default=None),
+    event_type: Optional[DqEventType] = Query(default=None, alias="type"),
+    resolved: Optional[bool] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[DqEventRead]:
+    require_feature("dq_audit")
+    _require_supervisor(current_user)
+    if run_dq_detectors(db, ward_id=ward_id):
+        db.commit()
+
+    q = db.query(DqEvent)
+    if ward_id:
+        q = q.filter(DqEvent.ward_id == ward_id)
+    if event_type is not None:
+        q = q.filter(DqEvent.type == event_type.value)
+    if resolved is not None:
+        q = q.filter(DqEvent.resolved.is_(resolved))
+    rows = q.order_by(DqEvent.detected_at.desc()).all()
+    return [
+        DqEventRead(
+            dq_id=r.dq_id,
+            ward_id=r.ward_id,
+            user_id=r.user_id,
+            meas_id=r.meas_id,
+            type=r.type,
+            severity=r.severity,
+            source=r.source,
+            detected_at=r.detected_at,
+            resolved=r.resolved,
+            resolution=r.resolution,
+        )
+        for r in rows
+    ]
+
+
+@api_router.post(
+    "/supervisor/dq/{dq_id}/resolve",
+    response_model=DqEventRead,
+    tags=["supervisor"],
+)
+def resolve_supervisor_dq_event(
+    dq_id: str,
+    payload: DqResolveRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DqEventRead:
+    require_feature("dq_audit")
+    _require_supervisor(current_user)
+    ev = db.get(DqEvent, dq_id)
+    if ev is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="DQ event not found")
+
+    ev.resolved = True
+    ev.resolution = f"{payload.status}: {payload.note}" if payload.note else payload.status
+    db.commit()
+    db.refresh(ev)
+    return DqEventRead(
+        dq_id=ev.dq_id,
+        ward_id=ev.ward_id,
+        user_id=ev.user_id,
+        meas_id=ev.meas_id,
+        type=ev.type,
+        severity=ev.severity,
+        source=ev.source,
+        detected_at=ev.detected_at,
+        resolved=ev.resolved,
+        resolution=ev.resolution,
     )
 
 
@@ -1295,75 +1411,78 @@ def get_supervisor_thr(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> SupervisorThrResponse:
+    require_feature("thr_view")
     _require_supervisor(current_user)
-
-    target_period = period
-    if target_period is None:
-        latest_thr = db.query(Thr.period).order_by(Thr.period.desc()).first()
-        target_period = latest_thr[0] if latest_thr else None
-
-    wards = db.query(Ward).order_by(Ward.ward_no.asc(), Ward.ward_id.asc()).all()
-    thr_rows = (
-        db.query(Thr).filter(Thr.period == target_period, Thr.entitled.is_(True)).all()
-        if target_period
-        else []
-    )
-    thr_by_ward: dict[str, list[Thr]] = {}
-    for t in thr_rows:
-        if t.ward_id:
-            thr_by_ward.setdefault(t.ward_id, []).append(t)
-
-    ward_items: list[SupervisorThrWardItem] = []
-    tot_entitled = 0
-    tot_collected = 0
-    tot_stockout = 0
-    tot_family_absent = 0
-    tot_migrated = 0
-    tot_other = 0
-
-    for w in wards:
-        rows = thr_by_ward.get(w.ward_id, [])
-        entitled_n = len(rows)
-        collected_n = sum(1 for r in rows if r.collected)
-        missed = [r for r in rows if not r.collected]
-        stockout_n = sum(1 for r in missed if r.miss_reason == "STOCKOUT")
-        family_absent_n = sum(1 for r in missed if r.miss_reason == "FAMILY_ABSENT")
-        migrated_n = sum(1 for r in missed if r.miss_reason == "MIGRATED")
-        other_n = len(missed) - stockout_n - family_absent_n - migrated_n
-        denom = entitled_n - stockout_n
-        uptake = round(collected_n / denom, 4) if denom > 0 else 0.0
-
-        ward_items.append(
-            SupervisorThrWardItem(
-                ward_id=w.ward_id,
-                ward_no=w.ward_no,
-                ward_name=w.name,
-                entitled_count=entitled_n,
-                collected_count=collected_n,
-                uptake_rate=uptake,
-                stockout_count=stockout_n,
-                family_absent_count=family_absent_n,
-                migrated_count=migrated_n,
-                other_missed_count=other_n,
-            )
-        )
-        tot_entitled += entitled_n
-        tot_collected += collected_n
-        tot_stockout += stockout_n
-        tot_family_absent += family_absent_n
-        tot_migrated += migrated_n
-        tot_other += other_n
-
+    causes = compute_thr_causes(db, period=period)
     return SupervisorThrResponse(
-        period=target_period,
-        total_entitled=tot_entitled,
-        total_collected=tot_collected,
-        total_stockout=tot_stockout,
-        total_family_absent=tot_family_absent,
-        total_migrated=tot_migrated,
-        total_other_missed=tot_other,
-        wards=ward_items,
+        period=causes.period,
+        total_entitled=causes.total_entitled,
+        total_collected=causes.total_collected,
+        total_stockout=causes.total_stockout,
+        total_family_absent=causes.total_family_absent,
+        total_migrated=causes.total_migrated,
+        total_other_missed=causes.total_other_missed,
+        bottleneck_wards=causes.bottleneck_wards,
+        wards=causes.wards,
     )
+
+
+@api_router.get(
+    "/supervisor/thr/causes",
+    response_model=SupervisorThrCausesResponse,
+    tags=["supervisor"],
+)
+def get_supervisor_thr_causes(
+    period: Optional[str] = Query(default=None),
+    ward_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SupervisorThrCausesResponse:
+    require_feature("thr_view")
+    _require_supervisor(current_user)
+    return compute_thr_causes(db, period=period, ward_id=ward_id)
+
+
+@api_router.post(
+    "/supply/report",
+    response_model=SupplyReportRead,
+    status_code=status.HTTP_201_CREATED,
+    tags=["thr"],
+)
+def create_supply_report(
+    payload: SupplyReportCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SupplyReportRead:
+    require_feature("thr_view")
+    scoped_ward = enforce_ward_scope(current_user, payload.ward_id) or payload.ward_id or current_user.ward_id
+    if not scoped_ward:
+        raise HTTPException(status_code=422, detail="ward_id is required")
+
+    if payload.client_uuid:
+        existing = db.query(SupplyReport).filter(SupplyReport.client_uuid == payload.client_uuid).first()
+        if existing is not None:
+            return SupplyReportRead.model_validate(existing)
+
+    now_utc = datetime.now(timezone.utc)
+    month_str = payload.month or f"{now_utc.year:04d}-{now_utc.month:02d}"
+    rep = SupplyReport(
+        report_id=f"sup_{uuid.uuid4().hex[:10]}",
+        ward_id=scoped_ward,
+        month=month_str,
+        kind=payload.kind.value,
+        note=payload.note,
+        reported_by=current_user.user_id,
+        reported_at=now_utc,
+        status="OPEN",
+        client_uuid=payload.client_uuid or str(uuid.uuid4()),
+        updated_at=now_utc,
+        version=1,
+    )
+    db.add(rep)
+    db.commit()
+    db.refresh(rep)
+    return SupplyReportRead.model_validate(rep)
 
 
 @api_router.get(

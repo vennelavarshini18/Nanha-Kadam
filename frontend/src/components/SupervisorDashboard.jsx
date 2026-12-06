@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -14,6 +14,7 @@ const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { isFeatureEnabled } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
+import { getAuthToken } from "../lib/syncClient.js";
 
 const WARD_LABELS_HI = {
   ward_1: "वार्ड 1",
@@ -51,6 +52,68 @@ export default function SupervisorDashboard({
   const { lang, tr, pickName } = useLang();
   const WARD_LABELS = lang === "en" ? WARD_LABELS_EN : WARD_LABELS_HI;
   const [supTab, setSupTab] = useState("SECTOR");
+  const dqAuditEnabled = isFeatureEnabled("dq_audit");
+  const thrViewEnabled = isFeatureEnabled("thr_view");
+  const [dqEvents, setDqEvents] = useState([]);
+  const [dqTypeFilter, setDqTypeFilter] = useState("ALL");
+  const [thrCauses, setThrCauses] = useState(null);
+  const [copiedCdpo, setCopiedCdpo] = useState(false);
+
+  async function loadDqEvents() {
+    if (!dqAuditEnabled || typeof navigator === "undefined" || !navigator.onLine) return;
+    try {
+      const token = await getAuthToken({ scope: "MUKHYA_SEVIKA" });
+      const res = await fetch(`${API_BASE}/api/v1/supervisor/dq/events?resolved=false`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        setDqEvents(await res.json());
+      }
+    } catch {
+      // Offline / unreachable
+    }
+  }
+
+  async function loadThrCauses() {
+    if (!thrViewEnabled || typeof navigator === "undefined" || !navigator.onLine) return;
+    try {
+      const token = await getAuthToken({ scope: "MUKHYA_SEVIKA" });
+      const res = await fetch(`${API_BASE}/api/v1/supervisor/thr/causes`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        setThrCauses(await res.json());
+      }
+    } catch {
+      // Offline / unreachable
+    }
+  }
+
+  useEffect(() => {
+    if (supTab === "DQ_THR") {
+      loadDqEvents();
+      loadThrCauses();
+    }
+  }, [supTab, dqAuditEnabled, thrViewEnabled]);
+
+  async function handleResolveDq(dqId, statusVal) {
+    try {
+      const token = await getAuthToken({ scope: "MUKHYA_SEVIKA" });
+      const res = await fetch(`${API_BASE}/api/v1/supervisor/dq/${dqId}/resolve`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ status: statusVal }),
+      });
+      if (res.ok) {
+        setDqEvents((prev) => prev.filter((ev) => ev.dq_id !== dqId));
+      }
+    } catch {
+      // Ignore when offline
+    }
+  }
   const [selectedWard, setSelectedWard] = useState("ward_3");
   const [updatingRefId, setUpdatingRefId] = useState(null);
   const [copiedBmo, setCopiedBmo] = useState(false);
@@ -607,56 +670,181 @@ export default function SupervisorDashboard({
 
       {supTab === "DQ_THR" && (
         <div className="stack">
-          <div className="card stack">
-            <h3>{tr("THR वितरण बनाम स्टॉकआउट विभाजन", "THR Uptake vs. Stockout Split")}</h3>
-            <div className="pill-row">
-              <span className="info-pill">{tr("प्राप्त:", "Collected:")} {thrSummary.collected}</span>
-              <span className="info-pill">{tr("स्टॉकआउट (प्रशासन):", "Stockout (Admin):")} {thrSummary.stockout}</span>
-              <span className="info-pill">{tr("परिवार अनुपस्थित:", "Family Absent:")} {thrSummary.familyAbsent}</span>
-            </div>
-            <p className="muted">
-              {tr(
-                "स्टॉकआउट वाले महीनों को परिवार की अनदेखी (Drop-off) में नहीं गिना जाता।",
-                "Months with THR stockouts are excluded from family drop-off metrics.",
-              )}
-            </p>
-          </div>
-
-          <div className="card stack">
-            <div className="row-between">
-              <h3>{tr("डेटा गुणवत्ता जांच", "Data-Quality Audit")}</h3>
-              <span className="info-pill">
-                <ShieldAlert size={14} aria-hidden="true" /> {dqIssues.length}{" "}
-                {tr("संदिग्ध माप", "suspicious entries")}
-              </span>
-            </div>
-            {dqIssues.length === 0 ? (
-              <p className="muted">
-                {tr("कोई घटती लंबाई या बड़ी त्रुटि नहीं मिली।", "No shrinking heights or major anomalies found.")}
-              </p>
-            ) : (
-              <div className="timeline-list">
-                {dqIssues.slice(0, 10).map((d, idx) => (
-                  <button
-                    key={`${d.childId}_${idx}`}
-                    type="button"
-                    className="timeline-row"
-                    style={{ width: "100%", textAlign: "left" }}
-                    onClick={() => onSelectChild?.(d.childId)}
-                  >
-                    <div className="row-between">
-                      <strong>{d.name}</strong>
-                      <span className="muted">{WARD_LABELS[d.wardId] || d.wardId}</span>
-                    </div>
-                    <p className="muted">
-                      {tr("लंबाई घटी:", "Height shrunk:")} {d.prevCm} {tr("सेमी", "cm")} → {d.currCm}{" "}
-                      {tr("सेमी", "cm")}
-                    </p>
-                  </button>
-                ))}
+          {thrViewEnabled && (
+            <div className="card stack">
+              <h3>{tr("THR वितरण बनाम स्टॉकआउट विभाजन", "THR Uptake vs. Stockout Split")}</h3>
+              <div className="pill-row">
+                <span className="info-pill">{tr("प्राप्त:", "Collected:")} {thrCauses?.total_collected ?? thrSummary.collected}</span>
+                <span className="info-pill">{tr("स्टॉकआउट (प्रशासन):", "Stockout (Admin):")} {thrCauses?.total_stockout ?? thrSummary.stockout}</span>
+                <span className="info-pill">{tr("परिवार अनुपस्थित:", "Family Absent:")} {thrCauses?.total_family_absent ?? thrSummary.familyAbsent}</span>
+                {thrCauses && (
+                  <span className="info-pill">{tr("पलायन:", "Migrated:")} {thrCauses.total_migrated}</span>
+                )}
               </div>
-            )}
-          </div>
+
+              {thrCauses?.wards?.length > 0 && (
+                <div className="stack" style={{ gap: "10px", marginTop: "6px" }}>
+                  {thrCauses.wards.map((w) => {
+                    const tot = Math.max(1, w.entitled_count);
+                    const pctCol = Math.round((w.collected_count / tot) * 100);
+                    const pctStk = Math.round((w.stockout_count / tot) * 100);
+                    const pctFam = Math.round((w.family_absent_count / tot) * 100);
+                    const pctMig = Math.round((w.migrated_count / tot) * 100);
+                    return (
+                      <div key={w.ward_id} className="stack" style={{ gap: "4px" }}>
+                        <div className="row-between">
+                          <strong>{WARD_LABELS[w.ward_id] || w.ward_id}</strong>
+                          {w.is_bottleneck && (
+                            <span className="tier-inline tier-inline-RED">
+                              <PackageX size={14} aria-hidden="true" />{" "}
+                              {tr("स्टॉकआउट बाधा (≥25%)", "Bottleneck (≥25%)")}
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          style={{
+                            display: "flex",
+                            height: "12px",
+                            borderRadius: "999px",
+                            overflow: "hidden",
+                            background: "#e5e7eb",
+                          }}
+                          aria-label={`${w.ward_id} THR split`}
+                        >
+                          <div style={{ width: `${pctCol}%`, background: "#16a34a" }} title="Collected" />
+                          <div style={{ width: `${pctStk}%`, background: "#dc2626" }} title="STOCKOUT" />
+                          <div style={{ width: `${pctFam}%`, background: "#d97706" }} title="FAMILY_ABSENT" />
+                          <div style={{ width: `${pctMig}%`, background: "#6b7280" }} title="MIGRATED" />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {thrCauses?.cdpo_draft_hi && (
+                <div className="action-box stack" style={{ gap: "6px", marginTop: "6px" }}>
+                  <strong>{tr("CDPO को भेजने हेतु ड्राफ्ट संदेश", "CDPO Escalation Draft")}</strong>
+                  <p className="muted" style={{ whiteSpace: "pre-line" }}>{thrCauses.cdpo_draft_hi}</p>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    style={{ alignSelf: "flex-start", display: "inline-flex", alignItems: "center", gap: "6px" }}
+                    onClick={() => {
+                      navigator.clipboard?.writeText(thrCauses.cdpo_draft_hi);
+                      setCopiedCdpo(true);
+                      setTimeout(() => setCopiedCdpo(false), 2000);
+                    }}
+                  >
+                    <Copy size={14} aria-hidden="true" />
+                    <span>{copiedCdpo ? tr("कॉपी हो गया ✓", "Copied ✓") : tr("ड्राफ्ट कॉपी करें", "Copy Draft")}</span>
+                  </button>
+                </div>
+              )}
+
+              <p className="muted">
+                {tr(
+                  "स्टॉकआउट वाले महीनों को परिवार की अनदेखी (Drop-off) में नहीं गिना जाता।",
+                  "Months with THR stockouts are excluded from family drop-off metrics.",
+                )}
+              </p>
+            </div>
+          )}
+
+          {dqAuditEnabled && (
+            <div className="card stack">
+              <div className="row-between">
+                <h3>{tr("डेटा गुणवत्ता जांच", "Data-Quality Audit")}</h3>
+                <span className="info-pill">
+                  <ShieldAlert size={14} aria-hidden="true" /> {dqEvents.length || dqIssues.length}{" "}
+                  {tr("संदिग्ध माप", "flagged events")}
+                </span>
+              </div>
+              {dqEvents.length > 0 && (
+                <div className="stack" style={{ gap: "8px" }}>
+                  <select
+                    value={dqTypeFilter}
+                    onChange={(e) => setDqTypeFilter(e.target.value)}
+                    aria-label={tr("त्रुटि प्रकार फ़िल्टर", "Filter DQ type")}
+                  >
+                    <option value="ALL">{tr("सभी प्रकार", "All Types")}</option>
+                    <option value="SHRINKING_HEIGHT">SHRINKING_HEIGHT</option>
+                    <option value="IMPLAUSIBLE_GAIN">IMPLAUSIBLE_GAIN</option>
+                    <option value="HEAPING">HEAPING</option>
+                    <option value="BULK_ENTRY">BULK_ENTRY</option>
+                    <option value="BACKFILL_ENTRY">BACKFILL_ENTRY</option>
+                    <option value="REPEATED_VALUE">REPEATED_VALUE</option>
+                  </select>
+                  <div className="timeline-list">
+                    {dqEvents
+                      .filter((ev) => dqTypeFilter === "ALL" || ev.type === dqTypeFilter)
+                      .slice(0, 10)
+                      .map((ev) => (
+                        <div key={ev.dq_id} className="timeline-row stack" style={{ gap: "6px" }}>
+                          <div className="row-between">
+                            <strong>{ev.type}</strong>
+                            <span className="muted">
+                              {WARD_LABELS[ev.ward_id] || ev.ward_id} · {ev.user_id || "—"}
+                            </span>
+                          </div>
+                          <div className="row-between" style={{ gap: "6px", flexWrap: "wrap" }}>
+                            <button
+                              type="button"
+                              className="secondary-btn"
+                              onClick={() => handleResolveDq(ev.dq_id, "re-measured")}
+                            >
+                              {tr("पुनः माप", "re-measured")}
+                            </button>
+                            <button
+                              type="button"
+                              className="secondary-btn"
+                              onClick={() => handleResolveDq(ev.dq_id, "confirmed")}
+                            >
+                              {tr("पुष्ट", "confirmed")}
+                            </button>
+                            <button
+                              type="button"
+                              className="secondary-btn"
+                              onClick={() => handleResolveDq(ev.dq_id, "device issue")}
+                            >
+                              {tr("मशीन त्रुटि", "device issue")}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+              {dqEvents.length === 0 && (
+                dqIssues.length === 0 ? (
+                  <p className="muted">
+                    {tr("कोई घटती लंबाई या बड़ी त्रुटि नहीं मिली।", "No shrinking heights or major anomalies found.")}
+                  </p>
+                ) : (
+                  <div className="timeline-list">
+                    {dqIssues.slice(0, 10).map((d, idx) => (
+                      <button
+                        key={`${d.childId}_${idx}`}
+                        type="button"
+                        className="timeline-row"
+                        style={{ width: "100%", textAlign: "left" }}
+                        onClick={() => onSelectChild?.(d.childId)}
+                      >
+                        <div className="row-between">
+                          <strong>{d.name}</strong>
+                          <span className="muted">{WARD_LABELS[d.wardId] || d.wardId}</span>
+                        </div>
+                        <p className="muted">
+                          {tr("लंबाई घटी:", "Height shrunk:")} {d.prevCm} {tr("सेमी", "cm")} → {d.currCm}{" "}
+                          {tr("सेमी", "cm")}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                )
+              )}
+            </div>
+          )}
 
           {isFeatureEnabled("readiness") && (
             <div className="card stack">
