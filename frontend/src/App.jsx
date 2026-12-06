@@ -8,6 +8,7 @@ import { FootprintLogo } from "./components/BrandIllustrations.jsx";
 import ChildTimeline from "./components/ChildTimeline.jsx";
 import FirstRunIntro from "./components/FirstRunIntro.jsx";
 import GrowingChildOverview from "./components/GrowingChildOverview.jsx";
+import LandingPage from "./components/LandingPage.jsx";
 import LoginView from "./components/LoginView.jsx";
 import MeasurementForm from "./components/MeasurementForm.jsx";
 import ReferralSlip from "./components/ReferralSlip.jsx";
@@ -50,6 +51,7 @@ function AppInner() {
   const [detailsMap, setDetailsMap] = useState({});
   const [sectorMeta, setSectorMeta] = useState({ referrals: [], thrStock: [], users: [] });
   const [showOverview, setShowOverview] = useState(false);
+  const [showCredentialLogin, setShowCredentialLogin] = useState(false);
   const [view, setView] = useState({ screen: "HOME", childId: null });
   const [awwTab, setAwwTab] = useState("QUEUE");
 
@@ -303,11 +305,17 @@ function AppInner() {
       ? `${pendingSyncCount} ${t("statusPending")}`
       : t("statusSafe");
 
-  const shellClass = session?.scope === "MUKHYA_SEVIKA" ? "shell shell-supervisor" : "shell";
+  const isLandingScreen = !session && !showCredentialLogin && !showOverview;
+  const shellClass = isLandingScreen
+    ? "shell-landing"
+    : session?.scope === "MUKHYA_SEVIKA"
+      ? "shell shell-supervisor"
+      : "shell";
 
   return (
     <main className={shellClass}>
-      <header className="top-bar">
+      {!isLandingScreen && (
+        <header className="top-bar">
         <div className="brand-lockup">
           <FootprintLogo size={30} />
           <div className="brand-block">
@@ -352,6 +360,7 @@ function AppInner() {
           </button>
         </div>
       </header>
+      )}
 
       {!isOnline && (
         <div className="offline-banner" role="status">
@@ -362,10 +371,31 @@ function AppInner() {
       {!session ? (
         showOverview ? (
           <GrowingChildOverview onClose={() => setShowOverview(false)} />
+        ) : showCredentialLogin ? (
+          <div className="stack">
+            <button
+              type="button"
+              className="secondary-btn"
+              style={{ alignSelf: "flex-start", width: "auto" }}
+              onClick={() => setShowCredentialLogin(false)}
+            >
+              ← वापस मुख्य पृष्ठ पर
+            </button>
+            <LoginView
+              onLogin={(creds) => {
+                setShowCredentialLogin(false);
+                return handleLogin(creds);
+              }}
+              loading={loading}
+              onOpenOverview={() => setShowOverview(true)}
+            />
+          </div>
         ) : (
-          <LoginView
-            onLogin={handleLogin}
+          <LandingPage
             loading={loading}
+            onLaunchAww={() => handleLogin({ scope: "AWW", wardId: "ward_3", userId: "usr_aww_3" })}
+            onLaunchSupervisor={() => handleLogin({ scope: "MUKHYA_SEVIKA", wardId: null, userId: "usr_sup_01" })}
+            onOpenCredentialLogin={() => setShowCredentialLogin(true)}
             onOpenOverview={() => setShowOverview(true)}
           />
         )
@@ -478,7 +508,7 @@ function AppInner() {
         onClose={() => setSettingsOpen(false)}
       />
 
-      {showIntro && (
+      {showIntro && session && (
         <FirstRunIntro
           onDone={() => {
             writeStorage("nk_intro_seen", "1");

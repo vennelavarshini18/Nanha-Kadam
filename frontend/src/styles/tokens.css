@@ -3,21 +3,21 @@
 :root {
   font-family: "Noto Sans Devanagari", sans-serif;
   font-size: 18px;
-  color: #17212b;
-  background: #f1ece4;
+  color: #223030;
+  background: #E8D9CD;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 
-  --brand-primary: #0e6b64;
-  --brand-primary-dark: #094f4a;
-  --brand-tint: #ebf5f4;
-  --bg-outer: #f1ece4;
-  --bg-warm: #faf8f5;
-  --bg-subtle: #f3efe7;
+  --brand-primary: #223030;
+  --brand-primary-dark: #162020;
+  --brand-tint: #E6EAE6;
+  --bg-outer: #E8D9CD;
+  --bg-warm: #EFEFE9;
+  --bg-subtle: #E8D9CD;
   --surface-card: #ffffff;
-  --divider-soft: #ebe6dc;
-  --text-high-contrast: #17212b;
-  --text-muted: #5c6670;
+  --divider-soft: #DED5C8;
+  --text-high-contrast: #223030;
+  --text-muted: #523D35;
 
   /* Risk tiers ONLY for child status */
   --tier-green: #166534;
@@ -127,7 +127,7 @@ select:focus-visible {
 
 .shell {
   width: 100%;
-  max-width: 430px;
+  max-width: 540px;
   min-height: 100vh;
   margin: 0 auto;
   background: var(--bg-warm);
@@ -144,8 +144,22 @@ select:focus-visible {
   }
 }
 
+@media (min-width: 768px) {
+  .shell {
+    max-width: 760px;
+    padding: var(--space-4);
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (min-width: 1024px) {
+  .shell {
+    max-width: 1040px;
+  }
+}
+
 .shell.shell-supervisor {
-  max-width: 820px;
+  max-width: 1240px;
 }
 
 .tile-grid {
@@ -808,6 +822,653 @@ select:focus-visible {
 .intro-dot.active {
   width: 24px;
   background: var(--brand-primary);
+}
+
+/* =========================================================
+   COZY Earthy Public-Health Landing Page (#223030 #523D35 #959D90 #BBA58F #E8D9CD #EFEFE9)
+   ========================================================= */
+.shell-landing {
+  width: 100%;
+  max-width: 100%;
+  min-height: 100vh;
+  margin: 0;
+  padding: 0;
+  background: #EFEFE9;
+}
+
+.nk-container {
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.nk-landing {
+  background: #EFEFE9;
+  color: #223030;
+  width: 100%;
+}
+
+.nk-land-nav {
+  padding: 14px 0;
+  background: #EFEFE9;
+  border-bottom: 1px solid #DED5C8;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
+
+.nk-land-nav-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.nk-land-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.nk-land-title {
+  display: block;
+  font-size: 18px;
+  color: #223030;
+  line-height: 1.2;
+}
+
+.nk-land-sub {
+  display: block;
+  font-size: 12px;
+  color: #5B6762;
+}
+
+.nk-land-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.nk-land-link {
+  background: none;
+  border: none;
+  color: #223030;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 8px 10px;
+}
+
+.nk-land-login-btn {
+  background: #223030;
+  color: #EFEFE9;
+  border: none;
+  border-radius: 8px;
+  padding: 9px 18px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.nk-land-login-btn:hover {
+  background: #344747;
+}
+
+/* Diagonal Hero — Deep Forest Slate #223030 */
+.nk-hero {
+  position: relative;
+  min-height: 500px;
+  overflow: hidden;
+  background: #223030;
+  display: flex;
+  align-items: stretch;
+}
+
+.nk-hero-photo {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.nk-hero-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center right;
+  display: block;
+}
+
+.nk-hero-diagonal {
+  position: relative;
+  z-index: 2;
+  width: 50%;
+  padding: 44px 88px 44px max(24px, calc((100vw - 1240px) / 2 + 24px));
+  background: linear-gradient(135deg, rgba(34, 48, 48, 0.88) 0%, rgba(24, 34, 34, 0.85) 100%);
+  color: #EFEFE9;
+  clip-path: polygon(0 0, 100% 0, 78% 100%, 0% 100%);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.nk-hero-content {
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nk-hero-pill {
+  display: inline-block;
+  align-self: flex-start;
+  background: rgba(232, 217, 205, 0.14);
+  border: 1px solid rgba(187, 165, 143, 0.45);
+  color: #E8D9CD;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.nk-hero-h1 {
+  margin: 0;
+  font-size: 32px;
+  line-height: 1.22;
+  font-weight: 700;
+  color: #EFEFE9;
+}
+
+.nk-hero-en {
+  display: block;
+  margin-top: 6px;
+  font-size: 20px;
+  font-weight: 600;
+  color: #BBA58F;
+}
+
+.nk-hero-copy {
+  margin: 0;
+  max-width: 460px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #E8D9CD;
+}
+
+.nk-hero-ctas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.nk-cta-primary,
+.nk-cta-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  padding: 13px 18px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 2px solid transparent;
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+
+.nk-cta-primary {
+  background: #BBA58F;
+  color: #223030;
+}
+
+.nk-cta-secondary {
+  background: #EFEFE9;
+  color: #223030;
+}
+
+.nk-cta-primary:hover,
+.nk-cta-secondary:hover {
+  transform: translateY(-1px);
+}
+
+.nk-hero-cred-link {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  color: #E8D9CD;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 2px 0;
+}
+
+/* Strip Under Hero — Warm Linen #E8D9CD + Clean White */
+.nk-strip {
+  display: flex;
+  align-items: stretch;
+  background: #FFFFFF;
+  border-bottom: 1px solid #E5DDD2;
+}
+
+.nk-strip-dark {
+  width: 40%;
+  flex-shrink: 0;
+  background: #E8D9CD;
+  color: #223030;
+  clip-path: polygon(0 0, 97.5% 0, 88% 100%, 0% 100%);
+  padding: 32px 56px 32px max(24px, calc((100vw - 1240px) / 2 + 24px));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.nk-strip-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nk-strip-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #4E5B56;
+}
+
+.nk-strip-stat {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.3;
+  color: #223030;
+}
+
+.nk-strip-desc {
+  margin: 0;
+  font-size: 14px;
+  color: #424F4D;
+}
+
+.nk-strip-white {
+  flex: 1;
+  background: #FFFFFF;
+  padding: 28px max(24px, calc((100vw - 1240px) / 2 + 24px)) 28px 24px;
+  display: flex;
+  align-items: center;
+}
+
+.nk-aarav-card {
+  width: 100%;
+  border: 1.5px solid #DFD5C7;
+  background: #EFEFE9;
+  border-radius: 14px;
+  padding: 16px 20px;
+}
+
+.nk-aarav-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.nk-aarav-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #E8D9CD;
+  color: #223030;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.nk-aarav-tag {
+  font-size: 12px;
+  font-weight: 600;
+  color: #4E5B56;
+}
+
+.nk-aarav-title {
+  display: block;
+  font-size: 17px;
+  color: #223030;
+}
+
+.nk-aarav-sub {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  color: #4E5B56;
+}
+
+/* 3 Tinted Workflow Cards — Muted Sage / Warm Sand / Soft Linen */
+.nk-cards-section {
+  padding: 48px 0 36px;
+  background: #FFFFFF;
+}
+
+.nk-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+}
+
+.nk-tint-card {
+  border-radius: 12px;
+  padding: 32px 24px;
+  color: #223030;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 6px 18px rgba(34, 48, 48, 0.06);
+}
+
+.nk-tint-teal {
+  background: linear-gradient(155deg, #A3AB9E 0%, #959D90 100%);
+}
+
+.nk-tint-amber {
+  background: linear-gradient(155deg, #C6B29E 0%, #BBA58F 100%);
+}
+
+.nk-tint-terracotta {
+  background: linear-gradient(155deg, #EFE4DB 0%, #E8D9CD 100%);
+  border: 1px solid #DFCFC1;
+}
+
+.nk-card-tier {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(34, 48, 48, 0.78);
+}
+
+.nk-tint-card h3 {
+  margin: 0;
+  font-size: 21px;
+  color: #223030;
+}
+
+.nk-tint-card p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: rgba(34, 48, 48, 0.88);
+  flex: 1;
+}
+
+.nk-card-btn {
+  align-self: flex-start;
+  margin-top: 8px;
+  background: #223030;
+  color: #EFEFE9;
+  border: none;
+  border-radius: 6px;
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.nk-card-btn:hover {
+  opacity: 0.9;
+}
+
+/* Bottom 4 Proof Points with subtle dot grid */
+.nk-proof-section {
+  padding: 48px 0 40px;
+  background-color: #FFFFFF;
+  background-image: radial-gradient(#DED5C8 1px, transparent 1px);
+  background-size: 18px 18px;
+  border-top: 1px solid #DED5C8;
+}
+
+.nk-proof-header {
+  text-align: center;
+  margin-bottom: 28px;
+}
+
+.nk-proof-eyebrow {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #4E5B56;
+  margin-bottom: 4px;
+}
+
+.nk-proof-header h2 {
+  margin: 0;
+  font-size: 26px;
+  color: #223030;
+}
+
+.nk-proof-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 18px;
+}
+
+.nk-proof-item {
+  background: #EFEFE9;
+  border: 1px solid #DED5C8;
+  border-radius: 12px;
+  padding: 22px 16px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.nk-proof-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+}
+
+.nk-icon-teal {
+  background: #DDE2DC;
+  color: #223030;
+}
+
+.nk-icon-amber {
+  background: #E8D9CD;
+  color: #223030;
+}
+
+.nk-icon-terracotta {
+  background: #E3E7E1;
+  color: #4E5B4B;
+}
+
+.nk-icon-slate {
+  background: #E5DCD0;
+  color: #6B5642;
+}
+
+.nk-proof-item h3 {
+  margin: 4px 0 0;
+  font-size: 16px;
+  color: #223030;
+}
+
+.nk-proof-item p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #4E5B56;
+}
+
+.nk-proof-footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid #DED5C8;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #4E5B56;
+}
+
+.nk-footer-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nk-section-head {
+  text-align: center;
+  margin-bottom: 24px;
+}
+
+.nk-section-head h2 {
+  margin: 0;
+  font-size: 24px;
+  color: #223030;
+}
+
+.nk-layers-section {
+  padding: 44px 0;
+  background: #EFEFE9;
+  border-top: 1px solid #DED5C8;
+}
+
+.nk-layers-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+
+.nk-layer-step {
+  background: #FFFFFF;
+  border: 1px solid #DED5C8;
+  border-radius: 12px;
+  padding: 20px 18px;
+}
+
+.nk-layer-num {
+  display: inline-block;
+  background: #223030;
+  color: #EFEFE9;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  margin-bottom: 10px;
+}
+
+.nk-layer-step h4 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  color: #223030;
+}
+
+.nk-layer-step p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #4E5B56;
+}
+
+.nk-landing-footer {
+  background: #ffffff;
+  border-top: 1px solid #ebe6dc;
+  padding: 28px 0 32px;
+}
+
+.nk-footer-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.nk-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+
+.nk-footer-links a {
+  color: #36383b;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 600;
+  min-height: auto;
+}
+
+.nk-footer-links a:hover {
+  color: #e36955;
+}
+
+@keyframes nk-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.nk-marquee-track {
+  animation: nk-marquee 26s linear infinite;
+}
+
+@media (max-width: 860px) {
+  .nk-land-links {
+    display: none;
+  }
+  .nk-hero {
+    flex-direction: column;
+    min-height: auto;
+  }
+  .nk-hero-photo {
+    position: relative;
+    height: 220px;
+  }
+  .nk-hero-diagonal {
+    width: 100%;
+    clip-path: none;
+    padding: 28px 20px;
+  }
+  .nk-strip {
+    flex-direction: column;
+  }
+  .nk-strip-dark {
+    width: 100%;
+    clip-path: none;
+    padding: 24px 20px;
+  }
+  .nk-strip-white {
+    padding: 24px 20px;
+  }
+  .nk-cards-grid {
+    grid-template-columns: 1fr;
+  }
+  .nk-layers-grid,
+  .nk-proof-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .nk-layers-grid,
+  .nk-proof-grid {
+    grid-template-columns: 1fr;
+  }
+  .nk-land-nav {
+    padding: 12px 0;
+  }
 }
 
 @media print {
