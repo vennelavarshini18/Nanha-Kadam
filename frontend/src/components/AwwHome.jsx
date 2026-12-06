@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -12,8 +12,10 @@ import {
 } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { isFeatureEnabled } from "../lib/features.js";
+import { isFeatureEnabled } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
 import { TIER_ORDER } from "../lib/riskEngine.js";
+import { getAuthToken } from "../lib/syncClient.js";
 import { TierBadge } from "../ui/Primitives.jsx";
 
 const TIER_UI = {
@@ -98,6 +100,30 @@ export default function AwwHome({
   onRefresh,
 }) {
   const { lang, tr, pickName } = useLang();
+  const readinessEnabled = isFeatureEnabled("readiness");
+  const [myReadiness, setMyReadiness] = useState(null);
+
+  useEffect(() => {
+    if (!readinessEnabled || typeof navigator === "undefined" || !navigator.onLine) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = await getAuthToken(wardInfo ? { scope: "AWW", wardId: wardInfo.ward_id } : null);
+        const apiBase = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+        const res = await fetch(`${apiBase}/api/v1/readiness/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok && !cancelled) {
+          setMyReadiness(await res.json());
+        }
+      } catch {
+        // Offline / unreachable: hide or degrade gracefully
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [readinessEnabled, wardInfo?.ward_id]);
   const [localTab, setLocalTab] = useState("QUEUE");
   const tab = activeTab ?? localTab;
   const setTab = onTabChange ?? setLocalTab;
@@ -302,6 +328,19 @@ export default function AwwHome({
             </h1>
             <span className="muted">{tr("0/3 पूरे", "0/3 done")}</span>
           </div>
+          {readinessEnabled && myReadiness && (
+            <div style={{ marginTop: "6px" }}>
+              <span
+                className={
+                  myReadiness.readiness_status === "FIELD_READY"
+                    ? "tier-inline tier-inline-GREEN"
+                    : "tier-inline tier-inline-YELLOW"
+                }
+              >
+                {lang === "en" ? myReadiness.encouragement_en : myReadiness.encouragement_hi}
+              </span>
+            </div>
+          )}
         </div>
 
         {hero ? (

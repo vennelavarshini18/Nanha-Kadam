@@ -70,6 +70,8 @@ from app.schemas import (
     SupervisorSummaryResponse,
     SupervisorThrResponse,
     SupervisorThrWardItem,
+    SupervisorVisitWardItem,
+    SupervisorVisitsSummaryResponse,
     SyncPullResponse,
     SyncPushRequest,
     SyncPushResponse,
@@ -90,6 +92,7 @@ from app.schemas import (
     VoiceMeasurementExtraction,
     WardMetricsWeeklyRead,
     WardQueueResponse,
+    WorkerReadinessMeResponse,
 )
 from app.services.auth import (
     authenticate_user,
@@ -102,6 +105,11 @@ from app.services.auth import (
 from app.services.features import require_feature
 from app.services.l0_guardian import check_measurement_l0
 from app.services.rag import get_grounded_action_advice, retrieve_guidelines
+from app.services.readiness import (
+    ENCOURAGEMENT_EN,
+    ENCOURAGEMENT_HI,
+    evaluate_and_persist_readiness,
+)
 from app.services.risk_engine import (
     escalate_overdue_red_actions,
     evaluate_child_risk,
@@ -195,6 +203,8 @@ def sync_push(
                 conflicts.append(rec.client_uuid)
                 continue
             for col in model_cls.__table__.columns:
+                if rec.table == "visits" and col.name in {"lat", "lng"}:
+                    continue
                 if col.name in rec.payload:
                     setattr(existing, col.name, _parse_payload_value(col.type, rec.payload[col.name]))
             existing.client_uuid = rec.client_uuid
@@ -205,6 +215,8 @@ def sync_push(
         else:
             kwargs: dict[str, Any] = {}
             for col in model_cls.__table__.columns:
+                if rec.table == "visits" and col.name in {"lat", "lng"}:
+                    continue
                 if col.name in rec.payload:
                     kwargs[col.name] = _parse_payload_value(col.type, rec.payload[col.name])
             kwargs["client_uuid"] = rec.client_uuid
@@ -1355,14 +1367,40 @@ def get_supervisor_thr(
 
 
 @api_router.get(
+    "/readiness/me",
+    response_model=WorkerReadinessMeResponse,
+    tags=["readiness"],
+)
+def get_my_readiness(
+    asof: Optional[date] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> WorkerReadinessMeResponse:
+    require_feature("readiness")
+    status_val, suggestions, _, _ = evaluate_and_persist_readiness(db, current_user, asof=asof)
+    db.commit()
+    return WorkerReadinessMeResponse(
+        user_id=current_user.user_id,
+        ward_id=current_user.ward_id,
+        readiness_status=status_val,
+        encouragement_hi=ENCOURAGEMENT_HI.get(status_val, "आप तैयार हैं ✓"),
+        encouragement_en=ENCOURAGEMENT_EN.get(status_val, "You are field ready ✓"),
+        abhyas_completed=bool(current_user.abhyas_completed),
+        coaching_suggestions=suggestions,
+    )
+
+
+@api_router.get(
     "/supervisor/readiness",
     response_model=SupervisorReadinessResponse,
     tags=["supervisor"],
 )
 def get_supervisor_readiness(
+    asof: Optional[date] = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> SupervisorReadinessResponse:
+    require_feature("readiness")
     _require_supervisor(current_user)
 
     awws = (
@@ -1386,15 +1424,8 @@ def get_supervisor_readiness(
 
     for u in awws:
         u_tps = tp_by_user.get(u.user_id, [])
-        modules_seen: dict[str, TrainingProgress] = {}
-        for tp in u_tps:
-            modules_seen[tp.module] = tp
-        modules_total = len(modules_seen)
-        modules_completed = sum(1 for tp in modules_seen.values() if tp.status == "COMPLETED")
-        avg_score = (
-            round(sum(float(tp.score) for tp in modules_seen.values()) / modules_total, 2)
-            if modules_total > 0
-            else 0.0
+        status_val, suggestions, modules_total, modules_completed = evaluate_and_persist_readiness(
+            db, u, asof=asof
         )
         abhyas_done = bool(u.abhyas_completed)
         if abhyas_done:
@@ -1411,16 +1442,16 @@ def get_supervisor_readiness(
                 training_status=u.training_status,
                 badge_on=bool(u.badge_on),
                 abhyas_completed=abhyas_done,
+                readiness_status=status_val,
+                coaching_suggestions=suggestions,
                 modules_total=modules_total,
                 modules_completed=modules_completed,
-                avg_score=avg_score,
                 training_progress=[
                     TrainingModuleItem(
                         module=tp.module,
                         module_name=tp.module_name,
                         attempt=tp.attempt,
                         status=tp.status,
-                        score=float(tp.score),
                         completed_on=tp.completed_on,
                     )
                     for tp in u_tps
@@ -1428,6 +1459,7 @@ def get_supervisor_readiness(
             )
         )
 
+    db.commit()
     return SupervisorReadinessResponse(
         total_awws=len(aww_items),
         abhyas_completed_count=abhyas_count,
@@ -1848,4 +1880,74 @@ def close_vhsnd_session(
         session=VhsndSessionRead.model_validate(sess),
         l0_flagged_count=l0_flagged,
         new_flags_count=new_flags,
+    )
+
+
+@api_router.get(
+    "/supervisor/visits/summary",
+    response_model=SupervisorVisitsSummaryResponse,
+    tags=["supervisor", "visits"],
+)
+def get_supervisor_visits_summary(
+    ward_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SupervisorVisitsSummaryResponse:
+    require_feature("gps")
+    _require_supervisor(current_user)
+
+    ward_q = db.query(Ward).order_by(Ward.ward_no.asc(), Ward.ward_id.asc())
+    if ward_id:
+        ward_q = ward_q.filter(Ward.ward_id == ward_id)
+    wards = ward_q.all()
+
+    visit_q = db.query(Visit).filter(Visit.deleted_at.is_(None))
+    if ward_id:
+        visit_q = visit_q.filter(Visit.ward_id == ward_id)
+    visits = visit_q.all()
+
+    by_ward: dict[str, list[Visit]] = {}
+    for v in visits:
+        if v.ward_id:
+            by_ward.setdefault(v.ward_id, []).append(v)
+
+    ward_items: list[SupervisorVisitWardItem] = []
+    tot_all = 0
+    tot_ver = 0
+    tot_near = 0
+    tot_unv = 0
+
+    for w in wards:
+        w_visits = by_ward.get(w.ward_id, [])
+        n_total = len(w_visits)
+        n_ver = sum(1 for v in w_visits if v.gps_status == "VERIFIED")
+        n_near = sum(1 for v in w_visits if v.gps_status == "NEAR")
+        n_unv = n_total - n_ver - n_near
+        pct = round((n_ver * 100.0) / n_total, 1) if n_total > 0 else 0.0
+        ward_items.append(
+            SupervisorVisitWardItem(
+                ward_id=w.ward_id,
+                ward_no=w.ward_no,
+                ward_name=w.name,
+                aww_user_id=w.aww_user_id,
+                total_visits=n_total,
+                verified_count=n_ver,
+                near_count=n_near,
+                unverified_count=n_unv,
+                verified_pct=pct,
+            )
+        )
+        tot_all += n_total
+        tot_ver += n_ver
+        tot_near += n_near
+        tot_unv += n_unv
+
+    tot_pct = round((tot_ver * 100.0) / tot_all, 1) if tot_all > 0 else 0.0
+    return SupervisorVisitsSummaryResponse(
+        total_visits=tot_all,
+        verified_count=tot_ver,
+        near_count=tot_near,
+        unverified_count=tot_unv,
+        verified_pct=tot_pct,
+        wards=ward_items,
     )

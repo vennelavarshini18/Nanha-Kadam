@@ -12,6 +12,7 @@ import {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
+import { isFeatureEnabled } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
 
 const WARD_LABELS_HI = {
@@ -657,28 +658,39 @@ export default function SupervisorDashboard({
             )}
           </div>
 
-          <div className="card stack">
-            <h3>{tr("कार्यकर्ता प्रशिक्षण तैयारी (Abhyas)", "Worker Training Readiness (Abhyas)")}</h3>
-            <div className="timeline-list">
-              {wardStats.map((w) => (
-                <div key={w.wardId} className="timeline-row row-between">
-                  <div>
-                    <strong>{pickName(w.aww) || w.label}</strong>
-                    <p className="muted">{w.label}</p>
-                  </div>
-                  <span className={w.awwTrained ? "tier-inline tier-inline-GREEN" : "tier-inline tier-inline-YELLOW"}>
-                    {w.awwTrained ? (
-                      <>
-                        <CheckCircle2 size={14} aria-hidden="true" /> {tr("प्रशिक्षित", "Trained")}
-                      </>
-                    ) : (
-                      tr("प्रशिक्षण बाकी", "In Progress")
-                    )}
-                  </span>
-                </div>
-              ))}
+          {isFeatureEnabled("readiness") && (
+            <div className="card stack">
+              <h3>{tr("कार्यकर्ता प्रशिक्षण तैयारी (Abhyas)", "Worker Training Readiness (Abhyas)")}</h3>
+              <div className="timeline-list">
+                {wardStats.map((w) => {
+                  const status = w.awwTrained ? "FIELD_READY" : "IN_TRAINING";
+                  const chipLabel =
+                    status === "FIELD_READY"
+                      ? tr("फ़ील्ड के लिए तैयार ✓", "Field Ready ✓")
+                      : status === "NEEDS_SUPPORT"
+                      ? tr("सहायता की आवश्यकता", "Needs Support")
+                      : tr("प्रशिक्षण में", "In Training");
+                  return (
+                    <div key={w.wardId} className="timeline-row row-between">
+                      <div>
+                        <strong>{pickName(w.aww) || w.label}</strong>
+                        <p className="muted">{w.label}</p>
+                        {!w.awwTrained && (
+                          <p className="muted" style={{ fontSize: "12px", marginTop: "2px" }}>
+                            {tr("कोचिंग सुझाव: अभ्यास मॉड्यूल पूरा करें", "Coaching: complete Abhyas practice modules")}
+                          </p>
+                        )}
+                      </div>
+                      <span className={status === "FIELD_READY" ? "tier-inline tier-inline-GREEN" : "tier-inline tier-inline-YELLOW"}>
+                        {status === "FIELD_READY" && <CheckCircle2 size={14} aria-hidden="true" />}
+                        <span>{chipLabel}</span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 

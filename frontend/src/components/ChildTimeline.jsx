@@ -21,7 +21,8 @@ const VACC_STATUS_LABEL = {
 };
 
 const GPS_BADGE_EN = {
-  VERIFIED: "Visit confirmed (GPS)",
+  VERIFIED: "✓ Visit confirmed",
+  NEAR: "Visit logged (nearby)",
   WEAK: "Visit logged (weak GPS)",
   UNVERIFIED: "Visit logged (offline)",
 };

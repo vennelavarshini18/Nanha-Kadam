@@ -91,7 +91,6 @@ class TrainingModuleItem(BaseModel):
     module_name: Optional[str] = None
     attempt: int
     status: Optional[str] = None
-    score: float
     completed_on: Optional[datetime] = None
 
 
@@ -103,10 +102,21 @@ class AwwReadinessItem(BaseModel):
     training_status: str
     badge_on: bool
     abhyas_completed: bool
+    readiness_status: str
+    coaching_suggestions: list[str] = Field(default_factory=list)
     modules_total: int
     modules_completed: int
-    avg_score: float
     training_progress: list[TrainingModuleItem] = Field(default_factory=list)
+
+
+class WorkerReadinessMeResponse(BaseModel):
+    user_id: str
+    ward_id: Optional[str] = None
+    readiness_status: str
+    encouragement_hi: str
+    encouragement_en: str
+    abhyas_completed: bool
+    coaching_suggestions: list[str] = Field(default_factory=list)
 
 
 class SupervisorReadinessResponse(BaseModel):
@@ -114,3 +124,24 @@ class SupervisorReadinessResponse(BaseModel):
     abhyas_completed_count: int
     training_completed_count: int
     awws: list[AwwReadinessItem] = Field(default_factory=list)
+
+
+class SupervisorVisitWardItem(BaseModel):
+    ward_id: str
+    ward_no: Optional[int] = None
+    ward_name: Optional[str] = None
+    aww_user_id: Optional[str] = None
+    total_visits: int
+    verified_count: int
+    near_count: int
+    unverified_count: int
+    verified_pct: float
+
+
+class SupervisorVisitsSummaryResponse(BaseModel):
+    total_visits: int
+    verified_count: int
+    near_count: int
+    unverified_count: int
+    verified_pct: float
+    wards: list[SupervisorVisitWardItem] = Field(default_factory=list)

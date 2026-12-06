@@ -1,4 +1,12 @@
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
+import { isFeatureEnabled } from "./features.js";
+
+export const GPS_DEFAULTS = {
+  radius_m: 150,
+  near_multiplier: 3,
+  max_accuracy_m: 150,
+  timeout_s: 5,
+};
 
 function toRad(deg) {
   return (deg * Math.PI) / 180;
@@ -15,48 +23,82 @@ export function haversineMeters(lat1, lng1, lat2, lng2) {
 }
 
 /**
- * Passive soft GPS check: never throws and never blocks saving.
+ * Pure bucket classifier from Haversine distance & GPS accuracy (no raw coordinates).
  */
-export function captureSoftPosition(household = null, timeoutMs = 3500) {
+export function classifyGpsDistance(
+  distM,
+  accuracyM = null,
+  cfg = GPS_DEFAULTS,
+) {
+  const radiusM = cfg.radius_m ?? GPS_DEFAULTS.radius_m;
+  const nearMaxM = radiusM * (cfg.near_multiplier ?? GPS_DEFAULTS.near_multiplier);
+  const maxAccM = cfg.max_accuracy_m ?? GPS_DEFAULTS.max_accuracy_m;
+
+  if (accuracyM != null && accuracyM > maxAccM) {
+    return { gps_status: "UNVERIFIED", dist_bucket: "UNVERIFIED" };
+  }
+  if (distM == null || !Number.isFinite(distM)) {
+    return { gps_status: "UNVERIFIED", dist_bucket: "UNVERIFIED" };
+  }
+  if (distM <= radiusM) {
+    return { gps_status: "VERIFIED", dist_bucket: "<=150m" };
+  }
+  if (distM <= nearMaxM) {
+    return { gps_status: "NEAR", dist_bucket: "<=450m" };
+  }
+  return { gps_status: "UNVERIFIED", dist_bucket: ">450m" };
+}
+
+/**
+ * Passive soft GPS check: never throws, never blocks saving, and never returns raw lat/lng.
+ */
+export function captureSoftPosition(household = null, timeoutMs = GPS_DEFAULTS.timeout_s * 1000) {
   return new Promise((resolve) => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      resolve({ lat: null, lng: null, dist_m: null, gps_status: "UNVERIFIED" });
+    if (!isFeatureEnabled("gps", true)) {
+      resolve({ dist_bucket: "UNVERIFIED", accuracy_m: null, gps_status: "UNVERIFIED" });
+      return;
+    }
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.geolocation ||
+      !household ||
+      typeof household.lat !== "number" ||
+      typeof household.lng !== "number"
+    ) {
+      resolve({ dist_bucket: "UNVERIFIED", accuracy_m: null, gps_status: "UNVERIFIED" });
       return;
     }
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(5));
-        const lng = Number(pos.coords.longitude.toFixed(5));
-        const acc = Number(pos.coords.accuracy || 999);
-        let distM = null;
-        if (household && typeof household.lat === "number" && typeof household.lng === "number") {
-          distM = Math.round(haversineMeters(lat, lng, household.lat, household.lng));
-        }
-        const verified = distM !== null ? distM <= 150 : acc <= 150;
+        const lat = Number(pos.coords.latitude);
+        const lng = Number(pos.coords.longitude);
+        const acc = pos.coords.accuracy != null ? Math.round(Number(pos.coords.accuracy)) : null;
+        const distM = Math.round(haversineMeters(lat, lng, household.lat, household.lng));
+        const { gps_status, dist_bucket } = classifyGpsDistance(distM, acc);
         resolve({
-          lat,
-          lng,
-          dist_m: distM,
-          gps_status: verified ? "VERIFIED" : "WEAK",
+          dist_bucket,
+          accuracy_m: acc,
+          gps_status,
         });
       },
       () => {
-        resolve({ lat: null, lng: null, dist_m: null, gps_status: "UNVERIFIED" });
+        resolve({ dist_bucket: "UNVERIFIED", accuracy_m: null, gps_status: "UNVERIFIED" });
       },
-      { enableHighAccuracy: false, timeout: timeoutMs, maximumAge: 60000 },
+      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 60000 },
     );
   });
 }
 
 export const GPS_BADGE_HI = {
-  VERIFIED: "भेंट की पुष्टि हुई",
+  VERIFIED: "✓ भ्रमण पुष्ट",
+  NEAR: "भ्रमण दर्ज (नज़दीक)",
   WEAK: "भेंट दर्ज (कमज़ोर सिग्नल)",
   UNVERIFIED: "भेंट दर्ज (बिना स्थान)",
 };
 
 /**
- * Save a home visit with soft GPS verification into db.visits and db.sync_queue.
+ * Save a home visit with privacy-preserving soft GPS verification (no raw lat/lng).
  */
 export async function recordSoftHomeVisit({ child, household, outcome = "COMPLETED" }) {
   const geo = await captureSoftPosition(household);
@@ -74,9 +116,8 @@ export async function recordSoftHomeVisit({ child, household, outcome = "COMPLET
     planned: today,
     actual: today,
     type: "HOME_VISIT",
-    lat: geo.lat,
-    lng: geo.lng,
-    dist_m: geo.dist_m,
+    dist_bucket: geo.dist_bucket,
+    accuracy_m: geo.accuracy_m,
     gps_status: geo.gps_status,
     outcome,
     ...meta,

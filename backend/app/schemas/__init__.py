@@ -34,9 +34,12 @@ from app.schemas.supervisor import (
     SupervisorSummaryResponse,
     SupervisorThrResponse,
     SupervisorThrWardItem,
+    SupervisorVisitWardItem,
+    SupervisorVisitsSummaryResponse,
     TerminalDigitHeapingItem,
     TierCounts,
     TrainingModuleItem,
+    WorkerReadinessMeResponse,
 )
 from app.schemas.sync import (
     SyncMetadata,
@@ -108,6 +111,8 @@ __all__ = [
     "SupervisorSummaryResponse",
     "SupervisorThrResponse",
     "SupervisorThrWardItem",
+    "SupervisorVisitWardItem",
+    "SupervisorVisitsSummaryResponse",
     "SyncMetadata",
     "SyncPullResponse",
     "SyncPushRequest",
@@ -132,4 +137,5 @@ __all__ = [
     "VoiceMeasurementExtraction",
     "WardMetricsWeeklyRead",
     "WardQueueResponse",
+    "WorkerReadinessMeResponse",
 ]

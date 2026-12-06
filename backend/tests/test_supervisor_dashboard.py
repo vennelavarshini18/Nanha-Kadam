@@ -309,5 +309,6 @@ def test_supervisor_summary_dq_thr_readiness(sup_client: TestClient) -> None:
     aww_map = {a["user_id"]: a for a in ready["awws"]}
     assert aww_map["usr_aww_3"]["abhyas_completed"] is True
     assert aww_map["usr_aww_3"]["modules_completed"] == 1
+    assert aww_map["usr_aww_3"]["readiness_status"] == "FIELD_READY"
     assert aww_map["usr_aww_5"]["abhyas_completed"] is False
-    assert aww_map["usr_aww_5"]["avg_score"] == 55.0
+    assert aww_map["usr_aww_5"]["readiness_status"] == "IN_TRAINING"
