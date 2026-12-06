@@ -15,8 +15,10 @@ import ReferralSlip from "./components/ReferralSlip.jsx";
 import SettingsSheet from "./components/SettingsSheet.jsx";
 import SupervisorDashboard from "./components/SupervisorDashboard.jsx";
 import SyncPanel from "./components/SyncPanel.jsx";
+import VhsndBatchView from "./components/VhsndBatchView.jsx";
 import { db, ensureDbReady } from "./db/dexie.js";
 import { loadSeedBundle, resetDemoData } from "./db/seed.js";
+import { isFeatureEnabled } from "./lib/features.js";
 import { LanguageProvider, useLang } from "./lib/i18n.js";
 import { evaluateChildRisk, TIER_ORDER } from "./lib/riskEngine.js";
 import { syncNow } from "./lib/syncClient.js";
@@ -507,6 +509,22 @@ function AppInner() {
             onOpenCredentialLogin={() => setShowCredentialLogin(true)}
           />
         )
+      ) : view.screen === "VHSND" && isFeatureEnabled("vhsnd") ? (
+        <VhsndBatchView
+          wardId={session?.wardId || "ward_3"}
+          children={evaluatedChildren.map((e) => e.child)}
+          measurements={Object.values(detailsMap).flatMap((d) => d.measurements || [])}
+          actions={Object.values(detailsMap).flatMap((d) => d.actions || [])}
+          attendance={Object.values(detailsMap).flatMap((d) => d.attendance || [])}
+          households={Object.fromEntries(
+            Object.values(detailsMap)
+              .filter((d) => d.household)
+              .map((d) => [d.household.household_id, d.household]),
+          )}
+          session={session}
+          onBack={() => navigateTo({ screen: "HOME", childId: null })}
+          onRefresh={() => refreshAndSync(session)}
+        />
       ) : view.screen === "DETAIL" && selectedDetail ? (
         <ChildTimeline
           {...selectedDetail}
@@ -571,6 +589,7 @@ function AppInner() {
           onTabChange={setAwwTab}
           onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
+          onStartVhsnd={isFeatureEnabled("vhsnd") ? () => navigateTo({ screen: "VHSND", childId: null }) : null}
           onRefresh={() => refreshAndSync(session)}
         />
       )}

@@ -28,6 +28,7 @@ from app.models.core import (
     Thr,
     TrainingProgress,
     User,
+    VhsndSession,
     Visit,
     Ward,
 )
@@ -80,6 +81,11 @@ from app.schemas import (
     TrainingModuleItem,
     VaccineMarkRequest,
     VaccineScheduleItemRead,
+    VhsndDueResponse,
+    VhsndSessionCloseRequest,
+    VhsndSessionCloseResponse,
+    VhsndSessionCreate,
+    VhsndSessionRead,
     VoiceExtractRequest,
     VoiceMeasurementExtraction,
     WardMetricsWeeklyRead,
@@ -104,6 +110,7 @@ from app.services.risk_engine import (
 )
 from app.services.seed_db import seed_database_from_village
 from app.services.vaccines import evaluate_child_schedule, load_uip_schedule
+from app.services.vhsnd import build_vhsnd_due_list
 from app.services.voice_extractor import extract_voice_measurement
 
 api_router = APIRouter()
@@ -118,6 +125,7 @@ _SYNC_MODEL_MAP: dict[str, tuple[Any, str]] = {
     "asha_notes": (AshaNote, "note_id"),
     "actions": (Action, "action_id"),
     "referrals": (Referral, "ref_id"),
+    "vhsnd_session": (VhsndSession, "session_id"),
 }
 
 
@@ -562,6 +570,8 @@ def create_measurement(
         l1_class=scored["l1_class"],
         is_scripted=child.is_scripted,
         is_practice=child.is_practice,
+        session_id=payload.session_id,
+        entry_mode=payload.entry_mode,
         client_uuid=str(uuid.uuid4()),
         updated_at=now_utc,
         version=1,
@@ -1679,4 +1689,163 @@ def mark_child_vaccine(
         child,
         eval_date,
         risk_tier=Tier(risk_obj.tier),
+    )
+
+
+@api_router.post(
+    "/vhsnd/session",
+    response_model=VhsndSessionRead,
+    status_code=status.HTTP_201_CREATED,
+    tags=["vhsnd"],
+)
+def start_vhsnd_session(
+    payload: VhsndSessionCreate = Body(default_factory=VhsndSessionCreate),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> VhsndSessionRead:
+    require_feature("vhsnd")
+    scoped_ward = enforce_ward_scope(current_user, payload.ward_id) or payload.ward_id or current_user.ward_id
+    if not scoped_ward:
+        raise HTTPException(status_code=422, detail="ward_id is required to start a VHSND session")
+
+    if payload.client_uuid:
+        existing = db.query(VhsndSession).filter(VhsndSession.client_uuid == payload.client_uuid).first()
+        if existing is not None:
+            return VhsndSessionRead.model_validate(existing)
+
+    now_utc = datetime.now(timezone.utc)
+    sess_date = payload.session_date or now_utc.date()
+    due_list = build_vhsnd_due_list(db, ward_id=scoped_ward, asof=sess_date)
+
+    sess = VhsndSession(
+        session_id=f"ses_{uuid.uuid4().hex[:10]}",
+        ward_id=scoped_ward,
+        session_date=sess_date,
+        started_at=now_utc,
+        ended_at=None,
+        n_due=len(due_list),
+        n_measured=0,
+        n_absent=0,
+        mode=payload.mode,
+        client_uuid=payload.client_uuid or str(uuid.uuid4()),
+        updated_at=now_utc,
+        version=1,
+    )
+    db.add(sess)
+    db.commit()
+    db.refresh(sess)
+    return VhsndSessionRead.model_validate(sess)
+
+
+@api_router.get(
+    "/vhsnd/due",
+    response_model=VhsndDueResponse,
+    tags=["vhsnd"],
+)
+def get_vhsnd_due(
+    ward_id: Optional[str] = Query(default=None),
+    asof: Optional[date] = Query(default=None),
+    session_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> VhsndDueResponse:
+    require_feature("vhsnd")
+    scoped_ward = enforce_ward_scope(current_user, ward_id) or ward_id or current_user.ward_id
+    if not scoped_ward:
+        raise HTTPException(status_code=422, detail="ward_id is required")
+
+    sess_date: Optional[date] = None
+    if session_id:
+        sess = db.get(VhsndSession, session_id)
+        if sess is None or sess.deleted_at is not None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="VHSND session not found")
+        enforce_ward_scope(current_user, sess.ward_id)
+        scoped_ward = sess.ward_id
+        sess_date = sess.session_date
+
+    eval_date = asof or sess_date or datetime.now(timezone.utc).date()
+    due_children = build_vhsnd_due_list(
+        db=db,
+        ward_id=scoped_ward,
+        asof=eval_date,
+        session_id=session_id,
+        session_date=sess_date,
+    )
+    return VhsndDueResponse(
+        ward_id=scoped_ward,
+        asof=eval_date,
+        session_id=session_id,
+        due_count=len(due_children),
+        children=due_children,
+    )
+
+
+@api_router.post(
+    "/vhsnd/session/{session_id}/close",
+    response_model=VhsndSessionCloseResponse,
+    tags=["vhsnd"],
+)
+def close_vhsnd_session(
+    session_id: str,
+    payload: Optional[VhsndSessionCloseRequest] = Body(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> VhsndSessionCloseResponse:
+    require_feature("vhsnd")
+    sess = db.get(VhsndSession, session_id)
+    if sess is None or sess.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="VHSND session not found")
+    enforce_ward_scope(current_user, sess.ward_id)
+
+    now_utc = datetime.now(timezone.utc)
+    sess_meas = (
+        db.query(Measurement)
+        .filter(
+            Measurement.session_id == session_id,
+            Measurement.deleted_at.is_(None),
+        )
+        .all()
+    )
+    measured_count = len({m.child_id for m in sess_meas})
+    if payload and payload.n_measured is not None:
+        measured_count = max(measured_count, payload.n_measured)
+
+    absent_count = (
+        db.query(Attendance)
+        .filter(
+            Attendance.ward_id == sess.ward_id,
+            Attendance.date == sess.session_date,
+            Attendance.present.is_(False),
+            Attendance.deleted_at.is_(None),
+        )
+        .count()
+    )
+    if payload and payload.n_absent is not None:
+        absent_count = max(absent_count, payload.n_absent)
+
+    meas_ids = [m.meas_id for m in sess_meas]
+    l0_flagged = (
+        db.query(MeasurementAudit)
+        .filter(
+            MeasurementAudit.meas_id.in_(meas_ids),
+            MeasurementAudit.guardian_msg.is_not(None),
+        )
+        .count()
+        if meas_ids
+        else 0
+    )
+    new_flags = sum(1 for m in sess_meas if m.tier in ("YELLOW", "RED"))
+
+    sess.ended_at = (payload.ended_at if payload and payload.ended_at else None) or sess.ended_at or now_utc
+    sess.n_measured = measured_count
+    sess.n_absent = absent_count
+    sess.updated_at = now_utc
+    sess.version = (sess.version or 1) + 1
+    db.commit()
+    db.refresh(sess)
+
+    return VhsndSessionCloseResponse(
+        session=VhsndSessionRead.model_validate(sess),
+        l0_flagged_count=l0_flagged,
+        new_flags_count=new_flags,
     )

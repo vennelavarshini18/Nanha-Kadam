@@ -29,6 +29,7 @@ class L2Flag(str, Enum):
     SILENT_DROPOFF = "SILENT_DROPOFF"
     MISSED_VACCINE = "MISSED_VACCINE"
     HCM_DROPOFF = "HCM_DROPOFF"
+    DANGER_SIGN = "DANGER_SIGN"
 
 
 class MeasType(str, Enum):
@@ -81,6 +82,7 @@ class VisitType(str, Enum):
 
 class GpsStatus(str, Enum):
     VERIFIED = "VERIFIED"
+    NEAR = "NEAR"
     WEAK = "WEAK"
     UNVERIFIED = "UNVERIFIED"
 
@@ -103,3 +105,36 @@ class TrainingStatus(str, Enum):
     NOT_STARTED = "NOT_STARTED"
     IN_PROGRESS = "IN_PROGRESS"
     COMPLETED = "COMPLETED"
+
+
+class EntryMode(str, Enum):
+    LIVE = "LIVE"
+    BACKFILL = "BACKFILL"
+
+
+class MuacBand(str, Enum):
+    RED = "RED"
+    YELLOW = "YELLOW"
+    GREEN = "GREEN"
+
+
+class ReadinessState(str, Enum):
+    IN_TRAINING = "IN_TRAINING"
+    FIELD_READY = "FIELD_READY"
+    NEEDS_SUPPORT = "NEEDS_SUPPORT"
+
+
+class DqEventType(str, Enum):
+    IMPOSSIBLE_VALUE = "IMPOSSIBLE_VALUE"
+    IMPLAUSIBLE_GAIN = "IMPLAUSIBLE_GAIN"
+    SHRINKING_HEIGHT = "SHRINKING_HEIGHT"
+    REPEATED_VALUE = "REPEATED_VALUE"
+    HEAPING = "HEAPING"
+    BULK_ENTRY = "BULK_ENTRY"
+    BACKFILL_ENTRY = "BACKFILL_ENTRY"
+
+
+class SupplyReportKind(str, Enum):
+    STOCKOUT = "STOCKOUT"
+    LATE_DELIVERY = "LATE_DELIVERY"
+    SHORT_QUANTITY = "SHORT_QUANTITY"

@@ -57,6 +57,8 @@ class MeasurementCreate(BaseModel):
     device_id: Optional[str] = Field(default=None, max_length=64)
     edited_from: Optional[str] = None
     confirm_override: bool = False
+    session_id: Optional[str] = Field(default=None, max_length=64)
+    entry_mode: Optional[str] = Field(default=None, max_length=16)
 
 
 class MeasurementRead(BaseModel):

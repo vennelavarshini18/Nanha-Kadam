@@ -126,6 +126,9 @@ class Child(SyncMixin, Base):
     migrant_flag: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     is_scripted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_practice: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    session_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    entry_mode: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    muac_band: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     synth_batch: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     enrolled_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -179,6 +182,9 @@ class Measurement(SyncMixin, Base):
     tier: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     is_scripted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_practice: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    session_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    entry_mode: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    muac_band: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
 
 
 class MeasurementAudit(Base):
@@ -314,6 +320,8 @@ class Visit(SyncMixin, Base):
     lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     dist_m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    dist_bucket: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    accuracy_m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     gps_status: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     outcome: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
 
@@ -370,6 +378,8 @@ class Action(SyncMixin, Base):
     trigger: Mapped[str] = mapped_column(String(64), nullable=False)
     tier: Mapped[str] = mapped_column(String(16), nullable=False)
     action_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    forecast_weeks_low: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    forecast_weeks_high: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     due: Mapped[date] = mapped_column(Date, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="OPEN")
     resolved_at: Mapped[Optional[datetime]] = mapped_column(
@@ -412,6 +422,8 @@ class Risk(Base):
     p60: Mapped[float] = mapped_column(Float, nullable=False)
     tier: Mapped[str] = mapped_column(String(16), nullable=False)
     action_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    forecast_weeks_low: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    forecast_weeks_high: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
 
 class RiskReason(Base):
@@ -447,3 +459,36 @@ class TrainingProgress(Base):
     completed_on: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+
+class VhsndSession(SyncMixin, Base):
+    __tablename__ = "vhsnd_session"
+
+    session_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    ward_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("ward.ward_id"), nullable=False, index=True
+    )
+    session_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ended_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    n_due: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    n_measured: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    n_absent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    mode: Mapped[str] = mapped_column(String(16), nullable=False, default="LIVE")
+
+
+class SupplyReport(SyncMixin, Base):
+    __tablename__ = "supply_reports"
+
+    report_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    ward_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("ward.ward_id"), nullable=False, index=True
+    )
+    month: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    reported_by: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.user_id"), nullable=False, index=True
+    )
+    reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="OPEN")

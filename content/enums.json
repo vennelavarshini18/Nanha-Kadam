@@ -1,0 +1,66 @@
+{
+  "vaccine_status": {
+    "GIVEN": { "hi": "लग चुका", "en": "Given" },
+    "DUE": { "hi": "नियत", "en": "Due" },
+    "OVERDUE": { "hi": "बकाया", "en": "Overdue" },
+    "UPCOMING": { "hi": "आने वाला", "en": "Upcoming" },
+    "UNKNOWN": { "hi": "अज्ञात", "en": "Unknown" }
+  },
+  "immunisation_source": ["CARD", "ASHA", "ANM", "WORKER_REPORT", "UNKNOWN"],
+  "gps_status": {
+    "VERIFIED": { "hi": "भ्रमण पुष्ट", "en": "Verified", "max_m": 150 },
+    "NEAR": { "hi": "नजदीक", "en": "Near", "max_m": 450 },
+    "UNVERIFIED": { "hi": "असत्यापित", "en": "Unverified", "max_m": null }
+  },
+  "readiness_status": {
+    "IN_TRAINING": { "hi": "प्रशिक्षण में", "en": "In Training" },
+    "FIELD_READY": { "hi": "फ़ील्ड के लिए तैयार", "en": "Field Ready" },
+    "NEEDS_SUPPORT": { "hi": "सहायता की आवश्यकता", "en": "Needs Support" }
+  },
+  "dq_event_type": [
+    "IMPOSSIBLE_VALUE",
+    "IMPLAUSIBLE_GAIN",
+    "SHRINKING_HEIGHT",
+    "REPEATED_VALUE",
+    "HEAPING",
+    "BULK_ENTRY",
+    "BACKFILL_ENTRY"
+  ],
+  "dq_resolution_status": ["re-measured", "confirmed", "device issue"],
+  "thr_miss_reason": {
+    "STOCKOUT": { "hi": "स्टॉक समाप्त", "en": "Stockout" },
+    "FAMILY_ABSENT": { "hi": "परिवार अनुपस्थित", "en": "Family Absent" },
+    "MIGRATED": { "hi": "पलायन", "en": "Migrated" },
+    "UNKNOWN": { "hi": "अज्ञात", "en": "Unknown" }
+  },
+  "activity_state": [
+    { "code": "ACTIVE", "label_hi": "सक्रिय", "label_en": "Active" },
+    { "code": "LESS_ACTIVE", "label_hi": "कम सक्रिय", "label_en": "Less Active" },
+    { "code": "LETHARGIC", "label_hi": "सुस्त", "label_en": "Lethargic" }
+  ],
+  "l2_flags": [
+    "FLATLINE",
+    "SILENT_DROPOFF",
+    "MISSED_VACCINE",
+    "HCM_DROPOFF",
+    "DANGER_SIGN"
+  ],
+  "reason_codes": [
+    "LOW_WEIGHT_FOR_HEIGHT",
+    "WEIGHT_FLATLINE_2M",
+    "RECENT_DIARRHOEA",
+    "THR_SILENT_DROPOFF",
+    "HCM_ATTENDANCE_DROP",
+    "VACCINE_OVERDUE",
+    "LOW_BIRTH_WEIGHT",
+    "LETHARGIC_TODAY",
+    "FORECAST_WEEKS"
+  ],
+  "entry_mode": ["LIVE", "BACKFILL"],
+  "muac_band": {
+    "RED": { "hi": "लाल (< 11.5 सेमी)", "en": "Red (< 11.5 cm)" },
+    "YELLOW": { "hi": "पीला (11.5–12.5 सेमी)", "en": "Yellow (11.5–12.5 cm)" },
+    "GREEN": { "hi": "हरा (>= 12.5 सेमी)", "en": "Green (>= 12.5 cm)" }
+  },
+  "supply_report_kind": ["STOCKOUT", "LATE_DELIVERY", "SHORT_QUANTITY"]
+}

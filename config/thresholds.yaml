@@ -1,0 +1,59 @@
+cluster:
+  rate_min: 0.15
+  n_min: 5
+  baseline_weeks: 8
+  baseline_multiplier: 1.5
+  co_signal_min: 3
+  clear_rate: 0.12
+  clear_weeks: 2
+
+dq:
+  heaping_min_n: 20
+  heaping_share_max: 0.40
+  bulk_entry_window_s: 60
+  bulk_entry_min: 6
+  backfill_gap_days: 3
+  coaching_min_children: 3
+  min_measurements_for_rate: 20
+
+forecast:
+  min_points: 3
+  min_span_days: 28
+  lookback_days: 120
+  half_life_days: 60
+  max_weeks: 12
+  z_noise_floor: 0.15
+
+gps:
+  radius_m: 150
+  max_accuracy_m: 150
+  timeout_s: 5
+  same_household_window_min: 30
+
+impact:
+  min_clean_measurements: 2
+  min_days_between: 21
+
+readiness:
+  dq_flag_rate_support: 0.10
+  training_due_days: 30
+  inactivity_days: 14
+
+thr:
+  stockout_bottleneck_rate: 0.25
+  consecutive_short_deliveries: 2
+
+lethargy:
+  lookback_days: 7
+  min_count_alone: 2
+  muac_danger_cm: 12.5
+
+vaccine:
+  grace_days: 14
+
+whatif:
+  min_delta: 0.05
+
+route:
+  max_visits: 8
+  walk_speed_kmh: 4

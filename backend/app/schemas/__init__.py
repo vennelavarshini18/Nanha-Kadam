@@ -59,6 +59,14 @@ from app.schemas.vaccines import (
     VaccineMarkRequest,
     VaccineScheduleItemRead,
 )
+from app.schemas.vhsnd import (
+    VhsndDueChildRead,
+    VhsndDueResponse,
+    VhsndSessionCloseRequest,
+    VhsndSessionCloseResponse,
+    VhsndSessionCreate,
+    VhsndSessionRead,
+)
 from app.schemas.voice import (
     VoiceExtractRequest,
     VoiceLogRead,
@@ -113,6 +121,12 @@ __all__ = [
     "UserRead",
     "VaccineMarkRequest",
     "VaccineScheduleItemRead",
+    "VhsndDueChildRead",
+    "VhsndDueResponse",
+    "VhsndSessionCloseRequest",
+    "VhsndSessionCloseResponse",
+    "VhsndSessionCreate",
+    "VhsndSessionRead",
     "VoiceExtractRequest",
     "VoiceLogRead",
     "VoiceMeasurementExtraction",

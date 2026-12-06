@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
+import { isFeatureEnabled } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
 import { TIER_ORDER } from "../lib/riskEngine.js";
 import { TierBadge } from "../ui/Primitives.jsx";
@@ -93,6 +94,7 @@ export default function AwwHome({
   onTabChange,
   onSelectChild,
   onOpenMeasure,
+  onStartVhsnd = null,
   onRefresh,
 }) {
   const { lang, tr, pickName } = useLang();
@@ -366,6 +368,17 @@ export default function AwwHome({
               );
             })}
           </div>
+        )}
+
+        {isFeatureEnabled("vhsnd") && onStartVhsnd && (
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={onStartVhsnd}
+            style={{ width: "100%" }}
+          >
+            {tr("VHSND दिवस शुरू करें (बैच वजन)", "Start VHSND Batch Weighing")}
+          </button>
         )}
 
         <button

@@ -24,6 +24,7 @@ export const ID_PREFIXES = {
   referrals: "ref",
   risk_reasons: "rsn",
   training_progress: "trn",
+  vhsnd_session: "ses",
   sync_queue: "sync",
 };
 
@@ -116,6 +117,11 @@ db.version(3).stores({
 
   // Outbound offline mutation queue
   sync_queue: `queue_id, table, record_id, operation, status, created_at, ${SYNC_INDEXES}`,
+});
+
+// v4: additive VHSND session store for F2 batch weighing
+db.version(4).stores({
+  vhsnd_session: `session_id, ward_id, session_date, ended_at, ${SYNC_INDEXES}`,
 });
 
 /**
