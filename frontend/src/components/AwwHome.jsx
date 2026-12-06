@@ -13,7 +13,7 @@ import {
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { isFeatureEnabled } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
-import { TIER_ORDER } from "../lib/riskEngine.js";
+import { evaluateChildRisk, TIER_ORDER } from "../lib/riskEngine.js";
 import { apiUrl, getAuthToken } from "../lib/syncClient.js";
 import { TierBadge } from "../ui/Primitives.jsx";
 
@@ -92,6 +92,7 @@ export default function AwwHome({
   detailsMap = {},
   wardInfo,
   session = null,
+  asof = "2026-10-15",
   activeTab,
   onTabChange,
   onSelectChild,
@@ -144,14 +145,16 @@ export default function AwwHome({
   const [allFilter, setAllFilter] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
 
+  const todayIso = String(asof || "2026-10-15").slice(0, 10);
   const todayDisplay = useMemo(
     () =>
-      new Date().toLocaleDateString(lang === "en" ? "en-IN" : "hi-IN", {
+      new Date(`${todayIso}T00:00:00Z`).toLocaleDateString(lang === "en" ? "en-IN" : "hi-IN", {
         weekday: "long",
         day: "numeric",
         month: "long",
+        timeZone: "UTC",
       }),
-    [lang],
+    [lang, todayIso],
   );
 
   const topThree = useMemo(() => {
@@ -160,7 +163,6 @@ export default function AwwHome({
       .slice(0, 3);
   }, [evaluatedChildren]);
 
-  const todayIso = new Date().toISOString().slice(0, 10);
   const topDoneCount = useMemo(() => {
     return topThree.filter(({ child }) => {
       const detail = detailsMap[child.child_id] || {};
@@ -226,7 +228,7 @@ export default function AwwHome({
 
   async function handleUndoLethargy(childId) {
     setChildActivity(childId, "ACTIVE");
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayIso;
     const nowIso = new Date().toISOString();
     const existing = await db.attendance.get([childId, today]);
     if (existing) {
@@ -251,12 +253,37 @@ export default function AwwHome({
         payload: updated,
       });
     }
+    const openDangerActions = (await db.actions.where("child_id").equals(childId).toArray()).filter(
+      (a) => !a.deleted_at && a.trigger === "DANGER_SIGN" && a.status === "OPEN",
+    );
+    for (const act of openDangerActions) {
+      const resolved = {
+        ...act,
+        status: "RE_MEASURED",
+        resolved_at: nowIso,
+        updated_at: nowIso,
+        version: (act.version || 1) + 1,
+      };
+      await db.actions.put(resolved);
+      await db.sync_queue.put({
+        queue_id: createId(ID_PREFIXES.sync_queue),
+        table: "actions",
+        record_id: resolved.action_id,
+        operation: "UPSERT",
+        status: "PENDING",
+        created_at: nowIso,
+        client_uuid: resolved.client_uuid,
+        updated_at: nowIso,
+        version: resolved.version,
+        deleted_at: null,
+        payload: resolved,
+      });
+    }
     if (typeof navigator !== "undefined" && navigator.onLine) {
       try {
-        const wId = wardInfo?.ward_id || "ward_3";
-        const token = await getAuthToken({ scope: "AWW", wardId: wId });
-        const apiBase = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
-        await fetch(`${apiBase}/api/v1/attendance/activity`, {
+        const wId = wardInfo?.ward_id || session?.wardId || "ward_3";
+        const token = await getAuthToken(session || { scope: "AWW", wardId: wId });
+        await fetch(apiUrl("/api/v1/attendance/activity"), {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
           body: JSON.stringify({
@@ -281,27 +308,34 @@ export default function AwwHome({
     setRollSaving(true);
     setRollSavedMsg("");
     try {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = todayIso;
       const nowIso = new Date().toISOString();
-      const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-      const wardId = wardInfo?.ward_id || centreList[0].child.ward_id;
+      const baseMs = Date.parse(`${today}T00:00:00Z`);
+      const tomorrow = new Date(
+        (Number.isFinite(baseMs) ? baseMs : Date.now()) + 86400000,
+      )
+        .toISOString()
+        .slice(0, 10);
+      const wardId = wardInfo?.ward_id || session?.wardId || centreList[0].child.ward_id;
       const syncRows = [];
       const alertRows = [];
       const actionRows = [];
+      const activityPosts = [];
 
       const existingActions = await db.actions.where("status").equals("OPEN").toArray();
       const openHcmChildren = new Set(
         existingActions.filter((a) => a.trigger === "HCM_DROPOFF").map((a) => a.child_id),
       );
+      const openDangerChildren = new Set(
+        existingActions.filter((a) => a.trigger === "DANGER_SIGN").map((a) => a.child_id),
+      );
 
       let triggeredDangerCount = 0;
-      const attendanceRows = centreList.map(({ child, risk }) => {
+      let gentleLethargyCount = 0;
+      const attendanceRows = centreList.map(({ child }) => {
         const isAbsent = absentIds.has(child.child_id);
         const actState = activityByChild[child.child_id] || "ACTIVE";
         const isLethargic = !isAbsent && lethargyEnabled && actState === "LETHARGIC";
-        if (isLethargic && risk.tier !== "GREEN") {
-          triggeredDangerCount += 1;
-        }
         const attendanceId = createId(ID_PREFIXES.attendance);
         const meta = buildSyncMeta({ updated_at: nowIso });
         const row = {
@@ -325,6 +359,65 @@ export default function AwwHome({
           payload: row,
           ...meta,
         });
+
+        if (lethargyEnabled && !isAbsent && (isLethargic || actState === "LESS_ACTIVE")) {
+          activityPosts.push({
+            child_id: child.child_id,
+            date: today,
+            present: true,
+            hcm_taken: true,
+            activity_state: actState,
+            lethargic: isLethargic,
+            client_uuid: meta.client_uuid,
+          });
+        }
+
+        if (isLethargic) {
+          const detail = detailsMap[child.child_id] || {};
+          const nextAtt = [...(detail.attendance || []).filter((a) => a.date !== today), row];
+          const reScored = evaluateChildRisk({
+            child,
+            household: detail.household || null,
+            measurements: detail.measurements || [],
+            thr: detail.thr || [],
+            illness: detail.illness || [],
+            immunisation: detail.immunisation || [],
+            attendance: nextAtt,
+            asof: today,
+          });
+          if (reScored.l2Flags.includes("DANGER_SIGN")) {
+            triggeredDangerCount += 1;
+            if (!openDangerChildren.has(child.child_id)) {
+              const actMeta = buildSyncMeta({ updated_at: nowIso });
+              const actRow = {
+                action_id: createId(ID_PREFIXES.actions),
+                child_id: child.child_id,
+                ward_id: wardId,
+                created: nowIso,
+                trigger: "DANGER_SIGN",
+                tier: reScored.tier,
+                action_code: reScored.action?.action_code || `ACT_${reScored.ageBand}_${reScored.tier}_DANGER_SIGN`,
+                due: today,
+                status: "OPEN",
+                resolved_at: null,
+                ...actMeta,
+              };
+              actionRows.push(actRow);
+              syncRows.push({
+                queue_id: createId(ID_PREFIXES.sync_queue),
+                table: "actions",
+                record_id: actRow.action_id,
+                operation: "UPSERT",
+                status: "PENDING",
+                created_at: nowIso,
+                payload: actRow,
+                ...actMeta,
+              });
+            }
+          } else {
+            gentleLethargyCount += 1;
+          }
+        }
 
         const totalMissed = getMissedMealDays(child.child_id) + (isAbsent ? 1 : 0);
         if (isAbsent && totalMissed >= 4) {
@@ -376,6 +469,23 @@ export default function AwwHome({
         await db.sync_queue.bulkPut(syncRows);
       });
 
+      if (activityPosts.length > 0 && typeof navigator !== "undefined" && navigator.onLine) {
+        try {
+          const token = await getAuthToken(session || { scope: "AWW", wardId });
+          await Promise.all(
+            activityPosts.map((payload) =>
+              fetch(apiUrl("/api/v1/attendance/activity"), {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                body: JSON.stringify(payload),
+              }),
+            ),
+          );
+        } catch {
+          // Offline-first: queued in Dexie
+        }
+      }
+
       if (triggeredDangerCount > 0) {
         setDangerPromptMsg(
           tr(
@@ -394,10 +504,17 @@ export default function AwwHome({
               ` · ${alertRows.length} home-visit alert(s) scheduled for tomorrow`,
             )
           : "";
+      const gentleSuffix =
+        gentleLethargyCount > 0
+          ? tr(
+              ` · ${gentleLethargyCount} सुस्त बच्चे को कल फिर देखें`,
+              ` · Re-check ${gentleLethargyCount} lethargic child(ren) tomorrow`,
+            )
+          : "";
       setRollSavedMsg(
         tr(
-          `शाबाश! उपस्थिति सहेजी गई (${centreList.length - absentIds.size} उपस्थित, ${absentIds.size} अनुपस्थित)${alertSuffix}`,
-          `Saved! Attendance recorded (${centreList.length - absentIds.size} present, ${absentIds.size} absent)${alertSuffix}`,
+          `शाबाश! उपस्थिति सहेजी गई (${centreList.length - absentIds.size} उपस्थित, ${absentIds.size} अनुपस्थित)${alertSuffix}${gentleSuffix}`,
+          `Saved! Attendance recorded (${centreList.length - absentIds.size} present, ${absentIds.size} absent)${alertSuffix}${gentleSuffix}`,
         ),
       );
       await onRefresh();
@@ -527,6 +644,11 @@ export default function AwwHome({
                 lang,
               )}
             </p>
+            {hero.risk.singleLethargyReminder && (
+              <span className="info-pill" style={{ alignSelf: "flex-start" }}>
+                {tr("😴 सुस्त (1 दिन) · कल फिर देखें", "😴 Lethargic (1d) · Re-check tomorrow")}
+              </span>
+            )}
             <button
               type="button"
               className="primary-btn"
@@ -704,31 +826,40 @@ export default function AwwHome({
                   </span>
                 </button>
                 {!isAbsent && lethargyEnabled && (
-                  <div className="pill-row" style={{ marginTop: "6px", gap: "4px" }}>
-                    {[
-                      { code: "ACTIVE", label: tr("सक्रिय", "Active") },
-                      { code: "LESS_ACTIVE", label: tr("कम सक्रिय", "Less active") },
-                      { code: "LETHARGIC", label: tr("सुस्त", "Lethargic") },
-                    ].map((opt) => (
-                      <button
-                        key={opt.code}
-                        type="button"
-                        className={`seg-btn ${actState === opt.code ? "active" : ""}`}
-                        style={{ padding: "4px 8px", fontSize: "12px" }}
-                        onClick={() => setChildActivity(child.child_id, opt.code)}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                    {actState === "LETHARGIC" && (
-                      <button
-                        type="button"
-                        className="text-link-btn"
-                        style={{ fontSize: "12px", padding: "2px 4px" }}
-                        onClick={() => handleUndoLethargy(child.child_id)}
-                      >
-                        {tr("पूर्ववत", "Undo")}
-                      </button>
+                  <div className="stack" style={{ marginTop: "6px", gap: "4px" }}>
+                    <div className="pill-row" style={{ gap: "4px", flexWrap: "wrap" }}>
+                      {[
+                        { code: "ACTIVE", label: tr("😊 सक्रिय", "😊 Active") },
+                        { code: "LESS_ACTIVE", label: tr("😐 कम सक्रिय", "😐 Less active") },
+                        { code: "LETHARGIC", label: tr("😴 सुस्त", "😴 Lethargic") },
+                        { code: "SLEEPING", label: tr("सो रहा था", "Was sleeping") },
+                      ].map((opt) => (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          aria-pressed={actState === opt.code}
+                          className={`seg-btn ${actState === opt.code ? "active" : ""}`}
+                          style={{ padding: "4px 8px", fontSize: "12px" }}
+                          onClick={() => setChildActivity(child.child_id, opt.code)}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                      {actState === "LETHARGIC" && (
+                        <button
+                          type="button"
+                          className="text-link-btn"
+                          style={{ fontSize: "12px", padding: "2px 4px" }}
+                          onClick={() => handleUndoLethargy(child.child_id)}
+                        >
+                          {tr("पूर्ववत", "Undo")}
+                        </button>
+                      )}
+                    </div>
+                    {actState === "SLEEPING" && (
+                      <span className="muted" style={{ fontSize: "11px" }}>
+                        {tr("कोई चिह्न नहीं — बाद में दोबारा देखें", "No flag recorded — re-check later")}
+                      </span>
                     )}
                   </div>
                 )}
@@ -868,6 +999,9 @@ export default function AwwHome({
                 <span className="muted reason-clamp-2" style={{ marginTop: "2px" }}>
                   {risk.ageMonths} {tr("माह", "mo")} ·{" "}
                   {cleanDisplayReason(lang === "en" ? risk.reasonEn : risk.reasonHi, lang)}
+                  {risk.singleLethargyReminder && (
+                    <span> · {tr("कल फिर देखें", "Re-check tomorrow")}</span>
+                  )}
                 </span>
               </span>
               <ChevronRight size={20} color="#5c6670" aria-hidden="true" />

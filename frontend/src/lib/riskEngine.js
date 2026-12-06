@@ -2,8 +2,20 @@ import actionLibrary from "../../../content/action_library.json" with { type: "j
 import reasonTemplates from "../../../content/reason_templates.json" with { type: "json" };
 import compactModel from "../../../ml/compact_model.json" with { type: "json" };
 import { isFeatureEnabled } from "./features.js";
+import {
+  computeKalmanForecast,
+  conformalInterval,
+  evaluateKalmanGrowth,
+} from "./kalmanGrowth.js";
+import { THRESHOLDS } from "./thresholds.js";
 import { evaluateChildSchedule, isVaccinesEnabled } from "./vaccines.js";
 import whoLms from "./whoLms.json" with { type: "json" };
+
+function sliceIsoDate(value) {
+  if (!value) return null;
+  const s = String(value).trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+}
 
 export const TIER_ORDER = { RED: 0, YELLOW: 1, GREEN: 2 };
 const TIER_RANK = { GREEN: 0, YELLOW: 1, RED: 2 };
@@ -179,9 +191,13 @@ function scoreLogistic(subModel, featureMap) {
 export function scoreCompactL3(featureMap = {}) {
   const m30 = scoreLogistic(compactModel.model_30d, featureMap);
   const m60 = scoreLogistic(compactModel.model_60d, featureMap);
+  const q30 = compactModel.conformal?.q30 ?? 0.08;
+  const q60 = compactModel.conformal?.q60 ?? 0.09;
   return {
     p30: m30.prob,
     p60: m60.prob,
+    p30Interval: conformalInterval(m30.prob, q30),
+    p60Interval: conformalInterval(m60.prob, q60),
     topReasons: m30.topReasons.length > 0 ? m30.topReasons : m60.topReasons,
   };
 }
@@ -222,6 +238,7 @@ export function mergeLayeredTier(l1Class, l2Flags = [], p30 = 0, p60 = 0) {
  */
 export function computeTrajectoryForecast(measurements = [], asof = "2026-10-15") {
   if (!isFeatureEnabled("forecast", true)) return null;
+  const fCfg = THRESHOLDS.forecast;
   const asofMs = Date.parse(`${String(asof).slice(0, 10)}T00:00:00Z`);
   if (!Number.isFinite(asofMs)) return null;
 
@@ -239,14 +256,14 @@ export function computeTrajectoryForecast(measurements = [], asof = "2026-10-15"
       const daysDiff = (ms - asofMs) / 86400000;
       return { ms, daysFromAsof: daysDiff, z: m.z_wfh };
     })
-    .filter((p) => Number.isFinite(p.ms) && p.daysFromAsof <= 0 && -p.daysFromAsof <= 120)
+    .filter((p) => Number.isFinite(p.ms) && p.daysFromAsof <= 0 && -p.daysFromAsof <= fCfg.lookback_days)
     .sort((a, b) => a.ms - b.ms);
 
-  if (pts.length < 3) return null;
+  if (pts.length < fCfg.min_points) return null;
   const spanDays = pts[pts.length - 1].daysFromAsof - pts[0].daysFromAsof;
-  if (spanDays < 28) return null;
+  if (spanDays < fCfg.min_span_days) return null;
 
-  const weights = pts.map((p) => Math.pow(0.5, -p.daysFromAsof / 60));
+  const weights = pts.map((p) => Math.pow(0.5, -p.daysFromAsof / fCfg.half_life_days));
   const wSum = weights.reduce((acc, w) => acc + w, 0);
   if (wSum <= 0) return null;
 
@@ -259,7 +276,7 @@ export function computeTrajectoryForecast(measurements = [], asof = "2026-10-15"
     pts.reduce((acc, p, i) => acc + weights[i] * (p.daysFromAsof - tBar) * (p.z - zBar), 0) / sTt;
   const intercept = zBar - slope * tBar;
 
-  if (slope >= -(0.15 / 28)) return null;
+  if (slope >= -(fCfg.z_noise_floor / 28)) return null;
 
   let target = null;
   let thresholdZ = -2.0;
@@ -274,7 +291,7 @@ export function computeTrajectoryForecast(measurements = [], asof = "2026-10-15"
   }
 
   const weeksMid = (thresholdZ - intercept) / (slope * 7);
-  if (weeksMid <= 0 || weeksMid > 12) return null;
+  if (weeksMid <= 0 || weeksMid > fCfg.max_weeks) return null;
 
   const rss = pts.reduce(
     (acc, p, i) => acc + weights[i] * Math.pow(p.z - (intercept + slope * p.daysFromAsof), 2),
@@ -288,8 +305,8 @@ export function computeTrajectoryForecast(measurements = [], asof = "2026-10-15"
   const weeksHiRaw =
     slopeGentle < -1e-6 ? (thresholdZ - intercept) / (slopeGentle * 7) : weeksMid * 1.35;
 
-  const weeksLow = Math.max(1, Math.min(12, Math.floor(weeksLoRaw)));
-  const weeksHigh = Math.max(weeksLow, Math.min(12, Math.ceil(weeksHiRaw)));
+  const weeksLow = Math.max(1, Math.min(fCfg.max_weeks, Math.floor(weeksLoRaw)));
+  const weeksHigh = Math.max(weeksLow, Math.min(fCfg.max_weeks, Math.ceil(weeksHiRaw)));
   return { target, weeksLow, weeksHigh, nPoints: pts.length };
 }
 
@@ -445,17 +462,27 @@ export function evaluateChildRisk({
   illness = [],
   immunisation = [],
   attendance = [],
+  centreDays = [],
   asof = "2026-10-15",
 }) {
-  const sortedMeas = [...measurements].sort((a, b) =>
-    String(b.measured_at || b.date || "").localeCompare(String(a.measured_at || a.date || "")),
-  );
+  const asofStr = sliceIsoDate(asof) || "2026-10-15";
+  const asofMonth = asofStr.slice(0, 7);
+
+  const sortedMeas = [...measurements]
+    .filter((m) => {
+      if (m.deleted_at) return false;
+      const dt = sliceIsoDate(m.date || m.measured_at);
+      return !dt || dt <= asofStr;
+    })
+    .sort((a, b) =>
+      String(b.measured_at || b.date || "").localeCompare(String(a.measured_at || a.date || "")),
+    );
   const latest = sortedMeas[0] || null;
   const prev = sortedMeas[1] || null;
   const prev2 = sortedMeas[2] || null;
 
-  const ageDays = latest?.age_days ?? ageDaysFromDob(child.dob, asof);
-  const ageMonths = latest?.age_months ?? ageMonthsFromDob(child.dob, asof);
+  const ageDays = latest?.age_days ?? ageDaysFromDob(child.dob, asofStr);
+  const ageMonths = latest?.age_months ?? ageMonthsFromDob(child.dob, asofStr);
   const ageBand = getAgeBand(ageMonths);
 
   // L1 Safety Floor
@@ -513,7 +540,7 @@ export function evaluateChildRisk({
     }
   }
 
-  // L2 Drift Rules
+  // L2 Drift Rules (excluding DANGER_SIGN until L3 is computed)
   const l2Flags = [];
   const wtGain1m = latest && prev ? Number((latest.weight_kg - prev.weight_kg).toFixed(2)) : null;
   const wtGain2m = latest && prev2 ? Number((latest.weight_kg - prev2.weight_kg).toFixed(2)) : null;
@@ -522,15 +549,37 @@ export function evaluateChildRisk({
     l2Flags.push("FLATLINE");
   }
 
-  const familyThrMisses = thr.filter(
+  const thrFiltered = (thr || []).filter((t) => {
+    if (t.deleted_at) return false;
+    const colDate = sliceIsoDate(t.collected_on);
+    if (colDate && colDate > asofStr) return false;
+    if (t.period && String(t.period).slice(0, 7) > asofMonth) return false;
+    return true;
+  });
+  const familyThrMisses = thrFiltered.filter(
     (t) => t.collected === false && t.miss_reason && t.miss_reason !== "STOCKOUT",
   );
-  const recentIllness = illness.length > 0;
+
+  const illFiltered = (illness || []).filter((i) => {
+    if (i.deleted_at) return false;
+    const dt = sliceIsoDate(i.start || i.date);
+    return !dt || dt <= asofStr;
+  });
+  const recentIllness = illFiltered.length > 0;
+
+  const immFiltered = (immunisation || []).filter((im) => {
+    if (im.deleted_at) return false;
+    const given = sliceIsoDate(im.given);
+    return !given || given <= asofStr;
+  });
   const vaccinesEnabled = isVaccinesEnabled();
   const overdueVaccCount = vaccinesEnabled
-    ? evaluateChildSchedule({ dob: child.dob, records: immunisation, asof }).filter(
-        (im) => im.status === "OVERDUE",
-      ).length
+    ? evaluateChildSchedule({
+        dob: child.dob,
+        records: immFiltered,
+        asof: asofStr,
+        graceDays: THRESHOLDS.vaccine.grace_days,
+      }).filter((im) => im.status === "OVERDUE").length
     : 0;
   if (familyThrMisses.length >= 1 && (recentIllness || overdueVaccCount > 0)) {
     l2Flags.push("SILENT_DROPOFF");
@@ -539,34 +588,30 @@ export function evaluateChildRisk({
     l2Flags.push("MISSED_VACCINE");
   }
 
-  const recentAtt = [...attendance]
-    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
-    .slice(0, 10);
+  const closedDateSet = new Set(
+    (centreDays || [])
+      .filter((cd) => cd.open === false && cd.date)
+      .map((cd) => sliceIsoDate(cd.date))
+      .filter(Boolean),
+  );
+  const attFiltered = (attendance || [])
+    .filter((a) => {
+      if (a.deleted_at) return false;
+      const dt = sliceIsoDate(a.date);
+      return !dt || dt <= asofStr;
+    })
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const openAtt =
+    closedDateSet.size > 0
+      ? attFiltered.filter((a) => !closedDateSet.has(sliceIsoDate(a.date)))
+      : attFiltered;
+  const recentAtt = openAtt.slice(0, 10);
   const absentCount = recentAtt.filter((a) => a.present === false).length;
   if (ageMonths >= 36 && absentCount >= 4) {
     l2Flags.push("HCM_DROPOFF");
   }
 
-  const lethargyEnabled = isFeatureEnabled("lethargy", true);
-  if (lethargyEnabled) {
-    const asofMs = Date.parse(`${String(asof).slice(0, 10)}T00:00:00Z`);
-    const lethargicDays7d = (attendance || []).filter((a) => {
-      if (!a.lethargic || a.deleted_at) return false;
-      const ms = Date.parse(`${String(a.date).slice(0, 10)}T00:00:00Z`);
-      const diff = (asofMs - ms) / 86400000;
-      return diff >= 0 && diff <= 7;
-    }).length;
-    const baseYellowOrRed =
-      l1Class !== "NORMAL" ||
-      l2Flags.length > 0 ||
-      l3.p30 >= (compactModel.thresholds?.p30_yellow ?? 0.2);
-    const muacLow = latest?.muac_cm != null && Number(latest.muac_cm) < 12.5;
-    if (lethargicDays7d >= 2 || (lethargicDays7d >= 1 && (baseYellowOrRed || recentIllness || muacLow))) {
-      l2Flags.push("DANGER_SIGN");
-    }
-  }
-
-  // L3 Compact On-Device Logistic Risk
+  // L3 Compact On-Device Logistic Risk (must run before DANGER_SIGN threshold check)
   const l3 = latest
     ? scoreCompactL3({
         age_days: ageDays,
@@ -594,17 +639,62 @@ export function evaluateChildRisk({
         thr_missed_streak_family: familyThrMisses.length,
         hcm_attendance_rate: recentAtt.length > 0 ? (recentAtt.length - absentCount) / recentAtt.length : 1,
         hcm_missed_streak: absentCount,
-        diarrhoea_14d: illness.some((i) => i.type === "DIARRHOEA") ? 1 : 0,
-        fever_14d: illness.some((i) => i.type === "FEVER") ? 1 : 0,
-        illness_count_60d: illness.length,
+        diarrhoea_14d: illFiltered.some((i) => i.type === "DIARRHOEA") ? 1 : 0,
+        fever_14d: illFiltered.some((i) => i.type === "FEVER") ? 1 : 0,
+        illness_count_60d: illFiltered.length,
         vaccines_overdue_cnt: overdueVaccCount,
         season: 2.0,
       })
-    : { p30: 0, p60: 0, topReasons: [] };
+    : {
+        p30: 0,
+        p60: 0,
+        p30Interval: conformalInterval(0, compactModel.conformal?.q30 ?? 0.08),
+        p60Interval: conformalInterval(0, compactModel.conformal?.q60 ?? 0.09),
+        topReasons: [],
+      };
+
+  // F12 Energy & Activity Check (L2 DANGER_SIGN)
+  const lethargyEnabled = isFeatureEnabled("lethargy", true);
+  let lethargicDays7d = 0;
+  let lethargicToday = false;
+  if (lethargyEnabled) {
+    const asofMs = Date.parse(`${asofStr}T00:00:00Z`);
+    const lethargicDateSet = new Set();
+    for (const a of attFiltered) {
+      if (!a.lethargic) continue;
+      const dtStr = sliceIsoDate(a.date);
+      if (!dtStr) continue;
+      if (dtStr === asofStr) lethargicToday = true;
+      const ms = Date.parse(`${dtStr}T00:00:00Z`);
+      const diff = (asofMs - ms) / 86400000;
+      if (diff >= 0 && diff <= THRESHOLDS.lethargy.lookback_days) {
+        lethargicDateSet.add(dtStr);
+      }
+    }
+    lethargicDays7d = lethargicDateSet.size;
+    const baseYellowOrRed =
+      l1Class !== "NORMAL" ||
+      l2Flags.length > 0 ||
+      l3.p30 >= (compactModel.thresholds?.p30_yellow ?? 0.2) ||
+      l3.p60 >= (compactModel.thresholds?.p60_yellow ?? 0.25);
+    const muacLow =
+      latest?.muac_cm != null && Number(latest.muac_cm) < THRESHOLDS.lethargy.muac_danger_cm;
+    if (
+      lethargicDays7d >= THRESHOLDS.lethargy.min_count_alone ||
+      (lethargicDays7d >= 1 && (baseYellowOrRed || recentIllness || muacLow))
+    ) {
+      l2Flags.push("DANGER_SIGN");
+    }
+  }
 
   const tier = mergeLayeredTier(l1Class, l2Flags, l3.p30, l3.p60);
+  const dangerSignFired = l2Flags.includes("DANGER_SIGN");
 
-  if (l1Class === "NORMAL" && tier !== "GREEN") {
+  if (dangerSignFired && l1Class !== "SAM") {
+    trigger = "DANGER_SIGN";
+    reasonHi = "बच्चा सुस्त है (खतरे का संकेत) — बच्चे को आज ही ANM/PHC में दिखाएं।";
+    reasonEn = "Child is lethargic (danger sign) — refer to ANM/PHC today.";
+  } else if (l1Class === "NORMAL" && tier !== "GREEN") {
     if (l2Flags.includes("FLATLINE")) {
       trigger = "FLATLINE";
       reasonHi = `पिछले दो मापों में वजन नहीं बढ़ा (${prev.weight_kg} → ${latest.weight_kg} किग्रा)।`;
@@ -617,10 +707,6 @@ export function evaluateChildRisk({
       trigger = "HCM_DROPOFF";
       reasonHi = "बच्चा केंद्र से लगातार 4+ दिन अनुपस्थित रहा है (गर्म भोजन छूटा)।";
       reasonEn = "Child has been absent from the centre for 4+ days (missed hot cooked meals).";
-    } else if (l2Flags.includes("DANGER_SIGN")) {
-      trigger = "DANGER_SIGN";
-      reasonHi = "बच्चा सुस्त है (खतरे का संकेत) — आज ही ANM/PHC में दिखाएं।";
-      reasonEn = "Child is lethargic (danger sign) — refer to ANM/PHC today.";
     } else if (l2Flags.includes("MISSED_VACCINE")) {
       trigger = "MISSED_VACCINE";
       reasonHi = "टीकाकरण समय से बकाया है।";
@@ -646,7 +732,12 @@ export function evaluateChildRisk({
       action.action_detail_en ||
       "Continue regular monthly growth monitoring and family nutrition counselling.",
   };
-  const forecast = computeTrajectoryForecast(measurements, asof);
+
+  const kalmanEnabled = isFeatureEnabled("kalman_growth", false);
+  const kalman = kalmanEnabled ? evaluateKalmanGrowth(measurements, asofStr) : null;
+  const forecast = kalmanEnabled
+    ? computeKalmanForecast(measurements, asofStr) || computeTrajectoryForecast(measurements, asofStr)
+    : computeTrajectoryForecast(measurements, asofStr);
   const forecastWeeks = forecast ? forecast.weeksLow : null;
 
   return {
@@ -660,9 +751,15 @@ export function evaluateChildRisk({
     l2Flags,
     p30: l3.p30,
     p60: l3.p60,
+    p30Interval: l3.p30Interval,
+    p60Interval: l3.p60Interval,
     l3Reasons: l3.topReasons,
+    kalman,
     forecast,
     forecastWeeks,
+    lethargicToday,
+    lethargicDays7d,
+    singleLethargyReminder: Boolean(lethargyEnabled && lethargicToday && !dangerSignFired),
     tier,
     trigger,
     reasonHi,

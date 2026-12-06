@@ -52,6 +52,7 @@ function AppInner() {
   const [evaluatedChildren, setEvaluatedChildren] = useState([]);
   const [detailsMap, setDetailsMap] = useState({});
   const [sectorMeta, setSectorMeta] = useState({ referrals: [], thrStock: [], users: [] });
+  const [appAsof, setAppAsof] = useState("2026-10-15");
   const [showOverview, setShowOverview] = useState(false);
   const [showCredentialLogin, setShowCredentialLogin] = useState(false);
   const [view, setView] = useState({ screen: "HOME", childId: null });
@@ -128,6 +129,7 @@ function AppInner() {
       referrals,
       thrStock,
       users,
+      centreDays,
     ] = await Promise.all([
       db.ward.toArray(),
       db.households.toArray(),
@@ -143,12 +145,26 @@ function AppInner() {
       db.referrals.toArray(),
       db.thr_stock.toArray(),
       db.users.toArray(),
+      db.centre_day.toArray(),
     ]);
     setSectorMeta({ referrals, thrStock, users });
+
+    const maxRecordDate = [...measurements, ...attendance].reduce((mx, row) => {
+      const dt = String(row.date || row.measured_at || "").slice(0, 10);
+      return dt && dt > mx ? dt : mx;
+    }, "2026-10-15");
+    setAppAsof(maxRecordDate);
 
     const currentWard =
       wards.find((w) => w.ward_id === activeSession.wardId) || wards[0] || null;
     setWardInfo(currentWard);
+
+    const centreDaysByWard = {};
+    for (const cd of centreDays) {
+      if (!cd.ward_id) continue;
+      if (!centreDaysByWard[cd.ward_id]) centreDaysByWard[cd.ward_id] = [];
+      centreDaysByWard[cd.ward_id].push(cd);
+    }
 
     const hhMap = Object.fromEntries(households.map((h) => [h.household_id, h]));
     const groupByChild = (rows) => {
@@ -189,6 +205,8 @@ function AppInner() {
           thr: cThr,
           illness: cIll,
           immunisation: cImm,
+          centreDays: centreDaysByWard[child.ward_id] || [],
+          asof: maxRecordDate,
         });
 
         nextDetails[child.child_id] = {
@@ -568,6 +586,7 @@ function AppInner() {
           prevMeas={selectedDetail.risk.latestMeas}
           isOnline={isOnline}
           session={session}
+          asof={appAsof}
           onCancel={() => navigateTo({ screen: "DETAIL", childId: selectedDetail.child.child_id })}
           onSaved={async () => {
             await refreshAndSync(session);
@@ -582,6 +601,7 @@ function AppInner() {
           thrStock={sectorMeta.thrStock}
           users={sectorMeta.users}
           session={session}
+          asof={appAsof}
           onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
           onRefresh={(opts) => refreshAndSync(session, opts)}
         />
@@ -593,6 +613,7 @@ function AppInner() {
           detailsMap={detailsMap}
           wardInfo={wardInfo}
           session={session}
+          asof={appAsof}
           activeTab={awwTab}
           onTabChange={setAwwTab}
           onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}

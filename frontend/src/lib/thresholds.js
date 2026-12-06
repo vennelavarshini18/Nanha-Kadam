@@ -34,6 +34,7 @@ export const THRESHOLDS = Object.freeze({
     obs_var: 0.04,
     proc_var_z: 1e-4,
     proc_var_v: 1e-6,
+    init_vel_var: 1e-3,
     flatline_velocity_threshold: -0.002,
     interval_z_80: 1.28,
     conformal_alpha: 0.1,
@@ -79,6 +80,7 @@ export const THRESHOLDS = Object.freeze({
   }),
 });
 
-export function getThreshold(section, key) {
-  return THRESHOLDS[section]?.[key];
+export function getThreshold(section, key, fallback = undefined) {
+  const val = THRESHOLDS[section]?.[key];
+  return val !== undefined ? val : fallback;
 }
