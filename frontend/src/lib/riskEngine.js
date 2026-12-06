@@ -547,25 +547,6 @@ export function evaluateChildRisk({
     l2Flags.push("HCM_DROPOFF");
   }
 
-  const lethargyEnabled = isFeatureEnabled("lethargy", true);
-  if (lethargyEnabled) {
-    const asofMs = Date.parse(`${String(asof).slice(0, 10)}T00:00:00Z`);
-    const lethargicDays7d = (attendance || []).filter((a) => {
-      if (!a.lethargic || a.deleted_at) return false;
-      const ms = Date.parse(`${String(a.date).slice(0, 10)}T00:00:00Z`);
-      const diff = (asofMs - ms) / 86400000;
-      return diff >= 0 && diff <= 7;
-    }).length;
-    const baseYellowOrRed =
-      l1Class !== "NORMAL" ||
-      l2Flags.length > 0 ||
-      l3.p30 >= (compactModel.thresholds?.p30_yellow ?? 0.2);
-    const muacLow = latest?.muac_cm != null && Number(latest.muac_cm) < 12.5;
-    if (lethargicDays7d >= 2 || (lethargicDays7d >= 1 && (baseYellowOrRed || recentIllness || muacLow))) {
-      l2Flags.push("DANGER_SIGN");
-    }
-  }
-
   // L3 Compact On-Device Logistic Risk
   const l3 = latest
     ? scoreCompactL3({
@@ -601,6 +582,25 @@ export function evaluateChildRisk({
         season: 2.0,
       })
     : { p30: 0, p60: 0, topReasons: [] };
+
+  const lethargyEnabled = isFeatureEnabled("lethargy", true);
+  if (lethargyEnabled) {
+    const asofMs = Date.parse(`${String(asof).slice(0, 10)}T00:00:00Z`);
+    const lethargicDays7d = (attendance || []).filter((a) => {
+      if (!a.lethargic || a.deleted_at) return false;
+      const ms = Date.parse(`${String(a.date).slice(0, 10)}T00:00:00Z`);
+      const diff = (asofMs - ms) / 86400000;
+      return diff >= 0 && diff <= 7;
+    }).length;
+    const baseYellowOrRed =
+      l1Class !== "NORMAL" ||
+      l2Flags.length > 0 ||
+      l3.p30 >= (compactModel.thresholds?.p30_yellow ?? 0.2);
+    const muacLow = latest?.muac_cm != null && Number(latest.muac_cm) < 12.5;
+    if (lethargicDays7d >= 2 || (lethargicDays7d >= 1 && (baseYellowOrRed || recentIllness || muacLow))) {
+      l2Flags.push("DANGER_SIGN");
+    }
+  }
 
   const tier = mergeLayeredTier(l1Class, l2Flags, l3.p30, l3.p60);
 

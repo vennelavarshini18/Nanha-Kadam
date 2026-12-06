@@ -36,6 +36,11 @@ from app.models.core import (
 from app.models.derived import DqEvent, WardMetricsWeekly
 from app.models.enums import ActionStatus, DqEventType, ImmunisationStatus, ReferralStatus, Role, Tier
 from app.models.hero import ReferralEvent
+from app.schemas.supervisor import (
+    ClusterAskRequest,
+    ClusterInvestigateResponse,
+    ClusterSignalStatusItem,
+)
 from app.schemas import (
     ActionDoneRequest,
     ActionRead,
@@ -2166,3 +2171,81 @@ def get_supervisor_visits_summary(
         verified_pct=tot_pct,
         wards=ward_items,
     )
+
+
+def _resolve_cluster_ward_id(db: Session, signal_id: str) -> str:
+    if db.get(Ward, signal_id) is not None:
+        return signal_id
+    # Support sig_<ward_id>_... or ward_X embedded in signal_id
+    for w in db.query(Ward).all():
+        if w.ward_id in signal_id:
+            return w.ward_id
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cluster signal ward not found")
+
+
+@api_router.get(
+    "/supervisor/clusters",
+    response_model=list[ClusterSignalStatusItem],
+    tags=["supervisor", "cluster"],
+)
+def list_supervisor_clusters(
+    week: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ClusterSignalStatusItem]:
+    require_feature("cluster")
+    _require_supervisor(current_user)
+    from app.services.cluster import detect_ward_cluster
+
+    wards = db.query(Ward).order_by(Ward.ward_no.asc(), Ward.ward_id.asc()).all()
+    items: list[ClusterSignalStatusItem] = []
+    for w in wards:
+        res = detect_ward_cluster(db, w.ward_id, week=week)
+        items.append(
+            ClusterSignalStatusItem(
+                signal_id=f"sig_{w.ward_id}_{res['week']}",
+                **res,
+            )
+        )
+    return items
+
+
+@api_router.post(
+    "/supervisor/clusters/{signal_id}/investigate",
+    response_model=ClusterInvestigateResponse,
+    tags=["supervisor", "cluster"],
+)
+def investigate_supervisor_cluster(
+    signal_id: str,
+    week: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ClusterInvestigateResponse:
+    require_feature("cluster")
+    _require_supervisor(current_user)
+    from app.services.cluster_agent import investigate_cluster
+
+    ward_id = _resolve_cluster_ward_id(db, signal_id)
+    res = investigate_cluster(db, ward_id, week=week)
+    return ClusterInvestigateResponse(**res)
+
+
+@api_router.post(
+    "/supervisor/clusters/{signal_id}/ask",
+    response_model=ClusterInvestigateResponse,
+    tags=["supervisor", "cluster"],
+)
+def ask_supervisor_cluster(
+    signal_id: str,
+    payload: ClusterAskRequest,
+    week: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ClusterInvestigateResponse:
+    require_feature("cluster")
+    _require_supervisor(current_user)
+    from app.services.cluster_agent import investigate_cluster
+
+    ward_id = _resolve_cluster_ward_id(db, signal_id)
+    res = investigate_cluster(db, ward_id, week=week, question_hi=payload.question_hi)
+    return ClusterInvestigateResponse(**res)

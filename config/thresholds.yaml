@@ -6,6 +6,8 @@ cluster:
   co_signal_min: 3
   clear_rate: 0.12
   clear_weeks: 2
+  ewma_lambda: 0.3
+  ewma_L: 2.7
 
 dq:
   heaping_min_n: 20

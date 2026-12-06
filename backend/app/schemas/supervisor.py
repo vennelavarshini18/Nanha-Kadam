@@ -209,3 +209,33 @@ class SupervisorVisitsSummaryResponse(BaseModel):
     unverified_count: int
     verified_pct: float
     wards: list[SupervisorVisitWardItem] = Field(default_factory=list)
+
+
+class ClusterSignalStatusItem(BaseModel):
+    signal_id: str
+    ward_id: str
+    week: str
+    active_children: int
+    drift_n: int
+    drift_rate: float
+    drift_pct: float
+    baseline_rate: float
+    ewma: float
+    ewma_ucl: float
+    cluster_flag: bool
+    top_triggers: list[str] = Field(default_factory=list)
+
+
+class ClusterAskRequest(BaseModel):
+    question_hi: str = Field(..., min_length=1, max_length=500)
+
+
+class ClusterInvestigateResponse(BaseModel):
+    ward_id: str
+    week: str
+    trace: list[dict] = Field(default_factory=list)
+    hypotheses: list[dict] = Field(default_factory=list)
+    bmo_draft_hi: str
+    cdpo_draft_hi: str = ""
+    answer_hi: str = ""
+    provider_used: str

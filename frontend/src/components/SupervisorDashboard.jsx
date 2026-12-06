@@ -10,6 +10,7 @@ import {
   Users,
 } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
+import ClusterCopilotDrawer from "../features/supervisor/ClusterCopilotDrawer.jsx";
 import { isFeatureEnabled } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
 import { apiUrl, getAuthToken } from "../lib/syncClient.js";
@@ -59,6 +60,7 @@ export default function SupervisorDashboard({
   const [thrCauses, setThrCauses] = useState(null);
   const [readinessByWard, setReadinessByWard] = useState({});
   const [copiedCdpo, setCopiedCdpo] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
 
   async function loadDqEvents() {
     if (!dqAuditEnabled || typeof navigator === "undefined" || !navigator.onLine) return;
@@ -574,19 +576,29 @@ export default function SupervisorDashboard({
                     )
                     .join(" · ")}
                 </p>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={() => handleCopyBmoDraft(clusterWards[0])}
-                  style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
-                >
-                  <Copy size={16} aria-hidden="true" />
-                  <span>
-                    {copiedBmo
-                      ? tr("BMO संदेश कॉपी हुआ", "BMO Draft Copied")
-                      : tr("BMO संदेश कॉपी करें", "Copy BMO Message")}
-                  </span>
-                </button>
+                <div className="pill-row">
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    style={{ flex: 1, background: "#1E2925" }}
+                    onClick={() => setCopilotOpen(true)}
+                  >
+                    {tr("कारण जांचें (Investigate)", "Investigate Cluster")}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={() => handleCopyBmoDraft(clusterWards[0])}
+                    style={{ flex: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
+                  >
+                    <Copy size={16} aria-hidden="true" />
+                    <span>
+                      {copiedBmo
+                        ? tr("BMO संदेश कॉपी हुआ", "BMO Draft Copied")
+                        : tr("BMO संदेश कॉपी करें", "Copy BMO Message")}
+                    </span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -991,6 +1003,13 @@ export default function SupervisorDashboard({
           </div>
         )}
       </div>
+      <ClusterCopilotDrawer
+        open={copilotOpen}
+        wardStat={clusterWards[0] || activeWard}
+        evaluatedChildren={evaluatedChildren}
+        detailsMap={detailsMap}
+        onClose={() => setCopilotOpen(false)}
+      />
     </section>
   );
 }
