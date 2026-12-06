@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import html
+import json
 import os
+from pathlib import Path
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional, Any
@@ -35,7 +37,7 @@ from app.models.core import (
 )
 from app.models.derived import DqEvent, WardMetricsWeekly
 from app.models.enums import ActionStatus, DqEventType, ImmunisationStatus, ReferralStatus, Role, Tier
-from app.models.hero import ReferralEvent, RiskSnapshotWeekly
+from app.models.hero import CounsellingPlay, ReferralEvent, RiskSnapshotWeekly
 from app.schemas.supervisor import (
     ClusterAskRequest,
     ClusterInvestigateResponse,
@@ -60,10 +62,13 @@ from app.schemas import (
     GuidelineSnippetRead,
     IllnessRead,
     ImmunisationRead,
+    ImpactVerifyRequest,
     LoginRequest,
     LoginResponse,
     MeasurementCreate,
     MeasurementRead,
+    PoochhiyeQaRequest,
+    PoochhiyeQaResponse,
     QueueItemRead,
     ReferralCreate,
     ReferralRead,
@@ -76,6 +81,7 @@ from app.schemas import (
     ScheduledWeighingRead,
     ShrinkingHeightItem,
     SupervisorDqResponse,
+    SupervisorImpactResponse,
     SupervisorReadinessResponse,
     SupervisorSummaryResponse,
     SupervisorThrCausesResponse,
@@ -105,6 +111,7 @@ from app.schemas import (
     VoiceMeasurementExtraction,
     WardMetricsWeeklyRead,
     WardQueueResponse,
+    WorkerImpactRead,
     WorkerReadinessMeResponse,
 )
 from app.services.auth import (
@@ -117,8 +124,13 @@ from app.services.auth import (
 )
 from app.services.dq_detectors import is_live_vhsnd_measurement, run_dq_detectors
 from app.services.features import is_feature_enabled, require_feature
+from app.services.impact import (
+    compute_ward_impact,
+    list_supervisor_impacts,
+    verify_ward_impact,
+)
 from app.services.l0_guardian import check_measurement_l0
-from app.services.rag import get_grounded_action_advice, retrieve_guidelines
+from app.services.rag import answer_poochhiye, get_grounded_action_advice, retrieve_guidelines
 from app.services.readiness import (
     ENCOURAGEMENT_EN,
     ENCOURAGEMENT_HI,
@@ -248,6 +260,43 @@ def sync_push(
                 current_user.badge_on = True
             elif passed_modules > 0 and not current_user.abhyas_completed:
                 current_user.training_status = "IN_PROGRESS"
+            accepted += 1
+            continue
+
+        if rec.table == "counselling_plays":
+            play_id = str(rec.payload.get("play_id") or rec.client_uuid).strip()
+            child_id = str(rec.payload.get("child_id") or "").strip()
+            audio_id = str(rec.payload.get("audio_id") or rec.payload.get("script_id") or "").strip()
+            child_row = db.get(Child, child_id) if child_id else None
+            if not child_row or not audio_id:
+                conflicts.append(rec.client_uuid)
+                continue
+            if current_user.role == Role.AWW.value and child_row.ward_id != current_user.ward_id:
+                conflicts.append(rec.client_uuid)
+                continue
+            play_ts = _to_utc(rec.updated_at)
+            raw_ts = rec.payload.get("ts")
+            if isinstance(raw_ts, str) and raw_ts:
+                try:
+                    play_ts = _to_utc(datetime.fromisoformat(raw_ts.replace("Z", "+00:00")))
+                except ValueError:
+                    pass
+            completed_val = bool(rec.payload.get("completed", True))
+            existing_play = db.get(CounsellingPlay, play_id)
+            if existing_play is None:
+                db.add(
+                    CounsellingPlay(
+                        play_id=play_id,
+                        child_id=child_id,
+                        audio_id=audio_id,
+                        ts=play_ts,
+                        completed=completed_val,
+                    )
+                )
+            else:
+                existing_play.audio_id = audio_id
+                existing_play.ts = play_ts
+                existing_play.completed = completed_val
             accepted += 1
             continue
 
@@ -771,6 +820,24 @@ def get_rag_action_advice(
 ) -> GroundedActionAdviceRead:
     data = get_grounded_action_advice(action_code=action_code, age_band=age_band, trigger=trigger)
     return GroundedActionAdviceRead.model_validate(data)
+
+
+@api_router.post(
+    "/qa/poochhiye",
+    response_model=PoochhiyeQaResponse,
+    tags=["rag", "poochhiye"],
+)
+def post_poochhiye_qa(
+    payload: PoochhiyeQaRequest,
+    current_user: User = Depends(get_current_user),
+) -> PoochhiyeQaResponse:
+    if not is_feature_enabled("poochhiye", default=True):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "feature_disabled", "feature": "poochhiye"},
+        )
+    q = (payload.question or payload.question_hi or "").strip()
+    return PoochhiyeQaResponse(**answer_poochhiye(q, age_band=payload.age_band))
 
 
 @api_router.get("/actions", response_model=list[ActionRead], tags=["actions"])
@@ -2413,4 +2480,103 @@ def get_replay_frames(
         "from_date": from_date,
         "to_date": to_date,
         "frames": frames,
+    }
+
+
+@api_router.get("/impact/me", response_model=WorkerImpactRead, tags=["impact"])
+def get_impact_me(
+    month: Optional[str] = Query(default=None),
+    ward_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> WorkerImpactRead:
+    require_feature("impact")
+    if current_user.role == Role.AWW.value:
+        if ward_id:
+            enforce_ward_scope(current_user, ward_id)
+        target_ward = current_user.ward_id or "ward_3"
+        target_uid = current_user.user_id
+    else:
+        target_ward = ward_id or "ward_3"
+        target_uid = None
+    return WorkerImpactRead(**compute_ward_impact(db, target_ward, user_id=target_uid, month=month))
+
+
+@api_router.get("/supervisor/impact", response_model=SupervisorImpactResponse, tags=["supervisor", "impact"])
+def get_supervisor_impact(
+    month: Optional[str] = Query(default=None),
+    ward_id: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> SupervisorImpactResponse:
+    require_feature("impact")
+    _require_supervisor(current_user)
+    month_str, items = list_supervisor_impacts(db, month=month, ward_id=ward_id)
+    return SupervisorImpactResponse(
+        month=month_str,
+        non_ranking=True,
+        items=[WorkerImpactRead(**row) for row in items],
+    )
+
+
+@api_router.post(
+    "/supervisor/impact/{record_id}/verify",
+    response_model=WorkerImpactRead,
+    tags=["supervisor", "impact"],
+)
+def verify_supervisor_impact(
+    record_id: str,
+    payload: ImpactVerifyRequest = Body(default_factory=ImpactVerifyRequest),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> WorkerImpactRead:
+    require_feature("impact")
+    _require_supervisor(current_user)
+    updated = verify_ward_impact(
+        db,
+        record_id=record_id,
+        supervisor_user_id=current_user.user_id,
+        month=payload.month,
+        praise_note=payload.praise_note,
+        verified_at=payload.verified_at,
+    )
+    return WorkerImpactRead(**updated)
+
+
+@api_router.get("/content/audio_manifest", tags=["content", "sunaiye"])
+def get_content_audio_manifest(
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    require_feature("sunaiye")
+    project_root = Path(__file__).resolve().parents[4]
+    scripts_path = project_root / "content" / "sunaiye_scripts.json"
+    if not scripts_path.exists():
+        return {"version": os.getenv("SCHEMA_VERSION", "0.1.0"), "assets": []}
+    scripts = json.loads(scripts_path.read_text(encoding="utf-8"))
+    assets: list[dict[str, Any]] = []
+    for item in scripts:
+        sid = str(item.get("script_id") or "")
+        if not sid:
+            continue
+        has_ogg = (
+            (project_root / "frontend" / "public" / "audio" / f"{sid}.ogg").exists()
+            or (project_root / "content" / "audio" / f"{sid}.ogg").exists()
+        )
+        text_hi = str(item.get("script_hi") or "")
+        est_sec = max(15, round(len(text_hi.split()) * 0.45))
+        assets.append(
+            {
+                "audio_id": sid,
+                "script_id": sid,
+                "age_band": item.get("age_band"),
+                "condition_tag": item.get("condition_tag"),
+                "title_hi": item.get("title_hi", ""),
+                "duration_s": int(item.get("duration_s") or est_sec),
+                "url": f"/audio/{sid}.ogg",
+                "available": has_ogg,
+            }
+        )
+    return {
+        "version": os.getenv("SCHEMA_VERSION", "0.1.0"),
+        "assets": assets,
     }

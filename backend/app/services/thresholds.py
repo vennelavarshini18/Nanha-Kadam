@@ -83,6 +83,11 @@ class RouteThresholds(BaseModel):
     walk_speed_kmh: float = 4.0
 
 
+class PoochhiyeThresholds(BaseModel):
+    similarity_gate: float = 0.42
+    max_snippets: int = 2
+
+
 class ThresholdsConfig(BaseModel):
     cluster: ClusterThresholds = Field(default_factory=ClusterThresholds)
     dq: DqThresholds = Field(default_factory=DqThresholds)
@@ -95,6 +100,7 @@ class ThresholdsConfig(BaseModel):
     vaccine: VaccineThresholds = Field(default_factory=VaccineThresholds)
     whatif: WhatIfThresholds = Field(default_factory=WhatIfThresholds)
     route: RouteThresholds = Field(default_factory=RouteThresholds)
+    poochhiye: PoochhiyeThresholds = Field(default_factory=PoochhiyeThresholds)
 
 
 def _parse_scalar(raw: str) -> Any:

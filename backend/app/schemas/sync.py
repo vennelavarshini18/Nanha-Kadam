@@ -27,6 +27,7 @@ class SyncRecord(BaseModel):
         "vhsnd_session",
         "supply_reports",
         "practice_case",
+        "counselling_plays",
     ]
     client_uuid: str = Field(..., min_length=36, max_length=36)
     updated_at: datetime

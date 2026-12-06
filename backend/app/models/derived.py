@@ -53,6 +53,22 @@ class DqEvent(Base):
     resolution: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
 
+class ImpactVerification(Base):
+    __tablename__ = "impact_verification"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("users.user_id"), nullable=True, index=True
+    )
+    ward_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("ward.ward_id"), nullable=False, index=True
+    )
+    month: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    verified_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    praise_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
 class ReadinessStatus(Base):
     __tablename__ = "readiness_status"
 

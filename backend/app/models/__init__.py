@@ -24,7 +24,13 @@ from app.models.core import (
     Visit,
     Ward,
 )
-from app.models.derived import DqEvent, ReadinessStatus, WardMetricsWeekly, WorkerImpactMonthly
+from app.models.derived import (
+    DqEvent,
+    ImpactVerification,
+    ReadinessStatus,
+    WardMetricsWeekly,
+    WorkerImpactMonthly,
+)
 from app.models.hero import (
     CounsellingPlay,
     GpsPing,
@@ -49,6 +55,7 @@ __all__ = [
     "GpsPing",
     "Household",
     "Illness",
+    "ImpactVerification",
     "Immunisation",
     "Measurement",
     "MeasurementAudit",

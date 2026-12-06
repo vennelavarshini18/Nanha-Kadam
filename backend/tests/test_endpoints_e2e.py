@@ -473,3 +473,169 @@ def test_replay_frames_and_practice_case_sync_checkpoint4(unit_client, monkeypat
         assert tp is not None
         assert tp.status == "PASSED"
         assert db.get(User, "usr_aww_3") is not None
+
+
+def test_impact_poochhiye_counselling_plays_and_audio_manifest(
+    unit_client,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.models.core import Risk
+    from app.models.hero import CounsellingPlay
+
+    client, SessionLocal = unit_client
+    with SessionLocal() as db:
+        # Add clean recovery pair >=21d apart for chd_e2e_1 (9.1 kg at 70 cm vs earlier 2026-09-15)
+        db.add(
+            Measurement(
+                meas_id="meas_imp_base",
+                child_id="chd_e2e_2",
+                ward_id="ward_3",
+                date=date(2026, 9, 10),
+                measured_at=datetime(2026, 9, 10, 9, 0, tzinfo=timezone.utc),
+                age_days=615,
+                weight_kg=6.8,
+                len_ht_cm=70.0,
+                meas_type="LENGTH",
+                muac_cm=11.8,  # YELLOW MAM
+                oedema=False,
+                client_uuid=str(uuid.uuid4()),
+                updated_at=datetime(2026, 9, 10, 9, 0, tzinfo=timezone.utc),
+                version=1,
+            )
+        )
+        db.add(
+            Measurement(
+                meas_id="meas_imp_good",
+                child_id="chd_e2e_2",
+                ward_id="ward_3",
+                date=date(2026, 10, 12),
+                measured_at=datetime(2026, 10, 12, 9, 0, tzinfo=timezone.utc),
+                age_days=647,
+                weight_kg=8.6,
+                len_ht_cm=70.5,
+                meas_type="LENGTH",
+                muac_cm=13.2,  # GREEN
+                oedema=False,
+                client_uuid=str(uuid.uuid4()),
+                updated_at=datetime(2026, 10, 12, 9, 0, tzinfo=timezone.utc),
+                version=1,
+            )
+        )
+        db.add(
+            Risk(
+                child_id="chd_e2e_1",
+                asof=date(2026, 10, 12),
+                l1_class="NORMAL",
+                l2_flags=["FLATLINE"],
+                p30=0.35,
+                p60=0.45,
+                tier="YELLOW",
+                action_code="ACT_FLATLINE",
+            )
+        )
+        db.commit()
+
+    aww_headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    sup_headers = {"Authorization": f"Bearer {_login(client, 'usr_sup_01')}"}
+
+    # 1. F4 sync push for counselling_plays + GET /content/audio_manifest
+    now_iso = datetime(2026, 10, 15, 13, 0, tzinfo=timezone.utc).isoformat()
+    r_play = client.post(
+        "/api/v1/sync/push",
+        headers=aww_headers,
+        json={
+            "device_id": "dev_sunaiye",
+            "records": [
+                {
+                    "table": "counselling_plays",
+                    "client_uuid": str(uuid.uuid4()),
+                    "updated_at": now_iso,
+                    "version": 1,
+                    "payload": {
+                        "play_id": "play_e2e_1",
+                        "child_id": "chd_e2e_1",
+                        "audio_id": "SUN_05_NRC_COUNSELLING",
+                        "ts": now_iso,
+                        "completed": True,
+                    },
+                }
+            ],
+        },
+    )
+    assert r_play.status_code == 200, r_play.text
+    assert r_play.json()["accepted"] == 1
+    with SessionLocal() as db:
+        cp = db.get(CounsellingPlay, "play_e2e_1")
+        assert cp is not None
+        assert cp.audio_id == "SUN_05_NRC_COUNSELLING"
+        assert cp.completed is True
+
+    r_manifest = client.get("/api/v1/content/audio_manifest", headers=aww_headers)
+    assert r_manifest.status_code == 200, r_manifest.text
+    manifest = r_manifest.json()
+    assert len(manifest["assets"]) == 9
+    assert manifest["assets"][0]["script_id"].startswith("SUN_")
+
+    # 2. F6 impact endpoints (RBAC + clean non-practice metrics + supervisor verify)
+    assert client.get("/api/v1/impact/me?ward_id=ward_4", headers=aww_headers).status_code == 403
+    assert client.get("/api/v1/supervisor/impact", headers=aww_headers).status_code == 403
+
+    r_imp_me = client.get("/api/v1/impact/me?month=2026-10", headers=aww_headers)
+    assert r_imp_me.status_code == 200, r_imp_me.text
+    imp_data = r_imp_me.json()
+    assert imp_data["ward_id"] == "ward_3"
+    assert imp_data["flagged_early"] == 1
+    assert imp_data["improved"] == 1
+    assert imp_data["counselling_plays"] == 1
+    assert imp_data["verified_at"] is None
+
+    r_sup_imp = client.get("/api/v1/supervisor/impact?month=2026-10", headers=sup_headers)
+    assert r_sup_imp.status_code == 200, r_sup_imp.text
+    sup_imp_body = r_sup_imp.json()
+    assert sup_imp_body["non_ranking"] is True
+    assert len(sup_imp_body["items"]) == 2
+
+    r_verify = client.post(
+        "/api/v1/supervisor/impact/usr_aww_3/verify",
+        headers=sup_headers,
+        json={"month": "2026-10", "praise_note": "बढ़िया फॉलो-अप कार्य!"},
+    )
+    assert r_verify.status_code == 200, r_verify.text
+    assert r_verify.json()["verified_at"] is not None
+    assert r_verify.json()["praise_note"] == "बढ़िया फॉलो-अप कार्य!"
+    assert client.get("/api/v1/impact/me?month=2026-10", headers=aww_headers).json()["verified_at"] is not None
+
+    # 3. F18 Poochhiye Q&A (grounded Hindi answer + 0.42 refusal gate + feature flag)
+    monkeypatch.setenv("LLM_PROVIDER_ORDER", "")
+    r_qa_ok = client.post(
+        "/api/v1/qa/poochhiye",
+        headers=aww_headers,
+        json={"question": "6 महीने से छोटे बच्चे को क्या पानी या माँ का दूध दें?"},
+    )
+    assert r_qa_ok.status_code == 200, r_qa_ok.text
+    qa_ok = r_qa_ok.json()
+    assert qa_ok["refused"] is False
+    assert qa_ok["grounded"] is True
+    assert qa_ok["similarity_score"] >= 0.42
+    assert len(qa_ok["citations"]) >= 1
+
+    r_qa_refuse = client.post(
+        "/api/v1/qa/poochhiye",
+        headers=aww_headers,
+        json={"question": "Share market bitcoin crypto trading advise"},
+    )
+    assert r_qa_refuse.status_code == 200, r_qa_refuse.text
+    qa_refuse = r_qa_refuse.json()
+    assert qa_refuse["refused"] is True
+    assert qa_refuse["grounded"] is False
+    assert qa_refuse["citations"] == []
+
+    monkeypatch.setenv("FEATURE_POOCHHIYE", "false")
+    assert (
+        client.post(
+            "/api/v1/qa/poochhiye",
+            headers=aww_headers,
+            json={"question": "SAM MUAC"},
+        ).status_code
+        == 404
+    )

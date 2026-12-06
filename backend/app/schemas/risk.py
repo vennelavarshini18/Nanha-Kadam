@@ -55,6 +55,23 @@ class GroundedActionAdviceRead(BaseModel):
     citations: list[GuidelineSnippetRead] = Field(default_factory=list)
 
 
+class PoochhiyeQaRequest(BaseModel):
+    question: Optional[str] = Field(default=None, max_length=500)
+    question_hi: Optional[str] = Field(default=None, max_length=500)
+    age_band: Optional[str] = Field(default=None, max_length=32)
+
+
+class PoochhiyeQaResponse(BaseModel):
+    refused: bool
+    grounded: bool
+    mode: str
+    answer_hi: str
+    answer_en: str
+    similarity_score: float = 0.0
+    citations: list[GuidelineSnippetRead] = Field(default_factory=list)
+    provider_used: Optional[str] = None
+
+
 class RiskEvaluateResponse(BaseModel):
     risk: RiskRead
     reasons: list[RiskReasonRead] = Field(default_factory=list)

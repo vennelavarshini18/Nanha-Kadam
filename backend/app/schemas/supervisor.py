@@ -239,3 +239,33 @@ class ClusterInvestigateResponse(BaseModel):
     cdpo_draft_hi: str = ""
     answer_hi: str = ""
     provider_used: str
+
+
+class WorkerImpactRead(BaseModel):
+    id: str
+    user_id: Optional[str] = None
+    ward_id: str
+    month: str
+    children_followed: int = 0
+    flagged_early: int = 0
+    improved: int = 0
+    actions_closed: int = 0
+    actions_opened: int = 0
+    referrals_completed: int = 0
+    visits_confirmed: int = 0
+    counselling_plays: int = 0
+    verified_at: Optional[datetime] = None
+    verified_by: Optional[str] = None
+    praise_note: Optional[str] = None
+
+
+class SupervisorImpactResponse(BaseModel):
+    month: str
+    non_ranking: bool = True
+    items: list[WorkerImpactRead] = Field(default_factory=list)
+
+
+class ImpactVerifyRequest(BaseModel):
+    month: Optional[str] = None
+    praise_note: Optional[str] = Field(default=None, max_length=500)
+    verified_at: Optional[datetime] = None

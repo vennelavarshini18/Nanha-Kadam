@@ -84,7 +84,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/sync/pull": {
@@ -94,6 +99,11 @@
         ],
         "summary": "Sync Pull",
         "operationId": "sync_pull_api_v1_sync_pull_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "since",
@@ -144,6 +154,11 @@
         ],
         "summary": "List Children",
         "operationId": "list_children_api_v1_children_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "ward_id",
@@ -195,6 +210,11 @@
         ],
         "summary": "Create Child",
         "operationId": "create_child_api_v1_children_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -212,6 +232,53 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChildRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/child/{child_id}": {
+      "get": {
+        "tags": [
+          "children"
+        ],
+        "summary": "Get Child Timeline",
+        "operationId": "get_child_timeline_api_v1_child__child_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "child_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Child Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChildTimelineResponse"
                 }
               }
             }
@@ -267,7 +334,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/voice/extract": {
@@ -308,7 +380,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/risk/evaluate": {
@@ -349,7 +426,240 @@
               }
             }
           }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/rag/guidelines": {
+      "get": {
+        "tags": [
+          "rag"
+        ],
+        "summary": "Get Rag Guidelines",
+        "operationId": "get_rag_guidelines_api_v1_rag_guidelines_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "age_band",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Age Band"
+            }
+          },
+          {
+            "name": "trigger",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trigger"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "top_k",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10,
+              "minimum": 1,
+              "default": 3,
+              "title": "Top K"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GuidelineSnippetRead"
+                  },
+                  "title": "Response Get Rag Guidelines Api V1 Rag Guidelines Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
         }
+      }
+    },
+    "/api/v1/rag/action/{action_code}": {
+      "get": {
+        "tags": [
+          "rag"
+        ],
+        "summary": "Get Rag Action Advice",
+        "operationId": "get_rag_action_advice_api_v1_rag_action__action_code__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "action_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Action Code"
+            }
+          },
+          {
+            "name": "age_band",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Age Band"
+            }
+          },
+          {
+            "name": "trigger",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trigger"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroundedActionAdviceRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/qa/poochhiye": {
+      "post": {
+        "tags": [
+          "rag",
+          "poochhiye"
+        ],
+        "summary": "Post Poochhiye Qa",
+        "operationId": "post_poochhiye_qa_api_v1_qa_poochhiye_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PoochhiyeQaRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoochhiyeQaResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/api/v1/actions": {
@@ -359,6 +669,11 @@
         ],
         "summary": "List Actions",
         "operationId": "list_actions_api_v1_actions_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "ward_id",
@@ -392,6 +707,22 @@
               ],
               "title": "Asof"
             }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ActionStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
           }
         ],
         "responses": {
@@ -422,6 +753,129 @@
         }
       }
     },
+    "/api/v1/action/{action_id}/done": {
+      "post": {
+        "tags": [
+          "actions"
+        ],
+        "summary": "Complete Action",
+        "operationId": "complete_action_api_v1_action__action_id__done_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "action_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Action Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ActionDoneRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/actions/escalate": {
+      "post": {
+        "tags": [
+          "actions"
+        ],
+        "summary": "Trigger Escalation",
+        "operationId": "trigger_escalation_api_v1_actions_escalate_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "asof",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Asof"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ActionRead"
+                  },
+                  "title": "Response Trigger Escalation Api V1 Actions Escalate Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/referrals": {
       "get": {
         "tags": [
@@ -429,6 +883,11 @@
         ],
         "summary": "List Referrals",
         "operationId": "list_referrals_api_v1_referrals_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "ward_id",
@@ -475,6 +934,220 @@
         }
       }
     },
+    "/api/v1/referral": {
+      "post": {
+        "tags": [
+          "referrals"
+        ],
+        "summary": "Create Referral",
+        "operationId": "create_referral_api_v1_referral_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferralCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferralRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/referral/{ref_id}/status": {
+      "patch": {
+        "tags": [
+          "referrals"
+        ],
+        "summary": "Update Referral Status",
+        "operationId": "update_referral_status_api_v1_referral__ref_id__status_patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ref_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ref Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReferralStatusUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReferralRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/referral/{ref_id}/slip": {
+      "get": {
+        "tags": [
+          "referrals"
+        ],
+        "summary": "Get Referral Slip",
+        "operationId": "get_referral_slip_api_v1_referral__ref_id__slip_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ref_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ref Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ward/{ward_id}/queue": {
+      "get": {
+        "tags": [
+          "queue"
+        ],
+        "summary": "Get Ward Queue",
+        "operationId": "get_ward_queue_api_v1_ward__ward_id__queue_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ward_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ward Id"
+            }
+          },
+          {
+            "name": "asof",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Asof"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WardQueueResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/supervisor/wards": {
       "get": {
         "tags": [
@@ -482,6 +1155,11 @@
         ],
         "summary": "List Supervisor Wards",
         "operationId": "list_supervisor_wards_api_v1_supervisor_wards_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "parameters": [
           {
             "name": "week",
@@ -528,6 +1206,1597 @@
         }
       }
     },
+    "/api/v1/supervisor/summary": {
+      "get": {
+        "tags": [
+          "supervisor"
+        ],
+        "summary": "Get Supervisor Summary",
+        "operationId": "get_supervisor_summary_api_v1_supervisor_summary_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ward_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ward Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorSummaryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/supervisor/dq": {
+      "get": {
+        "tags": [
+          "supervisor"
+        ],
+        "summary": "Get Supervisor Dq",
+        "operationId": "get_supervisor_dq_api_v1_supervisor_dq_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ward_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ward Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorDqResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/supervisor/dq/events": {
+      "get": {
+        "tags": [
+          "supervisor"
+        ],
+        "summary": "List Supervisor Dq Events",
+        "operationId": "list_supervisor_dq_events_api_v1_supervisor_dq_events_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ward_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ward Id"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/DqEventType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "name": "resolved",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Resolved"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DqEventRead"
+                  },
+                  "title": "Response List Supervisor Dq Events Api V1 Supervisor Dq Events Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/supervisor/dq/{dq_id}/resolve": {
+      "post": {
+        "tags": [
+          "supervisor"
+        ],
+        "summary": "Resolve Supervisor Dq Event",
+        "operationId": "resolve_supervisor_dq_event_api_v1_supervisor_dq__dq_id__resolve_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dq_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Dq Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DqResolveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DqEventRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/supervisor/thr": {
+      "get": {
+        "tags": [
+          "supervisor"
+        ],
+        "summary": "Get Supervisor Thr",
+        "operationId": "get_supervisor_thr_api_v1_supervisor_thr_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Period"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorThrResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/supervisor/thr/causes": {
+      "get": {
+        "tags": [
+          "supervisor"
+        ],
+        "summary": "Get Supervisor Thr Causes",
+        "operationId": "get_supervisor_thr_causes_api_v1_supervisor_thr_causes_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Period"
+            }
+          },
+          {
+            "name": "ward_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ward Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorThrCausesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/supply/report": {
+      "post": {
+        "tags": [
+          "thr"
+        ],
+        "summary": "Create Supply Report",
+        "operationId": "create_supply_report_api_v1_supply_report_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplyReportCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplyReportRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/readiness/me": {
+      "get": {
+        "tags": [
+          "readiness"
+        ],
+        "summary": "Get My Readiness",
+        "operationId": "get_my_readiness_api_v1_readiness_me_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "asof",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Asof"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerReadinessMeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/supervisor/readiness": {
+      "get": {
+        "tags": [
+          "supervisor"
+        ],
+        "summary": "Get Supervisor Readiness",
+        "operationId": "get_supervisor_readiness_api_v1_supervisor_readiness_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "asof",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Asof"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorReadinessResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/supervisor/awws": {
+      "get": {
+        "tags": [
+          "supervisor"
+        ],
+        "summary": "List Supervisor Awws",
+        "operationId": "list_supervisor_awws_api_v1_supervisor_awws_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array",
+                  "title": "Response List Supervisor Awws Api V1 Supervisor Awws Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "supervisor"
+        ],
+        "summary": "Appoint Or Replace Aww",
+        "operationId": "appoint_or_replace_aww_api_v1_supervisor_awws_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "title": "Payload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Appoint Or Replace Aww Api V1 Supervisor Awws Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/demo/reset": {
+      "post": {
+        "tags": [
+          "demo"
+        ],
+        "summary": "Demo Reset",
+        "operationId": "demo_reset_api_v1_demo_reset_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "asof",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "default": "2026-10-15",
+              "title": "Asof"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DemoResetResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attendance/activity": {
+      "post": {
+        "tags": [
+          "attendance"
+        ],
+        "summary": "Record Attendance Activity",
+        "operationId": "record_attendance_activity_api_v1_attendance_activity_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttendanceActivityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttendanceActivityResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/child/{child_id}/vaccines": {
+      "get": {
+        "tags": [
+          "vaccines"
+        ],
+        "summary": "Get Child Vaccines",
+        "operationId": "get_child_vaccines_api_v1_child__child_id__vaccines_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "child_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Child Id"
+            }
+          },
+          {
+            "name": "asof",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Asof"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChildVaccinesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "vaccines"
+        ],
+        "summary": "Mark Child Vaccine",
+        "operationId": "mark_child_vaccine_api_v1_child__child_id__vaccines_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "child_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Child Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VaccineMarkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChildVaccinesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vhsnd/session": {
+      "post": {
+        "tags": [
+          "vhsnd"
+        ],
+        "summary": "Start Vhsnd Session",
+        "operationId": "start_vhsnd_session_api_v1_vhsnd_session_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VhsndSessionCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VhsndSessionRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/vhsnd/due": {
+      "get": {
+        "tags": [
+          "vhsnd"
+        ],
+        "summary": "Get Vhsnd Due",
+        "operationId": "get_vhsnd_due_api_v1_vhsnd_due_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ward_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ward Id"
+            }
+          },
+          {
+            "name": "asof",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Asof"
+            }
+          },
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VhsndDueResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vhsnd/session/{session_id}/close": {
+      "post": {
+        "tags": [
+          "vhsnd"
+        ],
+        "summary": "Close Vhsnd Session",
+        "operationId": "close_vhsnd_session_api_v1_vhsnd_session__session_id__close_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/VhsndSessionCloseRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VhsndSessionCloseResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/supervisor/visits/summary": {
+      "get": {
+        "tags": [
+          "supervisor",
+          "visits"
+        ],
+        "summary": "Get Supervisor Visits Summary",
+        "operationId": "get_supervisor_visits_summary_api_v1_supervisor_visits_summary_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ward_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ward Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorVisitsSummaryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/supervisor/clusters": {
+      "get": {
+        "tags": [
+          "supervisor",
+          "cluster"
+        ],
+        "summary": "List Supervisor Clusters",
+        "operationId": "list_supervisor_clusters_api_v1_supervisor_clusters_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "week",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Week"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClusterSignalStatusItem"
+                  },
+                  "title": "Response List Supervisor Clusters Api V1 Supervisor Clusters Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/supervisor/clusters/{signal_id}/investigate": {
+      "post": {
+        "tags": [
+          "supervisor",
+          "cluster"
+        ],
+        "summary": "Investigate Supervisor Cluster",
+        "operationId": "investigate_supervisor_cluster_api_v1_supervisor_clusters__signal_id__investigate_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "signal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Signal Id"
+            }
+          },
+          {
+            "name": "week",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Week"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterInvestigateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/supervisor/clusters/{signal_id}/ask": {
+      "post": {
+        "tags": [
+          "supervisor",
+          "cluster"
+        ],
+        "summary": "Ask Supervisor Cluster",
+        "operationId": "ask_supervisor_cluster_api_v1_supervisor_clusters__signal_id__ask_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "signal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Signal Id"
+            }
+          },
+          {
+            "name": "week",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Week"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClusterAskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterInvestigateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/replay/frames": {
+      "get": {
+        "tags": [
+          "replay"
+        ],
+        "summary": "Get Replay Frames",
+        "operationId": "get_replay_frames_api_v1_replay_frames_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ward_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ward Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Replay Frames Api V1 Replay Frames Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/impact/me": {
+      "get": {
+        "tags": [
+          "impact"
+        ],
+        "summary": "Get Impact Me",
+        "operationId": "get_impact_me_api_v1_impact_me_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          },
+          {
+            "name": "ward_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ward Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerImpactRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/supervisor/impact": {
+      "get": {
+        "tags": [
+          "supervisor",
+          "impact"
+        ],
+        "summary": "Get Supervisor Impact",
+        "operationId": "get_supervisor_impact_api_v1_supervisor_impact_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          },
+          {
+            "name": "ward_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ward Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupervisorImpactResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/supervisor/impact/{record_id}/verify": {
+      "post": {
+        "tags": [
+          "supervisor",
+          "impact"
+        ],
+        "summary": "Verify Supervisor Impact",
+        "operationId": "verify_supervisor_impact_api_v1_supervisor_impact__record_id__verify_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "record_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Record Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImpactVerifyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerImpactRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/content/audio_manifest": {
+      "get": {
+        "tags": [
+          "content",
+          "sunaiye"
+        ],
+        "summary": "Get Content Audio Manifest",
+        "operationId": "get_content_audio_manifest_api_v1_content_audio_manifest_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Content Audio Manifest Api V1 Content Audio Manifest Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -553,6 +2822,24 @@
   },
   "components": {
     "schemas": {
+      "ActionDoneRequest": {
+        "properties": {
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "title": "ActionDoneRequest"
+      },
       "ActionRead": {
         "properties": {
           "action_id": {
@@ -578,6 +2865,28 @@
           "action_code": {
             "type": "string",
             "title": "Action Code"
+          },
+          "forecast_weeks_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Weeks Low"
+          },
+          "forecast_weeks_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Weeks High"
           },
           "due": {
             "type": "string",
@@ -651,6 +2960,418 @@
         ],
         "title": "ActionStatus"
       },
+      "AshaNoteRead": {
+        "properties": {
+          "note_id": {
+            "type": "string",
+            "title": "Note Id"
+          },
+          "child_id": {
+            "type": "string",
+            "title": "Child Id"
+          },
+          "ward_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Id"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "author": {
+            "type": "string",
+            "title": "Author"
+          },
+          "note_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note Type"
+          },
+          "text_hi": {
+            "type": "string",
+            "title": "Text Hi"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "client_uuid": {
+            "type": "string",
+            "title": "Client Uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "note_id",
+          "child_id",
+          "date",
+          "author",
+          "text_hi",
+          "client_uuid",
+          "updated_at",
+          "version"
+        ],
+        "title": "AshaNoteRead"
+      },
+      "AttendanceActivityRequest": {
+        "properties": {
+          "child_id": {
+            "type": "string",
+            "pattern": "^chd_[A-Za-z0-9_-]+$",
+            "title": "Child Id"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "present": {
+            "type": "boolean",
+            "title": "Present",
+            "default": true
+          },
+          "hcm_taken": {
+            "type": "boolean",
+            "title": "Hcm Taken",
+            "default": true
+          },
+          "activity_state": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "LESS_ACTIVE",
+              "LETHARGIC"
+            ],
+            "title": "Activity State",
+            "default": "ACTIVE"
+          },
+          "lethargic": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lethargic"
+          },
+          "client_uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Uuid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "child_id",
+          "date"
+        ],
+        "title": "AttendanceActivityRequest"
+      },
+      "AttendanceActivityResponse": {
+        "properties": {
+          "child_id": {
+            "type": "string",
+            "title": "Child Id"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "present": {
+            "type": "boolean",
+            "title": "Present"
+          },
+          "lethargic": {
+            "type": "boolean",
+            "title": "Lethargic"
+          },
+          "activity_state": {
+            "type": "string",
+            "title": "Activity State"
+          },
+          "danger_sign_triggered": {
+            "type": "boolean",
+            "title": "Danger Sign Triggered"
+          },
+          "tier": {
+            "type": "string",
+            "title": "Tier"
+          },
+          "l2_flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "L2 Flags"
+          },
+          "referral_prompt_hi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referral Prompt Hi"
+          },
+          "referral_prompt_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referral Prompt En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "child_id",
+          "date",
+          "present",
+          "lethargic",
+          "activity_state",
+          "danger_sign_triggered",
+          "tier"
+        ],
+        "title": "AttendanceActivityResponse"
+      },
+      "AttendanceRead": {
+        "properties": {
+          "child_id": {
+            "type": "string",
+            "title": "Child Id"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "attendance_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attendance Id"
+          },
+          "ward_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Id"
+          },
+          "centre_day_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Centre Day Id"
+          },
+          "present": {
+            "type": "boolean",
+            "title": "Present"
+          },
+          "hcm_taken": {
+            "type": "boolean",
+            "title": "Hcm Taken"
+          },
+          "lethargic": {
+            "type": "boolean",
+            "title": "Lethargic"
+          },
+          "client_uuid": {
+            "type": "string",
+            "title": "Client Uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "child_id",
+          "date",
+          "present",
+          "hcm_taken",
+          "lethargic",
+          "client_uuid",
+          "updated_at",
+          "version"
+        ],
+        "title": "AttendanceRead"
+      },
+      "AwwReadinessItem": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "name_hi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Hi"
+          },
+          "ward_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Id"
+          },
+          "training_status": {
+            "type": "string",
+            "title": "Training Status"
+          },
+          "badge_on": {
+            "type": "boolean",
+            "title": "Badge On"
+          },
+          "abhyas_completed": {
+            "type": "boolean",
+            "title": "Abhyas Completed"
+          },
+          "readiness_status": {
+            "type": "string",
+            "title": "Readiness Status"
+          },
+          "coaching_suggestions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Coaching Suggestions"
+          },
+          "modules_total": {
+            "type": "integer",
+            "title": "Modules Total"
+          },
+          "modules_completed": {
+            "type": "integer",
+            "title": "Modules Completed"
+          },
+          "training_progress": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingModuleItem"
+            },
+            "type": "array",
+            "title": "Training Progress"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "name",
+          "training_status",
+          "badge_on",
+          "abhyas_completed",
+          "readiness_status",
+          "modules_total",
+          "modules_completed"
+        ],
+        "title": "AwwReadinessItem"
+      },
       "ChildCreate": {
         "properties": {
           "child_id": {
@@ -665,7 +3386,7 @@
           },
           "ward_id": {
             "type": "string",
-            "pattern": "^wrd_[A-Za-z0-9_-]+$",
+            "pattern": "^(wrd|ward)_[A-Za-z0-9_-]+$",
             "title": "Ward Id"
           },
           "name": {
@@ -788,7 +3509,7 @@
           },
           "ward_id": {
             "type": "string",
-            "pattern": "^wrd_[A-Za-z0-9_-]+$",
+            "pattern": "^(wrd|ward)_[A-Za-z0-9_-]+$",
             "title": "Ward Id"
           },
           "name": {
@@ -925,6 +3646,571 @@
         ],
         "title": "ChildRead"
       },
+      "ChildTimelineResponse": {
+        "properties": {
+          "child": {
+            "$ref": "#/components/schemas/ChildRead"
+          },
+          "measurements": {
+            "items": {
+              "$ref": "#/components/schemas/MeasurementRead"
+            },
+            "type": "array",
+            "title": "Measurements"
+          },
+          "attendance": {
+            "items": {
+              "$ref": "#/components/schemas/AttendanceRead"
+            },
+            "type": "array",
+            "title": "Attendance"
+          },
+          "thr": {
+            "items": {
+              "$ref": "#/components/schemas/ThrRead"
+            },
+            "type": "array",
+            "title": "Thr"
+          },
+          "illness": {
+            "items": {
+              "$ref": "#/components/schemas/IllnessRead"
+            },
+            "type": "array",
+            "title": "Illness"
+          },
+          "immunisation": {
+            "items": {
+              "$ref": "#/components/schemas/ImmunisationRead"
+            },
+            "type": "array",
+            "title": "Immunisation"
+          },
+          "asha_notes": {
+            "items": {
+              "$ref": "#/components/schemas/AshaNoteRead"
+            },
+            "type": "array",
+            "title": "Asha Notes"
+          },
+          "current_risk": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "risk_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/RiskReasonRead"
+            },
+            "type": "array",
+            "title": "Risk Reasons"
+          },
+          "active_action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActionRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineEvent"
+            },
+            "type": "array",
+            "title": "Timeline"
+          }
+        },
+        "type": "object",
+        "required": [
+          "child"
+        ],
+        "title": "ChildTimelineResponse"
+      },
+      "ChildVaccinesResponse": {
+        "properties": {
+          "child_id": {
+            "type": "string",
+            "title": "Child Id"
+          },
+          "asof": {
+            "type": "string",
+            "format": "date",
+            "title": "Asof"
+          },
+          "overdue_count": {
+            "type": "integer",
+            "title": "Overdue Count"
+          },
+          "due_count": {
+            "type": "integer",
+            "title": "Due Count"
+          },
+          "given_count": {
+            "type": "integer",
+            "title": "Given Count"
+          },
+          "upcoming_count": {
+            "type": "integer",
+            "title": "Upcoming Count"
+          },
+          "unknown_count": {
+            "type": "integer",
+            "title": "Unknown Count"
+          },
+          "referral_prompt_hi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referral Prompt Hi"
+          },
+          "referral_prompt_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referral Prompt En"
+          },
+          "risk_tier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Tier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schedule": {
+            "items": {
+              "$ref": "#/components/schemas/VaccineScheduleItemRead"
+            },
+            "type": "array",
+            "title": "Schedule"
+          }
+        },
+        "type": "object",
+        "required": [
+          "child_id",
+          "asof",
+          "overdue_count",
+          "due_count",
+          "given_count",
+          "upcoming_count",
+          "unknown_count"
+        ],
+        "title": "ChildVaccinesResponse"
+      },
+      "ClusterAskRequest": {
+        "properties": {
+          "question_hi": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Question Hi"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question_hi"
+        ],
+        "title": "ClusterAskRequest"
+      },
+      "ClusterInvestigateResponse": {
+        "properties": {
+          "ward_id": {
+            "type": "string",
+            "title": "Ward Id"
+          },
+          "week": {
+            "type": "string",
+            "title": "Week"
+          },
+          "trace": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Trace"
+          },
+          "hypotheses": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Hypotheses"
+          },
+          "bmo_draft_hi": {
+            "type": "string",
+            "title": "Bmo Draft Hi"
+          },
+          "cdpo_draft_hi": {
+            "type": "string",
+            "title": "Cdpo Draft Hi",
+            "default": ""
+          },
+          "answer_hi": {
+            "type": "string",
+            "title": "Answer Hi",
+            "default": ""
+          },
+          "provider_used": {
+            "type": "string",
+            "title": "Provider Used"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ward_id",
+          "week",
+          "bmo_draft_hi",
+          "provider_used"
+        ],
+        "title": "ClusterInvestigateResponse"
+      },
+      "ClusterSignalStatusItem": {
+        "properties": {
+          "signal_id": {
+            "type": "string",
+            "title": "Signal Id"
+          },
+          "ward_id": {
+            "type": "string",
+            "title": "Ward Id"
+          },
+          "week": {
+            "type": "string",
+            "title": "Week"
+          },
+          "active_children": {
+            "type": "integer",
+            "title": "Active Children"
+          },
+          "drift_n": {
+            "type": "integer",
+            "title": "Drift N"
+          },
+          "drift_rate": {
+            "type": "number",
+            "title": "Drift Rate"
+          },
+          "drift_pct": {
+            "type": "number",
+            "title": "Drift Pct"
+          },
+          "baseline_rate": {
+            "type": "number",
+            "title": "Baseline Rate"
+          },
+          "ewma": {
+            "type": "number",
+            "title": "Ewma"
+          },
+          "ewma_ucl": {
+            "type": "number",
+            "title": "Ewma Ucl"
+          },
+          "cluster_flag": {
+            "type": "boolean",
+            "title": "Cluster Flag"
+          },
+          "top_triggers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Top Triggers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "signal_id",
+          "ward_id",
+          "week",
+          "active_children",
+          "drift_n",
+          "drift_rate",
+          "drift_pct",
+          "baseline_rate",
+          "ewma",
+          "ewma_ucl",
+          "cluster_flag"
+        ],
+        "title": "ClusterSignalStatusItem"
+      },
+      "DemoResetResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "reset"
+          },
+          "asof": {
+            "type": "string",
+            "format": "date",
+            "title": "Asof"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "asof"
+        ],
+        "title": "DemoResetResponse"
+      },
+      "DqEventRead": {
+        "properties": {
+          "dq_id": {
+            "type": "string",
+            "title": "Dq Id"
+          },
+          "ward_id": {
+            "type": "string",
+            "title": "Ward Id"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "meas_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meas Id"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "detected_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Detected At"
+          },
+          "resolved": {
+            "type": "boolean",
+            "title": "Resolved"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dq_id",
+          "ward_id",
+          "type",
+          "severity",
+          "detected_at",
+          "resolved"
+        ],
+        "title": "DqEventRead"
+      },
+      "DqEventType": {
+        "type": "string",
+        "enum": [
+          "IMPOSSIBLE_VALUE",
+          "IMPLAUSIBLE_GAIN",
+          "SHRINKING_HEIGHT",
+          "REPEATED_VALUE",
+          "HEAPING",
+          "BULK_ENTRY",
+          "BACKFILL_ENTRY"
+        ],
+        "title": "DqEventType"
+      },
+      "DqResolveRequest": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "re-measured",
+              "confirmed",
+              "device issue"
+            ],
+            "title": "Status"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "DqResolveRequest"
+      },
+      "EntryMethod": {
+        "type": "string",
+        "enum": [
+          "VOICE",
+          "TYPED"
+        ],
+        "title": "EntryMethod"
+      },
+      "GroundedActionAdviceRead": {
+        "properties": {
+          "action_code": {
+            "type": "string",
+            "title": "Action Code"
+          },
+          "age_band": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Band"
+          },
+          "trigger": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger"
+          },
+          "action_title_hi": {
+            "type": "string",
+            "title": "Action Title Hi"
+          },
+          "action_detail_hi": {
+            "type": "string",
+            "title": "Action Detail Hi"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/GuidelineSnippetRead"
+            },
+            "type": "array",
+            "title": "Citations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action_code",
+          "action_title_hi",
+          "action_detail_hi"
+        ],
+        "title": "GroundedActionAdviceRead"
+      },
+      "GuidelineSnippetRead": {
+        "properties": {
+          "chunk_id": {
+            "type": "string",
+            "title": "Chunk Id"
+          },
+          "topic": {
+            "type": "string",
+            "title": "Topic"
+          },
+          "age_band": {
+            "type": "string",
+            "title": "Age Band"
+          },
+          "title_hi": {
+            "type": "string",
+            "title": "Title Hi"
+          },
+          "content_hi": {
+            "type": "string",
+            "title": "Content Hi"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "chunk_id",
+          "topic",
+          "age_band",
+          "title_hi",
+          "content_hi",
+          "source"
+        ],
+        "title": "GuidelineSnippetRead"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -938,6 +4224,135 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "IllnessRead": {
+        "properties": {
+          "ill_id": {
+            "type": "string",
+            "title": "Ill Id"
+          },
+          "child_id": {
+            "type": "string",
+            "title": "Child Id"
+          },
+          "ward_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Id"
+          },
+          "month_idx": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month Idx"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "duration_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Days"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "treated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Treated"
+          },
+          "client_uuid": {
+            "type": "string",
+            "title": "Client Uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ill_id",
+          "child_id",
+          "start",
+          "type",
+          "severity",
+          "client_uuid",
+          "updated_at",
+          "version"
+        ],
+        "title": "IllnessRead"
+      },
       "IllnessType": {
         "type": "string",
         "enum": [
@@ -948,6 +4363,183 @@
           "LETHARGY"
         ],
         "title": "IllnessType"
+      },
+      "ImmunisationRead": {
+        "properties": {
+          "child_id": {
+            "type": "string",
+            "title": "Child Id"
+          },
+          "vaccine": {
+            "type": "string",
+            "title": "Vaccine"
+          },
+          "imm_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imm Id"
+          },
+          "ward_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Id"
+          },
+          "dose_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Name"
+          },
+          "due_age_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Age Months"
+          },
+          "due": {
+            "type": "string",
+            "format": "date",
+            "title": "Due"
+          },
+          "given": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Given"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "client_uuid": {
+            "type": "string",
+            "title": "Client Uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "child_id",
+          "vaccine",
+          "due",
+          "status",
+          "client_uuid",
+          "updated_at",
+          "version"
+        ],
+        "title": "ImmunisationRead"
+      },
+      "ImmunisationSource": {
+        "type": "string",
+        "enum": [
+          "CARD",
+          "ASHA",
+          "ANM",
+          "WORKER_REPORT",
+          "UNKNOWN"
+        ],
+        "title": "ImmunisationSource"
+      },
+      "ImmunisationStatus": {
+        "type": "string",
+        "enum": [
+          "UPCOMING",
+          "DUE",
+          "PENDING",
+          "GIVEN",
+          "OVERDUE",
+          "UNKNOWN"
+        ],
+        "title": "ImmunisationStatus"
+      },
+      "ImpactVerifyRequest": {
+        "properties": {
+          "month": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month"
+          },
+          "praise_note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Praise Note"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          }
+        },
+        "type": "object",
+        "title": "ImpactVerifyRequest"
       },
       "L1Class": {
         "type": "string",
@@ -964,7 +4556,8 @@
           "FLATLINE",
           "SILENT_DROPOFF",
           "MISSED_VACCINE",
-          "HCM_DROPOFF"
+          "HCM_DROPOFF",
+          "DANGER_SIGN"
         ],
         "title": "L2Flag"
       },
@@ -1081,10 +4674,76 @@
             ],
             "title": "Muac Cm"
           },
+          "muac_band": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MuacBand"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "oedema": {
             "type": "boolean",
             "title": "Oedema",
             "default": false
+          },
+          "entry_method": {
+            "$ref": "#/components/schemas/EntryMethod",
+            "default": "TYPED"
+          },
+          "device_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id"
+          },
+          "edited_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edited From"
+          },
+          "confirm_override": {
+            "type": "boolean",
+            "title": "Confirm Override",
+            "default": false
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "entry_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Mode"
           }
         },
         "type": "object",
@@ -1103,12 +4762,10 @@
         "properties": {
           "meas_id": {
             "type": "string",
-            "pattern": "^meas_[A-Za-z0-9_-]+$",
             "title": "Meas Id"
           },
           "child_id": {
             "type": "string",
-            "pattern": "^chd_[A-Za-z0-9_-]+$",
             "title": "Child Id"
           },
           "date": {
@@ -1118,20 +4775,14 @@
           },
           "age_days": {
             "type": "integer",
-            "maximum": 2555.0,
-            "minimum": 0.0,
             "title": "Age Days"
           },
           "weight_kg": {
             "type": "number",
-            "maximum": 35.0,
-            "minimum": 1.0,
             "title": "Weight Kg"
           },
           "len_ht_cm": {
             "type": "number",
-            "maximum": 130.0,
-            "minimum": 40.0,
             "title": "Len Ht Cm"
           },
           "meas_type": {
@@ -1140,15 +4791,23 @@
           "muac_cm": {
             "anyOf": [
               {
-                "type": "number",
-                "maximum": 25.0,
-                "minimum": 7.0
+                "type": "number"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Muac Cm"
+          },
+          "muac_band": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MuacBand"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "oedema": {
             "type": "boolean",
@@ -1187,6 +4846,20 @@
               }
             ],
             "title": "Z Hfa"
+          },
+          "dq_flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dq Flags"
+          },
+          "guardian_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Guardian Warnings"
           },
           "client_uuid": {
             "type": "string",
@@ -1228,6 +4901,236 @@
           "version"
         ],
         "title": "MeasurementRead"
+      },
+      "MuacBand": {
+        "type": "string",
+        "enum": [
+          "RED",
+          "YELLOW",
+          "GREEN"
+        ],
+        "title": "MuacBand"
+      },
+      "PoochhiyeQaRequest": {
+        "properties": {
+          "question": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "question_hi": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Hi"
+          },
+          "age_band": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age Band"
+          }
+        },
+        "type": "object",
+        "title": "PoochhiyeQaRequest"
+      },
+      "PoochhiyeQaResponse": {
+        "properties": {
+          "refused": {
+            "type": "boolean",
+            "title": "Refused"
+          },
+          "grounded": {
+            "type": "boolean",
+            "title": "Grounded"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "answer_hi": {
+            "type": "string",
+            "title": "Answer Hi"
+          },
+          "answer_en": {
+            "type": "string",
+            "title": "Answer En"
+          },
+          "similarity_score": {
+            "type": "number",
+            "title": "Similarity Score",
+            "default": 0.0
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/GuidelineSnippetRead"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "provider_used": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Used"
+          }
+        },
+        "type": "object",
+        "required": [
+          "refused",
+          "grounded",
+          "mode",
+          "answer_hi",
+          "answer_en"
+        ],
+        "title": "PoochhiyeQaResponse"
+      },
+      "QueueItemRead": {
+        "properties": {
+          "action_id": {
+            "type": "string",
+            "title": "Action Id"
+          },
+          "child_id": {
+            "type": "string",
+            "title": "Child Id"
+          },
+          "child_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Name"
+          },
+          "child_name_hi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Name Hi"
+          },
+          "age_months": {
+            "type": "number",
+            "title": "Age Months"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/Tier"
+          },
+          "l1_class": {
+            "$ref": "#/components/schemas/L1Class",
+            "default": "NORMAL"
+          },
+          "l2_flags": {
+            "items": {
+              "$ref": "#/components/schemas/L2Flag"
+            },
+            "type": "array",
+            "title": "L2 Flags"
+          },
+          "action_code": {
+            "type": "string",
+            "title": "Action Code"
+          },
+          "trigger": {
+            "type": "string",
+            "title": "Trigger"
+          },
+          "due": {
+            "type": "string",
+            "format": "date",
+            "title": "Due"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ActionStatus"
+          },
+          "overdue": {
+            "type": "boolean",
+            "title": "Overdue",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "action_id",
+          "child_id",
+          "age_months",
+          "tier",
+          "action_code",
+          "trigger",
+          "due",
+          "status"
+        ],
+        "title": "QueueItemRead"
+      },
+      "ReferralCreate": {
+        "properties": {
+          "child_id": {
+            "type": "string",
+            "pattern": "^chd_[A-Za-z0-9_-]+$",
+            "title": "Child Id"
+          },
+          "criteria": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Criteria"
+          },
+          "facility_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facility Id",
+            "default": "fac_nrc_01"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReferralStatus",
+            "default": "GENERATED"
+          }
+        },
+        "type": "object",
+        "required": [
+          "child_id",
+          "criteria"
+        ],
+        "title": "ReferralCreate"
       },
       "ReferralRead": {
         "properties": {
@@ -1324,6 +5227,42 @@
         ],
         "title": "ReferralStatus"
       },
+      "ReferralStatusUpdate": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ReferralStatus"
+          },
+          "admitted_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admitted On"
+          },
+          "discharged_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discharged On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "ReferralStatusUpdate"
+      },
       "RiskEvaluateRequest": {
         "properties": {
           "child_id": {
@@ -1355,6 +5294,13 @@
             },
             "type": "array",
             "title": "Reasons"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/GuidelineSnippetRead"
+            },
+            "type": "array",
+            "title": "Citations"
           }
         },
         "type": "object",
@@ -1402,6 +5348,28 @@
           "action_code": {
             "type": "string",
             "title": "Action Code"
+          },
+          "forecast_weeks_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Weeks Low"
+          },
+          "forecast_weeks_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Weeks High"
           }
         },
         "type": "object",
@@ -1464,6 +5432,105 @@
         ],
         "title": "Role"
       },
+      "SameMinuteBulkItem": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "ward_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Id"
+          },
+          "minute_utc": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Minute Utc"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "meas_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Meas Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "minute_utc",
+          "count"
+        ],
+        "title": "SameMinuteBulkItem"
+      },
+      "ScheduledWeighingRead": {
+        "properties": {
+          "child_id": {
+            "type": "string",
+            "title": "Child Id"
+          },
+          "child_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Name"
+          },
+          "child_name_hi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Child Name Hi"
+          },
+          "age_months": {
+            "type": "number",
+            "title": "Age Months"
+          },
+          "last_measured_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Measured On"
+          },
+          "days_since_last": {
+            "type": "integer",
+            "title": "Days Since Last"
+          }
+        },
+        "type": "object",
+        "required": [
+          "child_id",
+          "age_months",
+          "days_since_last"
+        ],
+        "title": "ScheduledWeighingRead"
+      },
       "Sex": {
         "type": "string",
         "enum": [
@@ -1471,6 +5538,691 @@
           "F"
         ],
         "title": "Sex"
+      },
+      "ShrinkingHeightItem": {
+        "properties": {
+          "child_id": {
+            "type": "string",
+            "title": "Child Id"
+          },
+          "ward_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Id"
+          },
+          "prev_meas_id": {
+            "type": "string",
+            "title": "Prev Meas Id"
+          },
+          "curr_meas_id": {
+            "type": "string",
+            "title": "Curr Meas Id"
+          },
+          "prev_cm": {
+            "type": "number",
+            "title": "Prev Cm"
+          },
+          "curr_cm": {
+            "type": "number",
+            "title": "Curr Cm"
+          },
+          "delta_cm": {
+            "type": "number",
+            "title": "Delta Cm"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "child_id",
+          "prev_meas_id",
+          "curr_meas_id",
+          "prev_cm",
+          "curr_cm",
+          "delta_cm",
+          "date"
+        ],
+        "title": "ShrinkingHeightItem"
+      },
+      "SupervisorDqResponse": {
+        "properties": {
+          "same_minute_bulk": {
+            "items": {
+              "$ref": "#/components/schemas/SameMinuteBulkItem"
+            },
+            "type": "array",
+            "title": "Same Minute Bulk"
+          },
+          "shrinking_heights": {
+            "items": {
+              "$ref": "#/components/schemas/ShrinkingHeightItem"
+            },
+            "type": "array",
+            "title": "Shrinking Heights"
+          },
+          "terminal_digit_heaping": {
+            "items": {
+              "$ref": "#/components/schemas/TerminalDigitHeapingItem"
+            },
+            "type": "array",
+            "title": "Terminal Digit Heaping"
+          },
+          "total_same_minute_batches": {
+            "type": "integer",
+            "title": "Total Same Minute Batches",
+            "default": 0
+          },
+          "total_shrinking_heights": {
+            "type": "integer",
+            "title": "Total Shrinking Heights",
+            "default": 0
+          },
+          "total_heaping_flagged": {
+            "type": "integer",
+            "title": "Total Heaping Flagged",
+            "default": 0
+          },
+          "unresolved_events_count": {
+            "type": "integer",
+            "title": "Unresolved Events Count",
+            "default": 0
+          },
+          "resolved_events_count": {
+            "type": "integer",
+            "title": "Resolved Events Count",
+            "default": 0
+          },
+          "events_by_type": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Events By Type"
+          }
+        },
+        "type": "object",
+        "title": "SupervisorDqResponse"
+      },
+      "SupervisorImpactResponse": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "title": "Month"
+          },
+          "non_ranking": {
+            "type": "boolean",
+            "title": "Non Ranking",
+            "default": true
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WorkerImpactRead"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "month"
+        ],
+        "title": "SupervisorImpactResponse"
+      },
+      "SupervisorReadinessResponse": {
+        "properties": {
+          "total_awws": {
+            "type": "integer",
+            "title": "Total Awws"
+          },
+          "abhyas_completed_count": {
+            "type": "integer",
+            "title": "Abhyas Completed Count"
+          },
+          "training_completed_count": {
+            "type": "integer",
+            "title": "Training Completed Count"
+          },
+          "awws": {
+            "items": {
+              "$ref": "#/components/schemas/AwwReadinessItem"
+            },
+            "type": "array",
+            "title": "Awws"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_awws",
+          "abhyas_completed_count",
+          "training_completed_count"
+        ],
+        "title": "SupervisorReadinessResponse"
+      },
+      "SupervisorSummaryResponse": {
+        "properties": {
+          "total_children": {
+            "type": "integer",
+            "title": "Total Children"
+          },
+          "tier_counts": {
+            "$ref": "#/components/schemas/TierCounts"
+          },
+          "escalated_actions": {
+            "type": "integer",
+            "title": "Escalated Actions"
+          },
+          "unconfirmed_nrc_count": {
+            "type": "integer",
+            "title": "Unconfirmed Nrc Count"
+          },
+          "has_unconfirmed_nrc_banner": {
+            "type": "boolean",
+            "title": "Has Unconfirmed Nrc Banner"
+          },
+          "banner_msg_hi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Banner Msg Hi"
+          },
+          "unconfirmed_nrc_referrals": {
+            "items": {
+              "$ref": "#/components/schemas/ReferralRead"
+            },
+            "type": "array",
+            "title": "Unconfirmed Nrc Referrals"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_children",
+          "tier_counts",
+          "escalated_actions",
+          "unconfirmed_nrc_count",
+          "has_unconfirmed_nrc_banner"
+        ],
+        "title": "SupervisorSummaryResponse"
+      },
+      "SupervisorThrCausesResponse": {
+        "properties": {
+          "period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          },
+          "bottleneck_threshold": {
+            "type": "number",
+            "title": "Bottleneck Threshold",
+            "default": 0.25
+          },
+          "bottleneck_wards": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Bottleneck Wards"
+          },
+          "total_entitled": {
+            "type": "integer",
+            "title": "Total Entitled"
+          },
+          "total_collected": {
+            "type": "integer",
+            "title": "Total Collected"
+          },
+          "total_stockout": {
+            "type": "integer",
+            "title": "Total Stockout"
+          },
+          "total_family_absent": {
+            "type": "integer",
+            "title": "Total Family Absent"
+          },
+          "total_migrated": {
+            "type": "integer",
+            "title": "Total Migrated"
+          },
+          "total_other_missed": {
+            "type": "integer",
+            "title": "Total Other Missed"
+          },
+          "cdpo_draft_hi": {
+            "type": "string",
+            "title": "Cdpo Draft Hi"
+          },
+          "wards": {
+            "items": {
+              "$ref": "#/components/schemas/SupervisorThrWardItem"
+            },
+            "type": "array",
+            "title": "Wards"
+          },
+          "supply_reports": {
+            "items": {
+              "$ref": "#/components/schemas/SupplyReportRead"
+            },
+            "type": "array",
+            "title": "Supply Reports"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_entitled",
+          "total_collected",
+          "total_stockout",
+          "total_family_absent",
+          "total_migrated",
+          "total_other_missed",
+          "cdpo_draft_hi"
+        ],
+        "title": "SupervisorThrCausesResponse"
+      },
+      "SupervisorThrResponse": {
+        "properties": {
+          "period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          },
+          "total_entitled": {
+            "type": "integer",
+            "title": "Total Entitled"
+          },
+          "total_collected": {
+            "type": "integer",
+            "title": "Total Collected"
+          },
+          "total_stockout": {
+            "type": "integer",
+            "title": "Total Stockout"
+          },
+          "total_family_absent": {
+            "type": "integer",
+            "title": "Total Family Absent"
+          },
+          "total_migrated": {
+            "type": "integer",
+            "title": "Total Migrated"
+          },
+          "total_other_missed": {
+            "type": "integer",
+            "title": "Total Other Missed"
+          },
+          "bottleneck_wards": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Bottleneck Wards"
+          },
+          "wards": {
+            "items": {
+              "$ref": "#/components/schemas/SupervisorThrWardItem"
+            },
+            "type": "array",
+            "title": "Wards"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_entitled",
+          "total_collected",
+          "total_stockout",
+          "total_family_absent",
+          "total_migrated",
+          "total_other_missed"
+        ],
+        "title": "SupervisorThrResponse"
+      },
+      "SupervisorThrWardItem": {
+        "properties": {
+          "ward_id": {
+            "type": "string",
+            "title": "Ward Id"
+          },
+          "ward_no": {
+            "type": "integer",
+            "title": "Ward No"
+          },
+          "ward_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Name"
+          },
+          "entitled_count": {
+            "type": "integer",
+            "title": "Entitled Count"
+          },
+          "collected_count": {
+            "type": "integer",
+            "title": "Collected Count"
+          },
+          "uptake_rate": {
+            "type": "number",
+            "title": "Uptake Rate"
+          },
+          "stockout_count": {
+            "type": "integer",
+            "title": "Stockout Count"
+          },
+          "family_absent_count": {
+            "type": "integer",
+            "title": "Family Absent Count"
+          },
+          "migrated_count": {
+            "type": "integer",
+            "title": "Migrated Count"
+          },
+          "other_missed_count": {
+            "type": "integer",
+            "title": "Other Missed Count"
+          },
+          "stockout_rate": {
+            "type": "number",
+            "title": "Stockout Rate",
+            "default": 0.0
+          },
+          "is_bottleneck": {
+            "type": "boolean",
+            "title": "Is Bottleneck",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "ward_id",
+          "ward_no",
+          "entitled_count",
+          "collected_count",
+          "uptake_rate",
+          "stockout_count",
+          "family_absent_count",
+          "migrated_count",
+          "other_missed_count"
+        ],
+        "title": "SupervisorThrWardItem"
+      },
+      "SupervisorVisitWardItem": {
+        "properties": {
+          "ward_id": {
+            "type": "string",
+            "title": "Ward Id"
+          },
+          "ward_no": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward No"
+          },
+          "ward_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Name"
+          },
+          "aww_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aww User Id"
+          },
+          "total_visits": {
+            "type": "integer",
+            "title": "Total Visits"
+          },
+          "verified_count": {
+            "type": "integer",
+            "title": "Verified Count"
+          },
+          "near_count": {
+            "type": "integer",
+            "title": "Near Count"
+          },
+          "unverified_count": {
+            "type": "integer",
+            "title": "Unverified Count"
+          },
+          "verified_pct": {
+            "type": "number",
+            "title": "Verified Pct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ward_id",
+          "total_visits",
+          "verified_count",
+          "near_count",
+          "unverified_count",
+          "verified_pct"
+        ],
+        "title": "SupervisorVisitWardItem"
+      },
+      "SupervisorVisitsSummaryResponse": {
+        "properties": {
+          "total_visits": {
+            "type": "integer",
+            "title": "Total Visits"
+          },
+          "verified_count": {
+            "type": "integer",
+            "title": "Verified Count"
+          },
+          "near_count": {
+            "type": "integer",
+            "title": "Near Count"
+          },
+          "unverified_count": {
+            "type": "integer",
+            "title": "Unverified Count"
+          },
+          "verified_pct": {
+            "type": "number",
+            "title": "Verified Pct"
+          },
+          "wards": {
+            "items": {
+              "$ref": "#/components/schemas/SupervisorVisitWardItem"
+            },
+            "type": "array",
+            "title": "Wards"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_visits",
+          "verified_count",
+          "near_count",
+          "unverified_count",
+          "verified_pct"
+        ],
+        "title": "SupervisorVisitsSummaryResponse"
+      },
+      "SupplyReportCreate": {
+        "properties": {
+          "ward_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Id"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SupplyReportKind"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "client_uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Uuid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "SupplyReportCreate"
+      },
+      "SupplyReportKind": {
+        "type": "string",
+        "enum": [
+          "STOCKOUT",
+          "LATE_DELIVERY",
+          "SHORT_QUANTITY"
+        ],
+        "title": "SupplyReportKind"
+      },
+      "SupplyReportRead": {
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "title": "Report Id"
+          },
+          "ward_id": {
+            "type": "string",
+            "title": "Ward Id"
+          },
+          "month": {
+            "type": "string",
+            "title": "Month"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reported_by": {
+            "type": "string",
+            "title": "Reported By"
+          },
+          "reported_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Reported At"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "client_uuid": {
+            "type": "string",
+            "title": "Client Uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "report_id",
+          "ward_id",
+          "month",
+          "kind",
+          "reported_by",
+          "reported_at",
+          "status",
+          "client_uuid",
+          "updated_at",
+          "version"
+        ],
+        "title": "SupplyReportRead"
       },
       "SyncPullResponse": {
         "properties": {
@@ -1566,7 +6318,11 @@
               "visits",
               "asha_notes",
               "actions",
-              "referrals"
+              "referrals",
+              "vhsnd_session",
+              "supply_reports",
+              "practice_case",
+              "counselling_plays"
             ],
             "title": "Table"
           },
@@ -1614,6 +6370,145 @@
         ],
         "title": "SyncRecord"
       },
+      "TerminalDigitHeapingItem": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "ward_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Id"
+          },
+          "total_measurements": {
+            "type": "integer",
+            "title": "Total Measurements"
+          },
+          "heaped_count": {
+            "type": "integer",
+            "title": "Heaped Count"
+          },
+          "heaping_rate": {
+            "type": "number",
+            "title": "Heaping Rate"
+          },
+          "flagged": {
+            "type": "boolean",
+            "title": "Flagged"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "total_measurements",
+          "heaped_count",
+          "heaping_rate",
+          "flagged"
+        ],
+        "title": "TerminalDigitHeapingItem"
+      },
+      "ThrRead": {
+        "properties": {
+          "child_id": {
+            "type": "string",
+            "title": "Child Id"
+          },
+          "period": {
+            "type": "string",
+            "title": "Period"
+          },
+          "thr_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thr Id"
+          },
+          "ward_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Id"
+          },
+          "month_idx": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month Idx"
+          },
+          "entitled": {
+            "type": "boolean",
+            "title": "Entitled"
+          },
+          "collected": {
+            "type": "boolean",
+            "title": "Collected"
+          },
+          "collected_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collected On"
+          },
+          "packets_given": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Packets Given"
+          },
+          "miss_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Miss Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "child_id",
+          "period",
+          "entitled",
+          "collected"
+        ],
+        "title": "ThrRead"
+      },
       "Tier": {
         "type": "string",
         "enum": [
@@ -1622,6 +6517,303 @@
           "RED"
         ],
         "title": "Tier"
+      },
+      "TierCounts": {
+        "properties": {
+          "GREEN": {
+            "type": "integer",
+            "title": "Green",
+            "default": 0
+          },
+          "YELLOW": {
+            "type": "integer",
+            "title": "Yellow",
+            "default": 0
+          },
+          "RED": {
+            "type": "integer",
+            "title": "Red",
+            "default": 0
+          },
+          "UNSCORED": {
+            "type": "integer",
+            "title": "Unscored",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "TierCounts"
+      },
+      "TimelineEvent": {
+        "properties": {
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "MEASUREMENT",
+              "ATTENDANCE",
+              "THR",
+              "ILLNESS",
+              "IMMUNISATION",
+              "ASHA_NOTE",
+              "ACTION"
+            ],
+            "title": "Event Type"
+          },
+          "event_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Event Date"
+          },
+          "event_id": {
+            "type": "string",
+            "title": "Event Id"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_type",
+          "event_date",
+          "event_id",
+          "summary"
+        ],
+        "title": "TimelineEvent"
+      },
+      "TrainingModuleItem": {
+        "properties": {
+          "module": {
+            "type": "string",
+            "title": "Module"
+          },
+          "module_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Module Name"
+          },
+          "attempt": {
+            "type": "integer",
+            "title": "Attempt"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "completed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "module",
+          "attempt"
+        ],
+        "title": "TrainingModuleItem"
+      },
+      "VaccineMarkRequest": {
+        "properties": {
+          "vaccine": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Vaccine"
+          },
+          "given": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Given"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImmunisationStatus",
+            "default": "GIVEN"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ImmunisationSource",
+            "default": "CARD"
+          },
+          "client_uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Uuid"
+          },
+          "asof": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asof"
+          }
+        },
+        "type": "object",
+        "required": [
+          "vaccine"
+        ],
+        "title": "VaccineMarkRequest"
+      },
+      "VaccineScheduleItemRead": {
+        "properties": {
+          "dose_code": {
+            "type": "string",
+            "title": "Dose Code"
+          },
+          "vaccine_name": {
+            "type": "string",
+            "title": "Vaccine Name"
+          },
+          "name_hi": {
+            "type": "string",
+            "title": "Name Hi"
+          },
+          "due_age_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Age Months"
+          },
+          "due_label_hi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Label Hi"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "given_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Given Date"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "recorded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded By"
+          },
+          "imm_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imm Id"
+          },
+          "schedule_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dose_code",
+          "vaccine_name",
+          "name_hi",
+          "status"
+        ],
+        "title": "VaccineScheduleItemRead"
       },
       "ValidationError": {
         "properties": {
@@ -1655,6 +6847,361 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VhsndDueChildRead": {
+        "properties": {
+          "child_id": {
+            "type": "string",
+            "title": "Child Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "name_hi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Hi"
+          },
+          "dob": {
+            "type": "string",
+            "format": "date",
+            "title": "Dob"
+          },
+          "sex": {
+            "type": "string",
+            "title": "Sex"
+          },
+          "age_months": {
+            "type": "number",
+            "title": "Age Months"
+          },
+          "tier": {
+            "type": "string",
+            "title": "Tier",
+            "default": "GREEN"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "RED_OPEN",
+              "REMEASURE",
+              "DUE"
+            ],
+            "title": "Reason"
+          },
+          "last_weight_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Weight Kg"
+          },
+          "last_len_ht_cm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Len Ht Cm"
+          },
+          "last_muac_cm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Muac Cm"
+          },
+          "last_measured_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Measured On"
+          },
+          "z_wfh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Z Wfh"
+          }
+        },
+        "type": "object",
+        "required": [
+          "child_id",
+          "dob",
+          "sex",
+          "age_months",
+          "reason"
+        ],
+        "title": "VhsndDueChildRead"
+      },
+      "VhsndDueResponse": {
+        "properties": {
+          "ward_id": {
+            "type": "string",
+            "title": "Ward Id"
+          },
+          "asof": {
+            "type": "string",
+            "format": "date",
+            "title": "Asof"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "due_count": {
+            "type": "integer",
+            "title": "Due Count"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/VhsndDueChildRead"
+            },
+            "type": "array",
+            "title": "Children"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ward_id",
+          "asof",
+          "due_count"
+        ],
+        "title": "VhsndDueResponse"
+      },
+      "VhsndSessionCloseRequest": {
+        "properties": {
+          "n_measured": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N Measured"
+          },
+          "n_absent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N Absent"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          }
+        },
+        "type": "object",
+        "title": "VhsndSessionCloseRequest"
+      },
+      "VhsndSessionCloseResponse": {
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/VhsndSessionRead"
+          },
+          "l0_flagged_count": {
+            "type": "integer",
+            "title": "L0 Flagged Count",
+            "default": 0
+          },
+          "new_flags_count": {
+            "type": "integer",
+            "title": "New Flags Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "session"
+        ],
+        "title": "VhsndSessionCloseResponse"
+      },
+      "VhsndSessionCreate": {
+        "properties": {
+          "ward_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Id"
+          },
+          "session_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Date"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "LIVE",
+              "BACKFILL"
+            ],
+            "title": "Mode",
+            "default": "LIVE"
+          },
+          "client_uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Uuid"
+          }
+        },
+        "type": "object",
+        "title": "VhsndSessionCreate"
+      },
+      "VhsndSessionRead": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "ward_id": {
+            "type": "string",
+            "title": "Ward Id"
+          },
+          "session_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Session Date"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "n_due": {
+            "type": "integer",
+            "title": "N Due"
+          },
+          "n_measured": {
+            "type": "integer",
+            "title": "N Measured"
+          },
+          "n_absent": {
+            "type": "integer",
+            "title": "N Absent"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "client_uuid": {
+            "type": "string",
+            "title": "Client Uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "ward_id",
+          "session_date",
+          "started_at",
+          "n_due",
+          "n_measured",
+          "n_absent",
+          "mode",
+          "client_uuid",
+          "updated_at",
+          "version"
+        ],
+        "title": "VhsndSessionRead"
       },
       "VoiceExtractRequest": {
         "properties": {
@@ -1815,6 +7362,211 @@
           "thr_uptake"
         ],
         "title": "WardMetricsWeeklyRead"
+      },
+      "WardQueueResponse": {
+        "properties": {
+          "ward_id": {
+            "type": "string",
+            "title": "Ward Id"
+          },
+          "asof": {
+            "type": "string",
+            "format": "date",
+            "title": "Asof"
+          },
+          "top_actions": {
+            "items": {
+              "$ref": "#/components/schemas/QueueItemRead"
+            },
+            "type": "array",
+            "title": "Top Actions"
+          },
+          "overdue_followups": {
+            "items": {
+              "$ref": "#/components/schemas/QueueItemRead"
+            },
+            "type": "array",
+            "title": "Overdue Followups"
+          },
+          "scheduled_weighings": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduledWeighingRead"
+            },
+            "type": "array",
+            "title": "Scheduled Weighings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ward_id",
+          "asof"
+        ],
+        "title": "WardQueueResponse"
+      },
+      "WorkerImpactRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "ward_id": {
+            "type": "string",
+            "title": "Ward Id"
+          },
+          "month": {
+            "type": "string",
+            "title": "Month"
+          },
+          "children_followed": {
+            "type": "integer",
+            "title": "Children Followed",
+            "default": 0
+          },
+          "flagged_early": {
+            "type": "integer",
+            "title": "Flagged Early",
+            "default": 0
+          },
+          "improved": {
+            "type": "integer",
+            "title": "Improved",
+            "default": 0
+          },
+          "actions_closed": {
+            "type": "integer",
+            "title": "Actions Closed",
+            "default": 0
+          },
+          "actions_opened": {
+            "type": "integer",
+            "title": "Actions Opened",
+            "default": 0
+          },
+          "referrals_completed": {
+            "type": "integer",
+            "title": "Referrals Completed",
+            "default": 0
+          },
+          "visits_confirmed": {
+            "type": "integer",
+            "title": "Visits Confirmed",
+            "default": 0
+          },
+          "counselling_plays": {
+            "type": "integer",
+            "title": "Counselling Plays",
+            "default": 0
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          },
+          "verified_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified By"
+          },
+          "praise_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Praise Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ward_id",
+          "month"
+        ],
+        "title": "WorkerImpactRead"
+      },
+      "WorkerReadinessMeResponse": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "ward_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ward Id"
+          },
+          "readiness_status": {
+            "type": "string",
+            "title": "Readiness Status"
+          },
+          "encouragement_hi": {
+            "type": "string",
+            "title": "Encouragement Hi"
+          },
+          "encouragement_en": {
+            "type": "string",
+            "title": "Encouragement En"
+          },
+          "abhyas_completed": {
+            "type": "boolean",
+            "title": "Abhyas Completed"
+          },
+          "coaching_suggestions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Coaching Suggestions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id",
+          "readiness_status",
+          "encouragement_hi",
+          "encouragement_en",
+          "abhyas_completed"
+        ],
+        "title": "WorkerReadinessMeResponse"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "scheme": "bearer"
       }
     }
   }
