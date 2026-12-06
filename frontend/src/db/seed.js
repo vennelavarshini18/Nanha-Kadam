@@ -70,6 +70,7 @@ export async function loadSeedBundle({ scope = "AWW", wardId = "ward_3" } = {}) 
       }
     }
     await db.sync_queue.clear();
+    await db.meta.bulkDelete(["auth_token", "last_sync_at"]);
     await db.meta.bulkPut([
       { key: "schema_version", value: bundle.schema_version ?? schemaVersion },
       { key: "active_scope", value: bundle.scope ?? scope },

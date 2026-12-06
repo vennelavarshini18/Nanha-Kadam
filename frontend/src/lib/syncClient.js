@@ -1,4 +1,4 @@
-import { db, upsertWithConflictResolution } from "../db/dexie.js";
+import { db, resolveLastWriteWins } from "../db/dexie.js";
 import { parseHindiVoiceUtterance } from "./riskEngine.js";
 
 const SYNCABLE_TABLES = new Set([
@@ -37,10 +37,12 @@ function getDemoUserId(session) {
 }
 
 export async function getAuthToken(session) {
-  const cached = (await db.meta.get("auth_token"))?.value;
-  if (cached) return cached;
-
   const userId = getDemoUserId(session);
+  const cached = (await db.meta.get("auth_token"))?.value;
+  if (cached && typeof cached === "object" && cached.userId === userId && cached.token) {
+    return cached.token;
+  }
+
   const res = await fetch(apiUrl("/api/v1/auth/login"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -51,7 +53,7 @@ export async function getAuthToken(session) {
   }
   const data = await res.json();
   if (data?.access_token) {
-    await db.meta.put({ key: "auth_token", value: data.access_token });
+    await db.meta.put({ key: "auth_token", value: { userId, token: data.access_token } });
     return data.access_token;
   }
   throw new Error("Missing access_token");
@@ -117,7 +119,7 @@ export async function syncNow(session) {
         body: JSON.stringify({ device_id: "pwa_device_1", records }),
       });
 
-      if (pushRes.status === 401) {
+      if (pushRes.status === 401 || pushRes.status === 403) {
         await db.meta.delete("auth_token");
         token = await getAuthToken(session);
         pushRes = await fetch(apiUrl("/api/v1/sync/push"), {
@@ -159,9 +161,11 @@ export async function syncNow(session) {
     });
     if (pullRes.ok) {
       const pullData = await pullRes.json();
+      const grouped = new Map();
       for (const rec of pullData.records || []) {
         if (SYNCABLE_TABLES.has(rec.table) && rec.payload) {
-          await upsertWithConflictResolution(rec.table, {
+          if (!grouped.has(rec.table)) grouped.set(rec.table, []);
+          grouped.get(rec.table).push({
             ...rec.payload,
             client_uuid: rec.client_uuid,
             updated_at: rec.updated_at,
@@ -170,6 +174,23 @@ export async function syncNow(session) {
           });
         }
       }
+
+      if (grouped.size > 0) {
+        const touchedStores = [...grouped.keys()].map((name) => db.table(name));
+        await db.transaction("rw", touchedStores, async () => {
+          for (const [tableName, incomingList] of grouped.entries()) {
+            const tbl = db.table(tableName);
+            const uuids = incomingList.map((r) => r.client_uuid).filter(Boolean);
+            const existingRows = uuids.length > 0 ? await tbl.where("client_uuid").anyOf(uuids).toArray() : [];
+            const existingByUuid = new Map(existingRows.map((r) => [r.client_uuid, r]));
+            const winners = incomingList.map((incoming) =>
+              resolveLastWriteWins(existingByUuid.get(incoming.client_uuid), incoming),
+            );
+            await tbl.bulkPut(winners);
+          }
+        });
+      }
+
       const serverTs = pullData.server_ts || new Date().toISOString();
       await db.meta.put({ key: "last_sync_at", value: serverTs });
       return {
