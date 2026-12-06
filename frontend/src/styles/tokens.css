@@ -144,6 +144,16 @@ select:focus-visible {
   }
 }
 
+.shell.shell-supervisor {
+  max-width: 820px;
+}
+
+.tile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--space-2);
+}
+
 /* Header */
 .top-bar {
   display: flex;

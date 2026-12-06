@@ -2,8 +2,9 @@ import { useState } from "react";
 import { BookOpen, CheckCircle2, Volume2 } from "lucide-react";
 import abhyasData from "../../../content/abhyas_cases.json";
 import sunaiyeScripts from "../../../content/sunaiye_scripts.json";
+import MeraPrabhaavCard from "./MeraPrabhaavCard.jsx";
 
-export default function AbhyasView() {
+export default function AbhyasView({ evaluatedChildren = [], detailsMap = {} }) {
   const cases = abhyasData?.practice_cases || [];
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [chosenTier, setChosenTier] = useState(null);
@@ -26,6 +27,8 @@ export default function AbhyasView() {
 
   return (
     <section className="stack" style={{ paddingBottom: "84px" }} aria-labelledby="abhyas-title">
+      <MeraPrabhaavCard evaluatedChildren={evaluatedChildren} detailsMap={detailsMap} />
+
       <div className="card stack">
         <h1 id="abhyas-title" className="page-title" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
           <BookOpen size={22} aria-hidden="true" /> अभ्यास और सुनाइए

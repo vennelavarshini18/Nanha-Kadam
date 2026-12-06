@@ -8,7 +8,7 @@ const WARDS = [
   { ward_id: "ward_5", label: "वार्ड 5 (AWC_SG_05)" },
 ];
 
-export default function LoginView({ onLogin, loading }) {
+export default function LoginView({ onLogin, loading, onOpenOverview }) {
   const [role, setRole] = useState("AWW");
   const [wardId, setWardId] = useState("ward_3");
 
@@ -68,6 +68,12 @@ export default function LoginView({ onLogin, loading }) {
         <button type="submit" className="primary-btn" disabled={loading}>
           {loading ? "डेटा लोड हो रहा है..." : "शुरू करें"}
         </button>
+
+        {onOpenOverview && (
+          <button type="button" className="quiet-link-btn" onClick={onOpenOverview}>
+            नन्हा कदम के बारे में जानें
+          </button>
+        )}
       </form>
     </section>
   );

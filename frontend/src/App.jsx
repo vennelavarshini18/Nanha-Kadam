@@ -7,6 +7,7 @@ import BottomNav from "./components/BottomNav.jsx";
 import { FootprintLogo } from "./components/BrandIllustrations.jsx";
 import ChildTimeline from "./components/ChildTimeline.jsx";
 import FirstRunIntro from "./components/FirstRunIntro.jsx";
+import GrowingChildOverview from "./components/GrowingChildOverview.jsx";
 import LoginView from "./components/LoginView.jsx";
 import MeasurementForm from "./components/MeasurementForm.jsx";
 import ReferralSlip from "./components/ReferralSlip.jsx";
@@ -46,6 +47,8 @@ export default function App() {
   const [wardInfo, setWardInfo] = useState(null);
   const [evaluatedChildren, setEvaluatedChildren] = useState([]);
   const [detailsMap, setDetailsMap] = useState({});
+  const [sectorMeta, setSectorMeta] = useState({ referrals: [], thrStock: [], users: [] });
+  const [showOverview, setShowOverview] = useState(false);
   const [view, setView] = useState({ screen: "HOME", childId: null });
   const [awwTab, setAwwTab] = useState("QUEUE");
 
@@ -118,6 +121,8 @@ export default function App() {
       actions,
       visits,
       referrals,
+      thrStock,
+      users,
     ] = await Promise.all([
       db.ward.toArray(),
       db.households.toArray(),
@@ -131,7 +136,10 @@ export default function App() {
       db.actions.toArray(),
       db.visits.toArray(),
       db.referrals.toArray(),
+      db.thr_stock.toArray(),
+      db.users.toArray(),
     ]);
+    setSectorMeta({ referrals, thrStock, users });
 
     const currentWard =
       wards.find((w) => w.ward_id === activeSession.wardId) || wards[0] || null;
@@ -170,6 +178,7 @@ export default function App() {
 
         const risk = evaluateChildRisk({
           child,
+          household: hhMap[child.household_id] || null,
           measurements: cMeas,
           attendance: cAtt,
           thr: cThr,
@@ -293,8 +302,10 @@ export default function App() {
       ? `${pendingSyncCount} ${t("statusPending")}`
       : t("statusSafe");
 
+  const shellClass = session?.scope === "MUKHYA_SEVIKA" ? "shell shell-supervisor" : "shell";
+
   return (
-    <main className="shell">
+    <main className={shellClass}>
       <header className="top-bar">
         <div className="brand-lockup">
           <FootprintLogo size={30} />
@@ -338,7 +349,15 @@ export default function App() {
       )}
 
       {!session ? (
-        <LoginView onLogin={handleLogin} loading={loading} />
+        showOverview ? (
+          <GrowingChildOverview onClose={() => setShowOverview(false)} />
+        ) : (
+          <LoginView
+            onLogin={handleLogin}
+            loading={loading}
+            onOpenOverview={() => setShowOverview(true)}
+          />
+        )
       ) : view.screen === "DETAIL" && selectedDetail ? (
         <ChildTimeline
           {...selectedDetail}
@@ -392,10 +411,14 @@ export default function App() {
         <SupervisorDashboard
           evaluatedChildren={evaluatedChildren}
           detailsMap={detailsMap}
+          referrals={sectorMeta.referrals}
+          thrStock={sectorMeta.thrStock}
+          users={sectorMeta.users}
           onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
+          onRefresh={() => refreshFromDb(session)}
         />
       ) : awwTab === "ABHYAS" ? (
-        <AbhyasView />
+        <AbhyasView evaluatedChildren={evaluatedChildren} detailsMap={detailsMap} />
       ) : (
         <AwwHome
           evaluatedChildren={evaluatedChildren}
