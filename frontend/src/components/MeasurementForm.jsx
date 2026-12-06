@@ -68,6 +68,7 @@ export default function MeasurementForm({
         transcript,
         session,
         childRef: child.name_hi || child.name || "",
+        prevWeightKg: prevMeas?.weight_kg ?? null,
       });
       setVoiceDraft({ transcript, extracted, method });
     } finally {
@@ -277,6 +278,13 @@ export default function MeasurementForm({
 
     if (check.warnings.length > 0 && guardianWarnings.length === 0) {
       setGuardianWarnings(check.warnings);
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(check.warnings[0]);
+        utter.lang = lang === "en" ? "en-IN" : "hi-IN";
+        utter.rate = 0.95;
+        window.speechSynthesis.speak(utter);
+      }
       return;
     }
 

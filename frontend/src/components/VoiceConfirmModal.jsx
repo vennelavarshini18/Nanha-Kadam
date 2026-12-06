@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { AlertCircle, Check, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertCircle, Check, Volume2, X } from "lucide-react";
 import { useLang } from "../lib/i18n.js";
 
 export default function VoiceConfirmModal({
@@ -22,6 +22,27 @@ export default function VoiceConfirmModal({
   const [oedema, setOedema] = useState(Boolean(extracted?.oedema));
 
   const unclearSet = new Set(extracted?.unclear_fields || []);
+  const clarificationText = extracted?.clarification_hi || "";
+
+  function speakClarification(text) {
+    if (typeof window === "undefined" || !("speechSynthesis" in window) || !text) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = "hi-IN";
+    utter.rate = 0.95;
+    window.speechSynthesis.speak(utter);
+  }
+
+  useEffect(() => {
+    if (clarificationText) {
+      speakClarification(clarificationText);
+    }
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, [clarificationText]);
 
   const highlightStyle = (fieldName) =>
     unclearSet.has(fieldName)
@@ -45,15 +66,29 @@ export default function VoiceConfirmModal({
           </p>
         </div>
 
-        {unclearSet.size > 0 && (
-          <div className="warning-box" style={{ display: "flex", gap: "8px", alignItems: "flex-start" }}>
-            <AlertCircle size={18} style={{ flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
-            <span style={{ fontSize: "14px", fontWeight: 600 }}>
-              {tr(
-                "पीले रंग वाले मान स्पष्ट नहीं मिले — कृपया जांचें या भरें।",
-                "Highlighted fields were unclear — please verify or enter.",
-              )}
-            </span>
+        {(unclearSet.size > 0 || clarificationText) && (
+          <div className="warning-box stack" style={{ gap: "6px" }}>
+            <div style={{ display: "flex", gap: "8px", alignItems: "flex-start" }}>
+              <AlertCircle size={18} style={{ flexShrink: 0, marginTop: "2px" }} aria-hidden="true" />
+              <span style={{ fontSize: "14px", fontWeight: 600 }}>
+                {clarificationText ||
+                  tr(
+                    "पीले रंग वाले मान स्पष्ट नहीं मिले — कृपया जांचें या भरें।",
+                    "Highlighted fields were unclear — please verify or enter.",
+                  )}
+              </span>
+            </div>
+            {clarificationText && (
+              <button
+                type="button"
+                className="text-link-btn"
+                style={{ alignSelf: "flex-start", paddingLeft: 0, display: "inline-flex", alignItems: "center", gap: "4px" }}
+                onClick={() => speakClarification(clarificationText)}
+              >
+                <Volume2 size={14} aria-hidden="true" />
+                <span>{tr("दोबारा सुनें (TTS)", "Replay Prompt")}</span>
+              </button>
+            )}
           </div>
         )}
 

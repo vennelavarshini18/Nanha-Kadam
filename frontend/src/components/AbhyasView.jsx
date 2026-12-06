@@ -93,7 +93,13 @@ const SCRIPT_EN = {
   },
 };
 
-export default function AbhyasView({ evaluatedChildren = [], detailsMap = {} }) {
+export default function AbhyasView({
+  evaluatedChildren = [],
+  detailsMap = {},
+  wardInfo = null,
+  session = null,
+  asof = "2026-10-15",
+}) {
   const { lang, tr } = useLang();
   const cases = abhyasData?.practice_cases || [];
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -135,7 +141,13 @@ export default function AbhyasView({ evaluatedChildren = [], detailsMap = {} }) 
         </span>
       </div>
 
-      <MeraPrabhaavCard evaluatedChildren={evaluatedChildren} detailsMap={detailsMap} />
+      <MeraPrabhaavCard
+        evaluatedChildren={evaluatedChildren}
+        detailsMap={detailsMap}
+        wardInfo={wardInfo}
+        session={session}
+        asof={asof}
+      />
 
       <div className="card stack">
         <h1 id="abhyas-title" className="page-title" style={{ display: "flex", alignItems: "center", gap: "8px" }}>

@@ -1,4 +1,6 @@
-import { RefreshCw, UserCheck, X } from "lucide-react";
+import { useState } from "react";
+import { RefreshCw, Shield, UserCheck, X } from "lucide-react";
+import { getAllFeatureFlags, setFeatureFlags } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
 
 export default function SettingsSheet({
@@ -8,13 +10,46 @@ export default function SettingsSheet({
   highContrast,
   onToggleContrast,
   hasSession,
+  userId = null,
   loading,
   onDemoReset,
   onSwitchRole,
+  onFeaturesChanged = null,
   onClose,
 }) {
-  const { lang, setLang, t } = useLang();
+  const { lang, setLang, t, tr } = useLang();
+  const [flagVersion, setFlagVersion] = useState(0);
+  const [newPin, setNewPin] = useState("");
+  const [pinMsg, setPinMsg] = useState("");
   if (!open) return null;
+
+  const flags = getAllFeatureFlags();
+
+  function togglePart3Flag(key) {
+    setFeatureFlags({ [key]: !flags[key] });
+    setFlagVersion((v) => v + 1);
+    onFeaturesChanged?.();
+  }
+
+  function handleSaveLocalPin(e) {
+    e.preventDefault();
+    const cleaned = newPin.trim();
+    if (!/^\d{4,6}$/.test(cleaned)) {
+      setPinMsg(tr("पिन 4–6 अंकों का होना चाहिए।", "PIN must be 4–6 digits."));
+      return;
+    }
+    try {
+      const uid = userId || window.localStorage.getItem("nk_user_id") || "usr_aww_3";
+      const raw = window.localStorage.getItem("nk_local_pins");
+      const pins = raw ? JSON.parse(raw) : {};
+      pins[uid] = cleaned;
+      window.localStorage.setItem("nk_local_pins", JSON.stringify(pins));
+      setNewPin("");
+      setPinMsg(tr("✓ ऑफ़लाइन लॉगिन पिन अपडेट हो गया", "✓ Offline login PIN updated"));
+    } catch {
+      setPinMsg(tr("पिन सहेजने में समस्या आई।", "Could not save PIN."));
+    }
+  }
 
   return (
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title">
@@ -79,6 +114,51 @@ export default function SettingsSheet({
 
         {hasSession && (
           <div className="stack" style={{ marginTop: "4px" }}>
+            <div className="action-box stack" style={{ gap: "6px" }} data-flag-v={flagVersion}>
+              <strong style={{ fontSize: "13px", display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                <Shield size={15} aria-hidden="true" />
+                <span>{tr("डेमो / AI प्रीव्यू फ़ीचर", "Preview Flags (Part 2/3)")}</span>
+              </strong>
+              {[
+                { key: "poochhiye", label: tr("पूछिए IYCF गाइडबुक (F18)", "Poochhiye Q&A (F18)") },
+                { key: "kalman_growth", label: tr("कालमन वृद्धि फ़िल्टर", "Kalman Growth Filter") },
+                { key: "cluster_agent", label: tr("क्लस्टर कोपायलट (F1)", "Cluster Copilot (F1)") },
+                { key: "muac_band", label: tr("MUAC रंग पट्टी (F17)", "MUAC Colour Band (F17)") },
+              ].map((item) => (
+                <label key={item.key} className="checkbox-row" style={{ fontSize: "13px" }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(flags[item.key])}
+                    onChange={() => togglePart3Flag(item.key)}
+                  />
+                  <span>{item.label}</span>
+                </label>
+              ))}
+            </div>
+
+            <form onSubmit={handleSaveLocalPin} className="row-between" style={{ gap: "6px", flexWrap: "wrap" }}>
+              <input
+                type="password"
+                inputMode="numeric"
+                className="plain-input"
+                style={{ flex: 1, minWidth: "120px" }}
+                value={newPin}
+                onChange={(e) => {
+                  setNewPin(e.target.value);
+                  setPinMsg("");
+                }}
+                placeholder={tr("नया लॉगिन पिन (4-6 अंक)", "New PIN (4-6 digits)")}
+              />
+              <button type="submit" className="secondary-btn" style={{ width: "auto" }}>
+                {tr("पिन बदलें", "Change PIN")}
+              </button>
+              {pinMsg && (
+                <span className="muted" style={{ width: "100%", fontSize: "12px" }}>
+                  {pinMsg}
+                </span>
+              )}
+            </form>
+
             <button
               type="button"
               className="secondary-btn row-between"

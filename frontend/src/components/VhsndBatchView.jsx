@@ -4,6 +4,7 @@ import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { useLang } from "../lib/i18n.js";
 import {
   ageDaysFromDob,
+  ageMonthsFromDob,
   estimateApproxWfhZ,
   evaluateChildRisk,
   validateMeasurementPlausibility,
@@ -41,6 +42,8 @@ export default function VhsndBatchView({
   const [statusChip, setStatusChip] = useState("");
   const [saving, setSaving] = useState(false);
   const [closedSummary, setClosedSummary] = useState(null);
+  const [walkInQuery, setWalkInQuery] = useState("");
+  const [pinnedChildId, setPinnedChildId] = useState(null);
 
   const dueList = useMemo(
     () =>
@@ -61,7 +64,41 @@ export default function VhsndBatchView({
     [dueList.length, weighedIds.size, absentIds.size],
   );
 
-  const currentSlot = dueList[0] || null;
+  const walkInResults = useMemo(() => {
+    const q = walkInQuery.trim().toLowerCase();
+    if (!q) return [];
+    const doneSet = new Set([...weighedIds, ...absentIds]);
+    return (children || [])
+      .filter((c) => !c.deleted_at && !c.is_practice && !doneSet.has(c.child_id))
+      .filter((c) => {
+        const hi = (c.name_hi || "").toLowerCase();
+        const en = (c.name || "").toLowerCase();
+        return hi.includes(q) || en.includes(q);
+      })
+      .slice(0, 5);
+  }, [walkInQuery, children, weighedIds, absentIds]);
+
+  const currentSlot = useMemo(() => {
+    if (pinnedChildId) {
+      const inDue = dueList.find((s) => s.child.child_id === pinnedChildId);
+      if (inDue) return inDue;
+      const walkChild = (children || []).find((c) => c.child_id === pinnedChildId);
+      if (walkChild) {
+        const childMeas = (measurements || [])
+          .filter((m) => m.child_id === walkChild.child_id && !m.deleted_at)
+          .sort((a, b) => String(b.date || b.measured_at || "").localeCompare(String(a.date || a.measured_at || "")));
+        const lastMeas = childMeas[0] || null;
+        return {
+          child: walkChild,
+          tier: lastMeas?.tier || "GREEN",
+          reason: "WALKIN",
+          lastMeas,
+          ageMonths: lastMeas?.age_months ?? ageMonthsFromDob(walkChild.dob, asof),
+        };
+      }
+    }
+    return dueList[0] || null;
+  }, [pinnedChildId, dueList, children, measurements, asof]);
 
   useEffect(() => {
     let cancelled = false;
@@ -143,6 +180,8 @@ export default function VhsndBatchView({
     setErrors([]);
     setWarnings([]);
     setPendingOverride(false);
+    setPinnedChildId(null);
+    setWalkInQuery("");
   }
 
   async function handleSaveChild(e) {
@@ -174,6 +213,15 @@ export default function VhsndBatchView({
       setErrors([]);
       setWarnings(l0.warnings);
       setPendingOverride(true);
+      if (typeof window !== "undefined" && "speechSynthesis" in window && prevMeas?.weight_kg != null) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(
+          `वजन स्पष्ट नहीं है (पिछला वजन ${prevMeas.weight_kg} किलो था), कृपया वजन दोबारा जांचें।`,
+        );
+        utter.lang = "hi-IN";
+        utter.rate = 0.95;
+        window.speechSynthesis.speak(utter);
+      }
       return;
     }
 
@@ -364,6 +412,39 @@ export default function VhsndBatchView({
           <span className="info-pill">{tr("अनुपस्थित:", "Absent:")} {absentIds.size}</span>
           <span className="info-pill">{tr("शेष:", "Remaining:")} {dueList.length}</span>
         </div>
+        {!showSummary && !closedSummary && (
+          <div className="stack" style={{ gap: "6px" }}>
+            <input
+              type="search"
+              className="plain-input"
+              value={walkInQuery}
+              onChange={(e) => setWalkInQuery(e.target.value)}
+              placeholder={tr("वॉक-इन बच्चा खोजें (नाम लिखें)...", "Search walk-in child by name...")}
+              aria-label={tr("वॉक-इन बच्चा खोजें", "Search walk-in child")}
+            />
+            {walkInResults.length > 0 && (
+              <div className="pill-row" style={{ gap: "6px", flexWrap: "wrap" }}>
+                {walkInResults.map((c) => (
+                  <button
+                    key={c.child_id}
+                    type="button"
+                    className="secondary-btn"
+                    style={{ width: "auto", padding: "6px 10px", fontSize: "12px" }}
+                    onClick={() => {
+                      setPinnedChildId(c.child_id);
+                      setWalkInQuery("");
+                      setErrors([]);
+                      setWarnings([]);
+                      setPendingOverride(false);
+                    }}
+                  >
+                    + {pickName(c)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {showSummary || !currentSlot || closedSummary ? (
@@ -407,9 +488,18 @@ export default function VhsndBatchView({
                 ? tr("लाल प्राथमिकता", "RED Priority")
                 : currentSlot.reason === "REMEASURE"
                 ? tr("पुनः माप", "Re-measure")
+                : currentSlot.reason === "WALKIN"
+                ? tr("वॉक-इन", "Walk-in")
                 : tr("नियत", "Due")}
             </span>
           </div>
+
+          <p className="muted" style={{ fontSize: "12px" }}>
+            {tr(
+              "ऑफ़लाइन सुरक्षित: तराजू से वजन पढ़कर दर्ज करें — असामान्य अंतर पर हिंदी में पुष्टि सुनाई देगी।",
+              "Works offline: enter weight/length — implausible jumps trigger a Hindi voice prompt.",
+            )}
+          </p>
 
           {currentSlot.lastMeas && (
             <p className="muted">

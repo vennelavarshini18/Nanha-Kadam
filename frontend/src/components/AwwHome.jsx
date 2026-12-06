@@ -15,6 +15,7 @@ import { isFeatureEnabled } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
 import { evaluateChildRisk, TIER_ORDER } from "../lib/riskEngine.js";
 import { apiUrl, getAuthToken } from "../lib/syncClient.js";
+import PoochhiyeModal from "./PoochhiyeModal.jsx";
 import { TierBadge } from "../ui/Primitives.jsx";
 
 const TIER_UI = {
@@ -105,6 +106,8 @@ export default function AwwHome({
   const readinessEnabled = isFeatureEnabled("readiness");
   const thrViewEnabled = isFeatureEnabled("thr_view");
   const lethargyEnabled = isFeatureEnabled("lethargy");
+  const poochhiyeEnabled = isFeatureEnabled("poochhiye");
+  const [poochhiyeOpen, setPoochhiyeOpen] = useState(false);
   const [myReadiness, setMyReadiness] = useState(null);
   const [activityByChild, setActivityByChild] = useState({});
   const [dangerPromptMsg, setDangerPromptMsg] = useState("");
@@ -721,6 +724,17 @@ export default function AwwHome({
           </button>
         )}
 
+        {poochhiyeEnabled && (
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={() => setPoochhiyeOpen(true)}
+            style={{ width: "100%", borderColor: "var(--brand-primary)", color: "var(--brand-primary)", fontWeight: 700 }}
+          >
+            {tr("पूछिए — पोषण गाइडबुक (IYCF Q&A)", "Ask Poochhiye — Grounded Guidebook")}
+          </button>
+        )}
+
         {thrViewEnabled && (
           <div className="stack" style={{ gap: "8px" }}>
             <button
@@ -764,6 +778,12 @@ export default function AwwHome({
         >
           {tr(`सभी बच्चे देखें (${evaluatedChildren.length})`, `View All Children (${evaluatedChildren.length})`)}
         </button>
+
+        <PoochhiyeModal
+          open={poochhiyeOpen}
+          session={session}
+          onClose={() => setPoochhiyeOpen(false)}
+        />
       </section>
     );
   }
