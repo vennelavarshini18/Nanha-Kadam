@@ -12,6 +12,7 @@
   "forecast": true,
   "lethargy": true,
   "replay": true,
+  "kalman_growth": true,
   "whatif": false,
   "foods": false,
   "route": false,

@@ -46,6 +46,7 @@ export default function SupervisorDashboard({
   thrStock = [],
   users = [],
   session = null,
+  asof = "2026-10-15",
   onSelectChild,
   onRefresh,
 }) {
@@ -264,9 +265,31 @@ export default function SupervisorDashboard({
       const thrStockout = stockoutWards.has(g.wardId) || g.wardId === "ward_3";
       const aww = awwByWard[g.wardId];
       const awwTrained = aww ? aww.training_status === "COMPLETED" || Boolean(aww.abhyas_completed) : g.wardId !== "ward_5";
-      return { ...g, driftPct, clusterFlag, thrStockout, awwTrained, aww };
+      const asofStr = String(asof || "2026-10-15").slice(0, 10);
+      const repeatLethargyCount = g.items.filter(({ child }) => {
+        const att = detailsMap[child.child_id]?.attendance || [];
+        const distinctDays = new Set(
+          att
+            .filter((a) => !a.deleted_at && a.lethargic && String(a.date || "").slice(0, 10) <= asofStr)
+            .map((a) => String(a.date).slice(0, 10)),
+        );
+        return distinctDays.size >= 3;
+      }).length;
+      const dangerSignCount = g.items.filter(({ risk }) =>
+        (risk.l2Flags || []).includes("DANGER_SIGN"),
+      ).length;
+      return {
+        ...g,
+        driftPct,
+        clusterFlag,
+        thrStockout,
+        awwTrained,
+        aww,
+        repeatLethargyCount,
+        dangerSignCount,
+      };
     });
-  }, [evaluatedChildren, thrStock, users, WARD_LABELS]);
+  }, [evaluatedChildren, detailsMap, thrStock, users, asof, WARD_LABELS]);
 
   const dqIssues = useMemo(() => {
     const shrinking = [];
@@ -623,6 +646,27 @@ export default function SupervisorDashboard({
                   </span>
                 )}
               </div>
+
+              {(activeWard.repeatLethargyCount > 0 || activeWard.dangerSignCount > 0) && (
+                <div className="pill-row" style={{ gap: "6px", flexWrap: "wrap" }}>
+                  {activeWard.repeatLethargyCount > 0 && (
+                    <span className="tier-inline tier-inline-YELLOW">
+                      {tr(
+                        `लगातार सुस्ती (3+ दिन): ${activeWard.repeatLethargyCount} बच्चे`,
+                        `Repeated lethargy (3+ days): ${activeWard.repeatLethargyCount} child(ren)`,
+                      )}
+                    </span>
+                  )}
+                  {activeWard.dangerSignCount > 0 && (
+                    <span className="tier-inline tier-inline-RED">
+                      {tr(
+                        `खतरे का संकेत (सुस्त): ${activeWard.dangerSignCount}`,
+                        `Danger sign (lethargy): ${activeWard.dangerSignCount}`,
+                      )}
+                    </span>
+                  )}
+                </div>
+              )}
 
               <div className="timeline-list">
                 {activeWard.items

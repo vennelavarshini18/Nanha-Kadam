@@ -33,11 +33,12 @@ export default function MeasurementForm({
   prevMeas,
   isOnline = navigator.onLine,
   session = null,
+  asof = "2026-10-15",
   onSaved,
   onCancel,
 }) {
   const { lang, tr, pickName } = useLang();
-  const ageMonths = ageMonthsFromDob(child.dob);
+  const ageMonths = ageMonthsFromDob(child.dob, asof);
   const isUnder24m = ageMonths < 24;
   const muacEligible = ageMonths >= 6;
 
@@ -132,7 +133,7 @@ export default function MeasurementForm({
         muacEligible && muacCm !== "" ? Number(Number(muacCm).toFixed(1)) : null;
 
       const nowIso = new Date().toISOString();
-      const today = nowIso.slice(0, 10);
+      const today = asof || nowIso.slice(0, 10);
       const measId = createId(ID_PREFIXES.measurements);
       const meta = buildSyncMeta({ updated_at: nowIso });
       const ageDays = ageDaysFromDob(child.dob, today);

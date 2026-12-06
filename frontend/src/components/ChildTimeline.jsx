@@ -162,6 +162,12 @@ export default function ChildTimeline({
             </strong>
             <p className="muted" style={{ marginTop: "2px", fontSize: "12px" }}>
               {tr("अनुमान, गारंटी नहीं", "Estimate, not a guarantee")}
+              {risk.kalman
+                ? ` · ${tr("फ़िल्टर्ड WHZ", "Filtered WHZ")} ${Number(risk.kalman.z_filtered).toFixed(2)}`
+                : ""}
+              {risk.p30Interval && risk.tier !== "GREEN"
+                ? ` · ${tr("90% विश्वसनीय सीमा", "90% Conformal CI")}: ${Math.round(risk.p30Interval.low * 100)}–${Math.round(risk.p30Interval.high * 100)}%`
+                : ""}
             </p>
           </div>
         )}
