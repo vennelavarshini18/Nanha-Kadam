@@ -23,6 +23,7 @@ export default function VhsndBatchView({
   asof = "2026-10-15",
   readOnly = false,
   onBack,
+  backLabel = null,
   onRefresh,
 }) {
   const { lang, tr, pickName } = useLang();
@@ -399,7 +400,7 @@ export default function VhsndBatchView({
       <div className="row-between">
         <button type="button" className="secondary-btn" onClick={onBack} style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
           <ArrowLeft size={18} aria-hidden="true" />
-          <span>{tr("वापस", "Back")}</span>
+          <span>{backLabel || tr("वापस", "Back")}</span>
         </button>
         {!showSummary && !closedSummary && (
           <button type="button" className="secondary-btn" onClick={() => setShowSummary(true)}>

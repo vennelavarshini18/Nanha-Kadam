@@ -45,10 +45,13 @@ export default function ChildTimeline({
   asof = "2026-10-15",
   readOnly = false,
   onBack,
+  backLabel = null,
   onOpenMeasure,
   onOpenAction,
   onOpenReferral,
   onRefresh,
+  linkedMother = null,
+  onOpenMother = null,
 }) {
   const { lang, tr, pickName } = useLang();
   const vaccinesEnabled = isVaccinesEnabled();
@@ -159,8 +162,20 @@ export default function ChildTimeline({
           style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
         >
           <ArrowLeft size={18} aria-hidden="true" />
-          <span>{tr("वापस", "Back")}</span>
+          <span>{backLabel || tr("वापस", "Back")}</span>
         </button>
+        {linkedMother && onOpenMother && (
+          <button
+            type="button"
+            onClick={() => onOpenMother(linkedMother.id)}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#F3E8FA] border border-[#C084FC] text-[#5E3A73] text-xs font-bold px-3.5 py-2 cursor-pointer hover:bg-[#E9D5FF] transition"
+          >
+            <span>
+              {tr("माँ प्रोफ़ाइल:", "Mother Profile:")}{" "}
+              {lang === "hi" && linkedMother.name_hi ? linkedMother.name_hi : linkedMother.name}
+            </span>
+          </button>
+        )}
       </div>
 
       <article className={`hero-card hero-accent-${risk.tier}`}>

@@ -514,3 +514,74 @@ class MaternalBeneficiary(Base):
     reason_hi: Mapped[str] = mapped_column(Text, nullable=False)
     anc_pnc_status: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     thr_status: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+
+
+class LactatingMother(SyncMixin, Base):
+    __tablename__ = "lactating_mothers"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    name_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    delivery_date: Mapped[str] = mapped_column(String(32), nullable=False)
+    postpartum_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    delivery_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    delivery_place: Mapped[str] = mapped_column(String(24), nullable=False)
+    linked_child_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    linked_child_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    linked_child_age_months: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+    hb_g_dl: Mapped[float] = mapped_column(Float, nullable=False)
+    weight_kg: Mapped[float] = mapped_column(Float, nullable=False)
+    maternal_muac_cm: Mapped[float] = mapped_column(Float, nullable=False)
+    bp_systolic: Mapped[int] = mapped_column(Integer, nullable=False)
+    bp_diastolic: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    pnc_visits: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+    early_initiation_1hr: Mapped[str] = mapped_column(String(8), nullable=False, default="Yes")
+    ebf_status: Mapped[str] = mapped_column(String(24), nullable=False, default="Active")
+    lactation_issues: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+
+    postpartum_ifa_adherent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    postpartum_calcium_adherent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    thr_status: Mapped[str] = mapped_column(String(16), nullable=False, default="Received")
+    extra_meal_hydration_counselled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    danger_signs: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+
+class PregnantWoman(SyncMixin, Base):
+    __tablename__ = "pregnant_women"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    name_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    age: Mapped[int] = mapped_column(Integer, nullable=False)
+    height_cm: Mapped[float] = mapped_column(Float, nullable=False)
+    lmp_date: Mapped[str] = mapped_column(String(32), nullable=False)
+    edd_date: Mapped[str] = mapped_column(String(32), nullable=False)
+    gestational_weeks: Mapped[int] = mapped_column(Integer, nullable=False)
+    trimester: Mapped[str] = mapped_column(String(8), nullable=False)
+    hrp_flags: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+
+    weight_history: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    monthly_weight_gain_kg: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    hb_g_dl: Mapped[float] = mapped_column(Float, nullable=False)
+    bp_systolic: Mapped[int] = mapped_column(Integer, nullable=False)
+    bp_diastolic: Mapped[int] = mapped_column(Integer, nullable=False)
+    blood_sugar_mg_dl: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+
+    anc_visits: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    td_vaccine: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+    ifa_tablets_received: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    ifa_adherent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    calcium_adherent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    thr_status: Mapped[str] = mapped_column(String(16), nullable=False, default="Received")
+
+    danger_signs: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+    delivery_hospital: Mapped[str] = mapped_column(String(120), nullable=False)
+    emergency_transport: Mapped[str] = mapped_column(String(32), nullable=False, default="108")
+    asha_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    asha_phone: Mapped[str] = mapped_column(String(32), nullable=False)

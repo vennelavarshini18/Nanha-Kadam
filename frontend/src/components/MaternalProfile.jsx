@@ -19,7 +19,7 @@ const TIER_BADGE = {
   },
 };
 
-export default function MaternalProfile({ beneficiary, wardLabel, onBack }) {
+export default function MaternalProfile({ beneficiary, wardLabel, onBack, backLabel = null }) {
   const { lang, tr } = useLang();
   if (!beneficiary) return null;
 
@@ -54,7 +54,7 @@ export default function MaternalProfile({ beneficiary, wardLabel, onBack }) {
           onClick={onBack}
         >
           <ArrowLeft size={18} aria-hidden="true" />
-          <span>{tr("← लाभार्थी श्रेणियाँ", "← Back to Beneficiaries")}</span>
+          <span>{backLabel || tr("लाभार्थी पर वापस", "Back to Beneficiaries")}</span>
         </button>
       </div>
 

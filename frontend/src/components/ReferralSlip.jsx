@@ -11,6 +11,7 @@ export default function ReferralSlip({
   referrals = [],
   readOnly = false,
   onBack,
+  backLabel = null,
   onSaved,
 }) {
   const { lang, tr, pickName } = useLang();
@@ -128,7 +129,7 @@ export default function ReferralSlip({
           style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
         >
           <ArrowLeft size={18} aria-hidden="true" />
-          <span>{tr("वापस", "Back")}</span>
+          <span>{backLabel || tr("वापस", "Back")}</span>
         </button>
       </div>
 

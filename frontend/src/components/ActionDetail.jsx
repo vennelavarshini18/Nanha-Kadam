@@ -45,6 +45,7 @@ export default function ActionDetail({
   session = null,
   readOnly = false,
   onBack,
+  backLabel = null,
   onOpenMeasure,
   onOpenReferral,
   onUpdated,
@@ -195,7 +196,7 @@ export default function ActionDetail({
           style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
         >
           <ArrowLeft size={18} aria-hidden="true" />
-          <span>{tr("वापस", "Back")}</span>
+          <span>{backLabel || tr("वापस", "Back")}</span>
         </button>
       </div>
 

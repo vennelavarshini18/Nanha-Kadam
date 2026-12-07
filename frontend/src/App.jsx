@@ -10,9 +10,11 @@ import ChildTimeline from "./components/ChildTimeline.jsx";
 import FirstRunIntro from "./components/FirstRunIntro.jsx";
 import GrowingChildOverview from "./components/GrowingChildOverview.jsx";
 import LandingPage from "./components/LandingPage.jsx";
+import LactatingMotherDetail from "./components/LactatingMotherDetail.jsx";
 import LoginView from "./components/LoginView.jsx";
 import MaternalProfile from "./components/MaternalProfile.jsx";
 import MeasurementForm from "./components/MeasurementForm.jsx";
+import PregnantWomanDetail from "./components/PregnantWomanDetail.jsx";
 import ReferralSlip from "./components/ReferralSlip.jsx";
 import SettingsSheet from "./components/SettingsSheet.jsx";
 import SupervisorDashboard from "./components/SupervisorDashboard.jsx";
@@ -23,6 +25,9 @@ import { loadSeedBundle, resetDemoData } from "./db/seed.js";
 import { isFeatureEnabled } from "./lib/features.js";
 import { LanguageProvider, useLang } from "./lib/i18n.js";
 import { evaluateChildRisk, TIER_ORDER } from "./lib/riskEngine.js";
+import { loadLactatingMothers, saveLactatingMothers } from "./lib/lactatingMothers.js";
+import { getOriginLabel, popNavSnapshot, pushNavSnapshot } from "./lib/navigation.js";
+import { loadPregnantWomen, savePregnantWomen } from "./lib/pregnantWomen.js";
 import {
   buildReplayDates,
   fetchReplayFrames,
@@ -120,8 +125,43 @@ function AppInner() {
   const lastFetchedReplayKeyRef = useRef("");
   const [showOverview, setShowOverview] = useState(false);
   const [showCredentialLogin, setShowCredentialLogin] = useState(false);
-  const [view, setView] = useState({ screen: "HOME", childId: null });
+  const [view, setView] = useState({ screen: "HOME", childId: null, womanId: null, motherId: null });
+  const [pregnantWomen, setPregnantWomen] = useState(() => loadPregnantWomen());
+  const [lactatingMothers, setLactatingMothers] = useState(() => loadLactatingMothers());
+
+  const handleUpdatePregnantWoman = useCallback((updated) => {
+    setPregnantWomen((prev) => {
+      const next = prev.map((w) => (w.id === updated.id ? updated : w));
+      savePregnantWomen(next);
+      return next;
+    });
+  }, []);
+
+  const selectedPregnantWoman = useMemo(
+    () => (view.womanId ? pregnantWomen.find((w) => w.id === view.womanId) || null : null),
+    [pregnantWomen, view.womanId],
+  );
+
+  const handleUpdateLactatingMother = useCallback((updated) => {
+    setLactatingMothers((prev) => {
+      const next = prev.map((m) => (m.id === updated.id ? updated : m));
+      saveLactatingMothers(next);
+      return next;
+    });
+  }, []);
+
+  const selectedLactatingMother = useMemo(
+    () => (view.motherId ? lactatingMothers.find((m) => m.id === view.motherId) || null : null),
+    [lactatingMothers, view.motherId],
+  );
   const [awwTab, setAwwTab] = useState("QUEUE");
+  const [awwHomeState, setAwwHomeState] = useState({
+    selectedCategory: null,
+    allFilter: "ALL",
+    homeVisitFilter: "ALL",
+    searchQuery: "",
+  });
+  const [navStack, setNavStack] = useState([]);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutAiOpen, setAboutAiOpen] = useState(false);
@@ -151,19 +191,54 @@ function AppInner() {
   const effectiveAsof = isReplayActive ? replayDates[replayWeekIdx] || realAsof : realAsof;
 
   const navigateTo = useCallback(
-    (nextView) => {
+    (nextView, meta = {}) => {
       if (isReplayActive && (nextView?.screen === "MEASURE" || nextView?.screen === "VHSND")) {
         return;
       }
+      const nextStack =
+        nextView?.screen === "HOME"
+          ? []
+          : pushNavSnapshot(navStack, {
+              view,
+              awwTab,
+              awwHomeState,
+              sessionScope: session?.scope,
+              ...meta,
+            });
+      setNavStack(nextStack);
       setView(nextView);
       try {
-        window.history.pushState({ view: nextView }, "");
+        window.history.pushState(
+          { view: nextView, awwTab, awwHomeState, navStack: nextStack },
+          "",
+        );
       } catch {
         // Ignore history errors
       }
     },
-    [isReplayActive],
+    [isReplayActive, navStack, view, awwTab, awwHomeState, session?.scope],
   );
+
+  const navigateBack = useCallback(() => {
+    const { previous, nextStack } = popNavSnapshot(navStack);
+    const targetView = previous?.view || { screen: "HOME", childId: null, womanId: null, motherId: null };
+    const targetTab = previous?.awwTab ?? awwTab;
+    const targetHomeState = previous?.awwHomeState ?? awwHomeState;
+
+    setNavStack(nextStack);
+    setView(targetView);
+    if (previous?.awwTab !== undefined) setAwwTab(targetTab);
+    if (previous?.awwHomeState !== undefined) setAwwHomeState(targetHomeState);
+
+    try {
+      window.history.replaceState(
+        { view: targetView, awwTab: targetTab, awwHomeState: targetHomeState, navStack: nextStack },
+        "",
+      );
+    } catch {
+      // Ignore history errors
+    }
+  }, [navStack, awwTab, awwHomeState]);
 
   useEffect(() => {
     const onPopState = (event) => {
@@ -177,8 +252,12 @@ function AppInner() {
       }
       if (event.state?.view) {
         setView(event.state.view);
+        if (event.state.awwTab !== undefined) setAwwTab(event.state.awwTab);
+        if (event.state.awwHomeState !== undefined) setAwwHomeState(event.state.awwHomeState);
+        if (Array.isArray(event.state.navStack)) setNavStack(event.state.navStack);
       } else {
-        setView({ screen: "HOME", childId: null });
+        setNavStack([]);
+        setView({ screen: "HOME", childId: null, womanId: null, motherId: null });
       }
     };
     window.addEventListener("popstate", onPopState);
@@ -852,14 +931,87 @@ function AppInner() {
           session={session}
           asof={appAsof}
           readOnly={isReplayActive}
-          onBack={() => navigateTo({ screen: "HOME", childId: null })}
+          backLabel={(() => {
+            const o = getOriginLabel(
+              navStack[navStack.length - 1] || {
+                view: { screen: "HOME" },
+                awwTab,
+                awwHomeState,
+                sessionScope: session?.scope,
+              },
+            );
+            return tr(o.hi, o.en);
+          })()}
+          onBack={navigateBack}
           onRefresh={() => refreshAndSync(session)}
         />
       ) : view.screen === "MATERNAL_PROFILE" && view.maternalId ? (
         <MaternalProfile
           beneficiary={maternalBeneficiaries.find((m) => m.id === view.maternalId) || null}
           wardLabel={wardInfo ? (lang === "en" ? wardInfo.name : wardInfo.name_hi || wardInfo.name) : session?.wardId}
-          onBack={() => navigateTo({ screen: "HOME", childId: null })}
+          backLabel={(() => {
+            const o = getOriginLabel(
+              navStack[navStack.length - 1] || {
+                view: { screen: "HOME" },
+                awwTab,
+                awwHomeState,
+                sessionScope: session?.scope,
+              },
+            );
+            return tr(o.hi, o.en);
+          })()}
+          onBack={navigateBack}
+        />
+      ) : view.screen === "PREGNANT_DETAIL" && selectedPregnantWoman ? (
+        <PregnantWomanDetail
+          woman={selectedPregnantWoman}
+          readOnly={isReplayActive}
+          onUpdate={handleUpdatePregnantWoman}
+          backLabel={(() => {
+            const o = getOriginLabel(
+              navStack[navStack.length - 1] || {
+                view: { screen: "HOME" },
+                awwTab,
+                awwHomeState,
+                sessionScope: session?.scope,
+              },
+            );
+            return tr(o.hi, o.en);
+          })()}
+          onBack={navigateBack}
+        />
+      ) : view.screen === "LACTATING_DETAIL" && selectedLactatingMother ? (
+        <LactatingMotherDetail
+          mother={selectedLactatingMother}
+          linkedChild={
+            (selectedLactatingMother.linked_child_id &&
+              evaluatedChildren.find((c) => c.child.child_id === selectedLactatingMother.linked_child_id)) ||
+            evaluatedChildren.find((c) => c.risk.ageMonths < 6) ||
+            null
+          }
+          readOnly={isReplayActive}
+          onSelectChild={(childId) =>
+            navigateTo(
+              { screen: "DETAIL", childId, motherId: null },
+              {
+                subjectNameEn: selectedLactatingMother.name,
+                subjectNameHi: selectedLactatingMother.name_hi || selectedLactatingMother.name,
+              },
+            )
+          }
+          onUpdate={handleUpdateLactatingMother}
+          backLabel={(() => {
+            const o = getOriginLabel(
+              navStack[navStack.length - 1] || {
+                view: { screen: "HOME" },
+                awwTab,
+                awwHomeState,
+                sessionScope: session?.scope,
+              },
+            );
+            return tr(o.hi, o.en);
+          })()}
+          onBack={navigateBack}
         />
       ) : view.screen === "DETAIL" && selectedDetail ? (
         <ChildTimeline
@@ -867,11 +1019,59 @@ function AppInner() {
           session={session}
           asof={appAsof}
           readOnly={isReplayActive}
-          onBack={() => navigateTo({ screen: "HOME", childId: null })}
-          onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
-          onOpenAction={(childId) => navigateTo({ screen: "ACTION", childId })}
-          onOpenReferral={(childId) => navigateTo({ screen: "REFERRAL", childId })}
+          backLabel={(() => {
+            const o = getOriginLabel(
+              navStack[navStack.length - 1] || {
+                view: { screen: "HOME" },
+                awwTab,
+                awwHomeState,
+                sessionScope: session?.scope,
+              },
+            );
+            return tr(o.hi, o.en);
+          })()}
+          onBack={navigateBack}
+          onOpenMeasure={(childId) =>
+            navigateTo(
+              { screen: "MEASURE", childId },
+              {
+                subjectNameEn: selectedDetail.child.name,
+                subjectNameHi: selectedDetail.child.name_hi || selectedDetail.child.name,
+              },
+            )
+          }
+          onOpenAction={(childId) =>
+            navigateTo(
+              { screen: "ACTION", childId },
+              {
+                subjectNameEn: selectedDetail.child.name,
+                subjectNameHi: selectedDetail.child.name_hi || selectedDetail.child.name,
+              },
+            )
+          }
+          onOpenReferral={(childId) =>
+            navigateTo(
+              { screen: "REFERRAL", childId },
+              {
+                subjectNameEn: selectedDetail.child.name,
+                subjectNameHi: selectedDetail.child.name_hi || selectedDetail.child.name,
+              },
+            )
+          }
           onRefresh={() => refreshAndSync(session)}
+          linkedMother={
+            lactatingMothers.find((m) => m.linked_child_id === selectedDetail.child.child_id) ||
+            (selectedDetail.risk?.ageMonths < 6 ? lactatingMothers[0] : null)
+          }
+          onOpenMother={(motherId) =>
+            navigateTo(
+              { screen: "LACTATING_DETAIL", childId: null, motherId },
+              {
+                subjectNameEn: selectedDetail.child.name,
+                subjectNameHi: selectedDetail.child.name_hi || selectedDetail.child.name,
+              },
+            )
+          }
         />
       ) : view.screen === "ACTION" && selectedDetail ? (
         <ActionDetail
@@ -882,7 +1082,18 @@ function AppInner() {
           counsellingPlays={selectedDetail.counsellingPlays}
           session={session}
           readOnly={isReplayActive}
-          onBack={() => navigateTo({ screen: "DETAIL", childId: selectedDetail.child.child_id })}
+          backLabel={(() => {
+            const o = getOriginLabel(
+              navStack[navStack.length - 1] || {
+                view: { screen: "HOME" },
+                awwTab,
+                awwHomeState,
+                sessionScope: session?.scope,
+              },
+            );
+            return tr(o.hi, o.en);
+          })()}
+          onBack={navigateBack}
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
           onOpenReferral={(childId) => navigateTo({ screen: "REFERRAL", childId })}
           onUpdated={() => refreshAndSync(session)}
@@ -895,7 +1106,18 @@ function AppInner() {
           risk={selectedDetail.risk}
           referrals={selectedDetail.referrals}
           readOnly={isReplayActive}
-          onBack={() => navigateTo({ screen: "DETAIL", childId: selectedDetail.child.child_id })}
+          backLabel={(() => {
+            const o = getOriginLabel(
+              navStack[navStack.length - 1] || {
+                view: { screen: "HOME" },
+                awwTab,
+                awwHomeState,
+                sessionScope: session?.scope,
+              },
+            );
+            return tr(o.hi, o.en);
+          })()}
+          onBack={navigateBack}
           onSaved={() => refreshAndSync(session)}
         />
       ) : view.screen === "MEASURE" && selectedDetail && !isReplayActive ? (
@@ -906,10 +1128,21 @@ function AppInner() {
           session={session}
           asof={appAsof}
           readOnly={isReplayActive}
-          onCancel={() => navigateTo({ screen: "DETAIL", childId: selectedDetail.child.child_id })}
+          backLabel={(() => {
+            const o = getOriginLabel(
+              navStack[navStack.length - 1] || {
+                view: { screen: "HOME" },
+                awwTab,
+                awwHomeState,
+                sessionScope: session?.scope,
+              },
+            );
+            return tr(o.hi, o.en);
+          })()}
+          onCancel={navigateBack}
           onSaved={async () => {
             await refreshAndSync(session);
-            navigateTo({ screen: "HOME", childId: null });
+            navigateBack();
           }}
         />
       ) : session.scope === "MUKHYA_SEVIKA" ? (
@@ -945,9 +1178,18 @@ function AppInner() {
           asof={appAsof}
           readOnly={isReplayActive}
           activeTab={awwTab}
-          onTabChange={setAwwTab}
+          onTabChange={(nextTab) => {
+            setAwwHomeState((s) => ({ ...s, selectedCategory: null }));
+            setAwwTab(nextTab);
+          }}
+          navState={awwHomeState}
+          onNavStateChange={setAwwHomeState}
           onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
           onSelectMaternal={(maternalId) => navigateTo({ screen: "MATERNAL_PROFILE", childId: null, maternalId })}
+          pregnantWomen={pregnantWomen}
+          onSelectPregnantWoman={(womanId) => navigateTo({ screen: "PREGNANT_DETAIL", childId: null, womanId, motherId: null })}
+          lactatingMothers={lactatingMothers}
+          onSelectLactatingMother={(motherId) => navigateTo({ screen: "LACTATING_DETAIL", childId: null, motherId })}
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
           onOpenReferral={(childId) => navigateTo({ screen: "REFERRAL", childId })}
           onStartVhsnd={isFeatureEnabled("vhsnd") && !isReplayActive ? () => navigateTo({ screen: "VHSND", childId: null }) : null}
@@ -960,8 +1202,9 @@ function AppInner() {
         <BottomNav
           activeTab={awwTab}
           onChange={(nextTab) => {
-            navigateTo({ screen: "HOME", childId: null });
+            navigateTo({ screen: "HOME", childId: null, womanId: null, motherId: null });
             setShowOverview(false);
+            setAwwHomeState((s) => ({ ...s, selectedCategory: null }));
             setAwwTab(nextTab);
           }}
           onVoiceClick={handleQuickVoiceMeasure}

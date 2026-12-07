@@ -2799,3 +2799,73 @@ def get_ward_beneficiaries(
         "children_count": children_count,
         "total_count": len(maternal_rows) + children_count,
     }
+
+
+@api_router.get("/lactating-mothers")
+def list_lactating_mothers_endpoint() -> list[dict[str, Any]]:
+    """List all Lactating Mothers with computed postpartum triage status."""
+    from app.services.lactating_mothers import list_lactating_mothers
+
+    return list_lactating_mothers()
+
+
+@api_router.get("/lactating-mothers/{mother_id}")
+def get_lactating_mother_endpoint(mother_id: str) -> dict[str, Any]:
+    """Get a single Lactating Mother profile."""
+    from app.services.lactating_mothers import get_lactating_mother
+
+    row = get_lactating_mother(mother_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Lactating mother not found")
+    return row
+
+
+@api_router.patch("/lactating-mothers/{mother_id}")
+def update_lactating_mother_endpoint(
+    mother_id: str,
+    payload: dict[str, Any] = Body(...),
+) -> dict[str, Any]:
+    """Update vitals, PNC visits, breastfeeding support, nutrition, or danger signs."""
+    from app.schemas.lactating_mothers import LactatingMotherUpdate
+    from app.services.lactating_mothers import update_lactating_mother
+
+    validated = LactatingMotherUpdate(**payload)
+    row = update_lactating_mother(mother_id, validated.model_dump(exclude_none=True))
+    if not row:
+        raise HTTPException(status_code=404, detail="Lactating mother not found")
+    return row
+
+
+@api_router.get("/pregnant-women")
+def list_pregnant_women_endpoint() -> list[dict[str, Any]]:
+    """List all Pregnant Women beneficiaries with computed triage status."""
+    from app.services.pregnant_women import list_pregnant_women
+
+    return list_pregnant_women()
+
+
+@api_router.get("/pregnant-women/{woman_id}")
+def get_pregnant_woman_endpoint(woman_id: str) -> dict[str, Any]:
+    """Get a single Pregnant Woman beneficiary profile."""
+    from app.services.pregnant_women import get_pregnant_woman
+
+    row = get_pregnant_woman(woman_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Pregnant woman not found")
+    return row
+
+
+@api_router.patch("/pregnant-women/{woman_id}")
+def update_pregnant_woman_endpoint(
+    woman_id: str,
+    payload: dict[str, Any] = Body(...),
+) -> dict[str, Any]:
+    """Update vitals, ANC/Td status, nutrition, danger signs, or birth preparedness."""
+    from app.schemas.pregnant_women import PregnantWomanUpdate
+    from app.services.pregnant_women import update_pregnant_woman
+
+    validated = PregnantWomanUpdate(**payload)
+    row = update_pregnant_woman(woman_id, validated.model_dump(exclude_none=True))
+    if not row:
+        raise HTTPException(status_code=404, detail="Pregnant woman not found")
+    return row

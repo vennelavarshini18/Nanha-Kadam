@@ -37,6 +37,7 @@ export default function MeasurementForm({
   readOnly = false,
   onSaved,
   onCancel,
+  backLabel = null,
 }) {
   const { lang, tr, pickName } = useLang();
   const ageMonths = ageMonthsFromDob(child.dob, asof);
@@ -321,7 +322,7 @@ export default function MeasurementForm({
           style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
         >
           <ArrowLeft size={18} aria-hidden="true" />
-          <span>{tr("रद्द करें", "Cancel")}</span>
+          <span>{backLabel || tr("रद्द करें", "Cancel")}</span>
         </button>
         <span className="info-pill">
           {pickName(child)} ({ageMonths} {tr("माह", "mo")})

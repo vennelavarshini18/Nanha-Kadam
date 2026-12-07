@@ -23,6 +23,8 @@ import {
   normalizeTier,
 } from "../lib/homeVisits.js";
 import { useLang } from "../lib/i18n.js";
+import { filterAndSortLactatingMothers, SEED_LACTATING_MOTHERS } from "../lib/lactatingMothers.js";
+import { filterAndSortPregnantWomen, SEED_PREGNANT_WOMEN } from "../lib/pregnantWomen.js";
 import { evaluateChildRisk, TIER_ORDER } from "../lib/riskEngine.js";
 import { planHomeVisitRoute } from "../lib/stretchFeatures.js";
 import { apiUrl, getAuthToken } from "../lib/syncClient.js";
@@ -126,17 +128,52 @@ export default function AwwHome({
   onTabChange,
   onSelectChild,
   onSelectMaternal = null,
+  pregnantWomen = SEED_PREGNANT_WOMEN,
+  onSelectPregnantWoman = null,
+  lactatingMothers = SEED_LACTATING_MOTHERS,
+  onSelectLactatingMother = null,
   onOpenMeasure,
   onOpenReferral = null,
   onStartVhsnd = null,
   onRefresh,
+  navState = null,
+  onNavStateChange = null,
 }) {
   const { lang, tr, pickName } = useLang();
   const [localTab, setLocalTab] = useState("QUEUE");
   const tab = activeTab ?? localTab;
   const setTab = onTabChange ?? setLocalTab;
-  const [selectedCategory, setSelectedCategory] = useState(null);
+  const [localSelectedCategory, setLocalSelectedCategory] = useState(null);
+  const [localAllFilter, setLocalAllFilter] = useState("ALL");
+  const [localHomeVisitFilter, setLocalHomeVisitFilter] = useState("ALL");
+  const [localSearchQuery, setLocalSearchQuery] = useState("");
   const [registerBanner, setRegisterBanner] = useState(false);
+
+  const selectedCategory = navState ? navState.selectedCategory : localSelectedCategory;
+  const allFilter = navState ? navState.allFilter : localAllFilter;
+  const homeVisitFilter = navState ? navState.homeVisitFilter : localHomeVisitFilter;
+  const searchQuery = navState ? navState.searchQuery : localSearchQuery;
+
+  const updateNavField = (field, val) => {
+    if (onNavStateChange) {
+      onNavStateChange((prev) => ({
+        ...prev,
+        [field]: typeof val === "function" ? val(prev[field]) : val,
+      }));
+    } else if (field === "selectedCategory") {
+      setLocalSelectedCategory(val);
+    } else if (field === "allFilter") {
+      setLocalAllFilter(val);
+    } else if (field === "homeVisitFilter") {
+      setLocalHomeVisitFilter(val);
+    } else if (field === "searchQuery") {
+      setLocalSearchQuery(val);
+    }
+  };
+  const setSelectedCategory = (v) => updateNavField("selectedCategory", v);
+  const setAllFilter = (v) => updateNavField("allFilter", v);
+  const setHomeVisitFilter = (v) => updateNavField("homeVisitFilter", v);
+  const setSearchQuery = (v) => updateNavField("searchQuery", v);
 
   const readinessEnabled = isFeatureEnabled("readiness");
   const thrViewEnabled = isFeatureEnabled("thr_view");
@@ -155,13 +192,6 @@ export default function AwwHome({
   const [absentIds, setAbsentIds] = useState(() => new Set());
   const [rollSaving, setRollSaving] = useState(false);
   const [rollSavedMsg, setRollSavedMsg] = useState("");
-  const [allFilter, setAllFilter] = useState("ALL");
-  const [searchQuery, setSearchQuery] = useState("");
-
-  useEffect(() => {
-    setSelectedCategory(null);
-    setRegisterBanner(false);
-  }, [tab]);
 
   useEffect(() => {
     if (!readinessEnabled || typeof navigator === "undefined" || !navigator.onLine) return;
@@ -185,7 +215,6 @@ export default function AwwHome({
       cancelled = true;
     };
   }, [readinessEnabled, wardInfo?.ward_id, session]);
-  const [homeVisitFilter, setHomeVisitFilter] = useState("ALL");
 
   const todayIso = String(asof || "2026-10-15").slice(0, 10);
   const todayDisplay = useMemo(
@@ -1289,7 +1318,13 @@ export default function AwwHome({
     },
   ].map((cat) => {
     const items = unifiedBeneficiaries.filter(cat.predicate);
-    return { ...cat, items, count: items.length };
+    const count =
+      cat.key === "pregnant"
+        ? pregnantWomen.length
+        : cat.key === "lactating"
+          ? lactatingMothers.length
+          : items.length;
+    return { ...cat, items, count };
   });
 
   const totalBeneficiariesCount = categoryDefs.reduce((sum, c) => sum + c.count, 0);
@@ -1297,6 +1332,18 @@ export default function AwwHome({
   const activeCategoryDef = selectedCategory
     ? categoryDefs.find((c) => c.key === selectedCategory) || null
     : null;
+
+  const isPregnantCategory = selectedCategory === "pregnant";
+  const displayedPregnantList = useMemo(
+    () => (isPregnantCategory ? filterAndSortPregnantWomen(pregnantWomen, allFilter, searchQuery) : []),
+    [isPregnantCategory, pregnantWomen, allFilter, searchQuery],
+  );
+
+  const isLactatingCategory = selectedCategory === "lactating";
+  const displayedLactatingList = useMemo(
+    () => (isLactatingCategory ? filterAndSortLactatingMothers(lactatingMothers, allFilter, searchQuery) : []),
+    [isLactatingCategory, lactatingMothers, allFilter, searchQuery],
+  );
 
   const baseListForTab = activeCategoryDef ? activeCategoryDef.items : unifiedBeneficiaries;
   const qLower = searchQuery.trim().toLowerCase();
@@ -1326,7 +1373,13 @@ export default function AwwHome({
               {tr("← लाभार्थी श्रेणियाँ", "← Back to Beneficiaries")}
             </button>
             <h1 id="list-title" className="page-title">
-              {activeCategoryDef.title} ({displayedList.length})
+              {activeCategoryDef.title} (
+              {isPregnantCategory
+                ? displayedPregnantList.length
+                : isLactatingCategory
+                  ? displayedLactatingList.length
+                  : displayedList.length}
+              )
             </h1>
           </div>
           <button
@@ -1412,10 +1465,18 @@ export default function AwwHome({
         <input
           type="search"
           className="plain-input"
-          placeholder={tr("लाभार्थी या बच्चे का नाम खोजें...", "Search beneficiary or child name...")}
+          placeholder={
+            isLactatingCategory || selectedCategory === "pregnant"
+              ? tr("माँ का नाम खोजें...", "Search mother's name...")
+              : tr("लाभार्थी या बच्चे का नाम खोजें...", "Search beneficiary or child name...")
+          }
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          aria-label={tr("लाभार्थी या बच्चे का नाम खोजें", "Search beneficiary or child name")}
+          aria-label={
+            isLactatingCategory || selectedCategory === "pregnant"
+              ? tr("माँ का नाम खोजें", "Search mother's name")
+              : tr("लाभार्थी या बच्चे का नाम खोजें", "Search beneficiary or child name")
+          }
         />
         <div className="segmented-bar" role="tablist" aria-label={tr("स्थिति फ़िल्टर", "Status filter")}>
           {[
@@ -1438,7 +1499,77 @@ export default function AwwHome({
         </div>
       </div>
 
-      {displayedList.length === 0 ? (
+      {isPregnantCategory ? (
+        displayedPregnantList.length === 0 ? (
+          <div className="card" style={{ textAlign: "center", padding: "32px 16px" }}>
+            <p className="reason-text">{tr("कोई गर्भवती महिला नहीं मिली।", "No pregnant women found.")}</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {displayedPregnantList.map(({ woman, triage }) => (
+              <button
+                key={woman.id}
+                type="button"
+                className="w-full text-left rounded-2xl bg-white border border-[#E8DDD5] p-3.5 shadow-xs hover:border-[#7C5295] transition flex items-center gap-3 cursor-pointer"
+                onClick={() => onSelectPregnantWoman?.(woman.id)}
+              >
+                <span className="nk-avatar-illus" aria-hidden="true">
+                  <img src="/illustrations/pregnant-woman.png" alt="" />
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="row-between">
+                    <strong className="text-[15.5px] text-[#2B2129] truncate">
+                      {lang === "hi" && woman.name_hi ? woman.name_hi : woman.name}
+                    </strong>
+                    <span className="pill-row" style={{ gap: "6px" }}>
+                      <TierIndicator tier={triage.tier} />
+                    </span>
+                  </span>
+                  <span className="muted reason-clamp-2 text-xs mt-1">
+                    {lang === "en" ? triage.previewEn : triage.previewHi}
+                  </span>
+                </span>
+                <ChevronRight size={18} color="#6E626A" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        )
+      ) : isLactatingCategory ? (
+        displayedLactatingList.length === 0 ? (
+          <div className="card" style={{ textAlign: "center", padding: "32px 16px" }}>
+            <p className="reason-text">{tr("कोई स्तनपान कराने वाली माता नहीं मिली।", "No lactating mothers found.")}</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {displayedLactatingList.map(({ mother, triage }) => (
+              <button
+                key={mother.id}
+                type="button"
+                className="w-full text-left rounded-2xl bg-white border border-[#E8DDD5] p-3.5 shadow-xs hover:border-[#7C5295] transition flex items-center gap-3 cursor-pointer"
+                onClick={() => onSelectLactatingMother?.(mother.id)}
+              >
+                <span className="nk-avatar-illus" aria-hidden="true">
+                  <img src="/illustrations/mother-infant.png" alt="" />
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="row-between">
+                    <strong className="text-[15.5px] text-[#2B2129] truncate">
+                      {lang === "hi" && mother.name_hi ? mother.name_hi : mother.name}
+                    </strong>
+                    <span className="pill-row" style={{ gap: "6px" }}>
+                      <TierIndicator tier={triage.tier} />
+                    </span>
+                  </span>
+                  <span className="muted reason-clamp-2 text-xs mt-1">
+                    {lang === "en" ? triage.previewEn : triage.previewHi}
+                  </span>
+                </span>
+                <ChevronRight size={18} color="#6E626A" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        )
+      ) : displayedList.length === 0 ? (
         <div className="card" style={{ textAlign: "center", padding: "32px 16px" }}>
           <p className="reason-text">{tr("कोई लाभार्थी नहीं मिला।", "No beneficiaries found.")}</p>
         </div>
