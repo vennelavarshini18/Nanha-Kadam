@@ -44,10 +44,12 @@ export function SurfaceCard({
 }
 
 export function TierBadge({ tier = "GREEN", label, Icon = null, solid = false }) {
-  const palette = SEMANTIC_TINTS[tier] || SEMANTIC_TINTS.GREEN;
+  const norm = String(tier || "GREEN").trim().toUpperCase();
+  const palette = SEMANTIC_TINTS[norm] || SEMANTIC_TINTS.GREEN;
   return (
     <span
       className="nk-tier-badge"
+      data-tier={norm}
       style={
         solid
           ? {

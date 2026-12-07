@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Award, BookOpen, CheckCircle2, HelpCircle, Play, RotateCcw, Volume2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Award, BookOpen, CheckCircle2, HelpCircle, Play, RotateCcw, Square, Volume2 } from "lucide-react";
 import sunaiyeScripts from "../../../content/sunaiye_scripts.json";
 import {
   ABHYAS_CASES,
@@ -9,6 +9,7 @@ import {
   submitAbhyasCaseAttempt,
 } from "../lib/abhyas.js";
 import { useLang } from "../lib/i18n.js";
+import { createSpeechToggleController } from "../lib/speechToggle.js";
 import MeraPrabhaavCard from "./MeraPrabhaavCard.jsx";
 
 export default function AbhyasView({
@@ -33,6 +34,18 @@ export default function AbhyasView({
   const [hintLevelByCase, setHintLevelByCase] = useState({});
   const [evalResult, setEvalResult] = useState(null);
   const [speakingId, setSpeakingId] = useState(null);
+  const speechControllerRef = useRef(null);
+  if (!speechControllerRef.current) {
+    speechControllerRef.current = createSpeechToggleController({
+      onStateChange: (nextId) => setSpeakingId(nextId),
+    });
+  }
+
+  useEffect(() => {
+    return () => {
+      speechControllerRef.current?.stop();
+    };
+  }, []);
   const [resetting, setResetting] = useState(false);
 
   const activeCase = ABHYAS_CASES[selectedIdx] || ABHYAS_CASES[0];
@@ -86,15 +99,7 @@ export default function AbhyasView({
   const activeHintLevel = hintLevelByCase[activeCase.case_id] || 0;
 
   function speakText(scriptId, text) {
-    if (!("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "hi-IN";
-    utter.rate = 0.92;
-    utter.onend = () => setSpeakingId(null);
-    utter.onerror = () => setSpeakingId(null);
-    setSpeakingId(scriptId);
-    window.speechSynthesis.speak(utter);
+    return speechControllerRef.current.toggle(scriptId, text);
   }
 
   function buildAnswersPayload() {
@@ -380,15 +385,28 @@ export default function AbhyasView({
                 <button
                   type="button"
                   className="secondary-btn"
+                  aria-pressed={speakingId === selectedScriptId}
                   style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
                   onClick={() => {
                     const sc = sunaiyeScripts.find((s) => s.script_id === selectedScriptId);
-                    if (sc) speakText(sc.script_id, sc.script_hi);
-                    setAudioPlayed(true);
+                    if (sc) {
+                      const started = speakText(sc.script_id, sc.script_hi);
+                      if (started) setAudioPlayed(true);
+                    }
                   }}
                 >
-                  <Play size={15} aria-hidden="true" />
-                  <span>{audioPlayed ? tr("ऑडियो चलाया गया ✓", "Audio Played ✓") : tr("▶ ऑडियो सुनें", "▶ Play Audio")}</span>
+                  {speakingId === selectedScriptId ? (
+                    <Square size={15} aria-hidden="true" />
+                  ) : (
+                    <Play size={15} aria-hidden="true" />
+                  )}
+                  <span>
+                    {speakingId === selectedScriptId
+                      ? tr("रोकें", "Stop")
+                      : audioPlayed
+                      ? tr("ऑडियो चलाया गया ✓", "Audio Played ✓")
+                      : tr("▶ ऑडियो सुनें", "▶ Play Audio")}
+                  </span>
                 </button>
               )}
             </div>
@@ -510,11 +528,16 @@ export default function AbhyasView({
                 <button
                   type="button"
                   className="secondary-btn"
+                  aria-pressed={speakingId === sc.script_id}
                   style={{ width: "auto", padding: "6px 10px", display: "inline-flex", alignItems: "center", gap: "4px" }}
                   onClick={() => speakText(sc.script_id, sc.script_hi)}
                 >
-                  <Volume2 size={15} aria-hidden="true" />
-                  <span>{speakingId === sc.script_id ? tr("बोल रहा है...", "Speaking...") : tr("सुनें", "Listen")}</span>
+                  {speakingId === sc.script_id ? (
+                    <Square size={15} aria-hidden="true" />
+                  ) : (
+                    <Volume2 size={15} aria-hidden="true" />
+                  )}
+                  <span>{speakingId === sc.script_id ? tr("रोकें", "Stop") : tr("सुनें", "Listen")}</span>
                 </button>
               </div>
               <p className="muted" style={{ color: "var(--text-high-contrast)" }}>

@@ -13,6 +13,11 @@ import {
 } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { isFeatureEnabled } from "../lib/features.js";
+import {
+  filterAndSortHomeVisits,
+  getHomeVisitCounts,
+  normalizeTier,
+} from "../lib/homeVisits.js";
 import { useLang } from "../lib/i18n.js";
 import { evaluateChildRisk, TIER_ORDER } from "../lib/riskEngine.js";
 import { planHomeVisitRoute } from "../lib/stretchFeatures.js";
@@ -49,10 +54,11 @@ function getHeroActionLabel(risk, tr) {
 
 function TierIndicator({ tier, forcePill = false }) {
   const { lang } = useLang();
-  const info = TIER_UI[tier] || TIER_UI.GREEN;
+  const normTier = normalizeTier(tier);
+  const info = TIER_UI[normTier] || TIER_UI.GREEN;
   const label = lang === "en" ? info.label_en : info.label_hi;
   const Icon = info.Icon;
-  return <TierBadge tier={tier} label={label} Icon={Icon} solid={forcePill && tier === "RED"} />;
+  return <TierBadge tier={normTier} label={label} Icon={Icon} solid={forcePill && normTier === "RED"} />;
 }
 
 function ForecastChip({ risk, tr, compact = true }) {
@@ -164,6 +170,7 @@ export default function AwwHome({
   const [rollSaving, setRollSaving] = useState(false);
   const [rollSavedMsg, setRollSavedMsg] = useState("");
   const [allFilter, setAllFilter] = useState("ALL");
+  const [homeVisitFilter, setHomeVisitFilter] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
 
   const todayIso = String(asof || "2026-10-15").slice(0, 10);
@@ -203,10 +210,17 @@ export default function AwwHome({
   }, [topThree, detailsMap, todayIso]);
 
   const homeVisitList = useMemo(() => {
-    return evaluatedChildren
-      .filter((item) => item.risk.ageMode === "HOME_VISIT")
-      .sort((a, b) => TIER_ORDER[a.risk.tier] - TIER_ORDER[b.risk.tier]);
+    return filterAndSortHomeVisits(evaluatedChildren, { tierFilter: "ALL" });
   }, [evaluatedChildren]);
+
+  const homeVisitCounts = useMemo(
+    () => getHomeVisitCounts(homeVisitList),
+    [homeVisitList],
+  );
+
+  const filteredHomeVisits = useMemo(() => {
+    return filterAndSortHomeVisits(homeVisitList, { tierFilter: homeVisitFilter });
+  }, [homeVisitList, homeVisitFilter]);
 
   const plannedRoute = useMemo(() => {
     if (!routeEnabled || !routeOpen || homeVisitList.length === 0) return null;
@@ -230,13 +244,16 @@ export default function AwwHome({
     const q = searchQuery.trim().toLowerCase();
     return [...evaluatedChildren]
       .filter((item) => {
-        if (allFilter !== "ALL" && item.risk.tier !== allFilter) return false;
+        if (allFilter !== "ALL" && normalizeTier(item.risk.tier) !== allFilter) return false;
         if (!q) return true;
         const nameHi = (item.child.name_hi || "").toLowerCase();
         const nameEn = (item.child.name || "").toLowerCase();
         return nameHi.includes(q) || nameEn.includes(q);
       })
-      .sort((a, b) => TIER_ORDER[a.risk.tier] - TIER_ORDER[b.risk.tier]);
+      .sort(
+        (a, b) =>
+          TIER_ORDER[normalizeTier(a.risk.tier)] - TIER_ORDER[normalizeTier(b.risk.tier)],
+      );
   }, [evaluatedChildren, allFilter, searchQuery]);
 
   function getMissedMealDays(childId) {
@@ -993,15 +1010,37 @@ export default function AwwHome({
           </div>
         )}
 
-        {homeVisitList.length === 0 ? (
+        <div className="segmented-bar" role="tablist" aria-label={tr("गृह भ्रमण स्थिति फ़िल्टर", "Home visit level filter")}>
+          {[
+            { id: "ALL", label: tr(`सभी (${homeVisitCounts.ALL})`, `All (${homeVisitCounts.ALL})`) },
+            { id: "RED", label: tr(`तुरंत (${homeVisitCounts.RED})`, `Urgent (${homeVisitCounts.RED})`) },
+            { id: "YELLOW", label: tr(`ध्यान दें (${homeVisitCounts.YELLOW})`, `Watch (${homeVisitCounts.YELLOW})`) },
+            { id: "GREEN", label: tr(`ठीक है (${homeVisitCounts.GREEN})`, `Healthy (${homeVisitCounts.GREEN})`) },
+          ].map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              role="tab"
+              aria-selected={homeVisitFilter === f.id}
+              className={`seg-btn ${homeVisitFilter === f.id ? "active" : ""}`}
+              onClick={() => setHomeVisitFilter(f.id)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        {filteredHomeVisits.length === 0 ? (
           <div className="card" style={{ textAlign: "center", padding: "32px 16px" }}>
             <p className="reason-text">
-              {tr("अभी कोई गृह भ्रमण बाकी नहीं है।", "No home visits pending right now.")}
+              {homeVisitList.length === 0
+                ? tr("अभी कोई गृह भ्रमण बाकी नहीं है।", "No home visits pending right now.")
+                : tr("इस श्रेणी में कोई गृह भ्रमण नहीं है।", "No home visits in this level.")}
             </p>
           </div>
         ) : (
           <div className="grouped-list">
-            {homeVisitList.map(({ child, risk }) => (
+            {filteredHomeVisits.map(({ child, risk }) => (
               <button
                 key={child.child_id}
                 type="button"
@@ -1057,8 +1096,8 @@ export default function AwwHome({
           {[
             { id: "ALL", label: tr("सभी", "All") },
             { id: "RED", label: tr("तुरंत", "Urgent") },
-            { id: "YELLOW", label: tr("सलाह", "Watch") },
-            { id: "GREEN", label: tr("ठीक", "OK") },
+            { id: "YELLOW", label: tr("ध्यान दें", "Watch") },
+            { id: "GREEN", label: tr("ठीक है", "Healthy") },
           ].map((f) => (
             <button
               key={f.id}
