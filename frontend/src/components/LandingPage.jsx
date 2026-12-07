@@ -65,7 +65,7 @@ export default function LandingPage({
       <header className="nk-land-nav">
         <div className="nk-container nk-land-nav-inner">
           <div className="nk-land-brand">
-            <FootprintLogo size={34} color="#223030" />
+            <FootprintLogo size={36} />
             <div>
               <strong className="nk-land-title">
                 {tr("नन्हा कदम", "Nanha Kadam")}
@@ -300,7 +300,7 @@ export default function LandingPage({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
             <div className="space-y-2">
               <div className="flex items-center gap-3">
-                <FootprintLogo size={30} color="#BBA58F" />
+                <FootprintLogo size={32} />
                 <span className="text-lg font-bold text-[#EFEFE9]">
                   {tr("नन्हा कदम • Nanha Kadam", "Nanha Kadam • नन्हा कदम")}
                 </span>

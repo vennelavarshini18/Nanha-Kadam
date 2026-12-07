@@ -565,8 +565,8 @@ function AppInner() {
     <main className={shellClass}>
       {!isLandingScreen && (
         <header className="top-bar">
-        <div className="brand-lockup">
-          <FootprintLogo size={30} />
+        <div className="brand-lockup flex items-center gap-3">
+          <FootprintLogo size={46} className="shrink-0" />
           <div className="brand-block">
             <strong className="brand-title">{tr("नन्हा कदम", "Nanha Kadam")}</strong>
             <span className="brand-sub">
