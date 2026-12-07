@@ -11,6 +11,43 @@ import {
 import { useLang } from "../lib/i18n.js";
 import MeraPrabhaavCard from "./MeraPrabhaavCard.jsx";
 
+const SCRIPT_EN = {
+  SUN_01_EBF_0_6M: {
+    title_en: "First 6 Months: Exclusive Breastfeeding",
+    key_takeaway_en: "Only breast milk for the first 6 months — no water, ghutti, or top milk at all.",
+    script_en:
+      "Namaste sister, your baby is under six months old. Only breast milk for the first 6 months — no water, ghutti, or top milk at all. Feed at least 8 to 10 times day and night.",
+  },
+  SUN_02_COMP_FEED_6_8M: {
+    title_en: "Completing 6 Months: Starting Complementary Foods",
+    key_takeaway_en:
+      "Start thick mashed complementary foods as soon as 6 months are completed, adding half a spoon of ghee/oil.",
+    script_en:
+      "Congratulations sister, your baby has completed six months. Start thick mashed complementary foods as soon as 6 months are completed, adding half a spoon of ghee or oil, and continue breastfeeding.",
+  },
+  SUN_03_DIARRHOEA_FEEDING: {
+    title_en: "Nutrition & ORS During and After Diarrhoea",
+    key_takeaway_en:
+      "Give ORS + Zinc for 14 days during diarrhoea, do not stop milk or food, and feed one extra meal daily during recovery.",
+    script_en:
+      "Sister, give ORS + Zinc for 14 days during diarrhoea, do not stop milk or food, and feed one extra meal daily for two weeks during recovery.",
+  },
+  SUN_04_HANDWASH_WATER: {
+    title_en: "Preventing Illness with Clean Hands & Safe Water",
+    key_takeaway_en:
+      "Wash hands with soap before feeding the child and give only covered, clean drinking water.",
+    script_en:
+      "Sister, wash hands with soap before feeding the child and before cooking, and give only covered, clean drinking water to prevent infections.",
+  },
+  SUN_05_NRC_COUNSELLING: {
+    title_en: "NRC Admission: Essential for Child's Life & Health",
+    key_takeaway_en:
+      "NRC provides free medical treatment, specialized therapeutic nutrition, and full boarding/food support for the mother.",
+    script_en:
+      "Sister, do not worry — NRC provides free medical treatment, specialized therapeutic nutrition, and full boarding and food support for the mother along with wage compensation.",
+  },
+};
+
 export default function AbhyasView({
   evaluatedChildren = [],
   detailsMap = {},
@@ -85,11 +122,11 @@ export default function AbhyasView({
   const activeCaseAttempt = attemptsByCase[activeCase.case_id] || 0;
   const activeHintLevel = hintLevelByCase[activeCase.case_id] || 0;
 
-  function speakText(scriptId, text) {
+  function speakText(scriptId, textHi, textEn) {
     if (!("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "hi-IN";
+    const utter = new SpeechSynthesisUtterance(lang === "en" && textEn ? textEn : textHi);
+    utter.lang = lang === "en" && textEn ? "en-IN" : "hi-IN";
     utter.rate = 0.92;
     utter.onend = () => setSpeakingId(null);
     utter.onerror = () => setSpeakingId(null);
@@ -501,27 +538,58 @@ export default function AbhyasView({
       />
 
       <div className="card stack">
-        <h3>{tr("सुनिए — परिवार परामर्श स्क्रिप्ट पुस्तकालय", "Sunaiye — Family Counselling Script Library")}</h3>
-        <div className="timeline-list">
-          {sunaiyeScripts.slice(0, 5).map((sc) => (
-            <div key={sc.script_id} className="timeline-row stack">
-              <div className="row-between">
-                <strong>{sc.title_hi}</strong>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  style={{ width: "auto", padding: "6px 10px", display: "inline-flex", alignItems: "center", gap: "4px" }}
-                  onClick={() => speakText(sc.script_id, sc.script_hi)}
-                >
-                  <Volume2 size={15} aria-hidden="true" />
-                  <span>{speakingId === sc.script_id ? tr("बोल रहा है...", "Speaking...") : tr("सुनें", "Listen")}</span>
-                </button>
+        <div className="nk-corner-card rounded-2xl p-5 pr-40 md:pr-52 min-h-[132px] md:min-h-[152px] flex flex-col justify-center bg-[#FDF8F3] border border-[#E8DDD5]">
+          <span className="nk-corner-petal" aria-hidden="true" />
+          <img
+            src="/illustrations/sunaiye-counselling.png"
+            alt=""
+            className="h-28 md:h-36 w-auto max-w-[46%] object-contain object-bottom absolute bottom-0 right-0 pointer-events-none z-[1] [mask-image:linear-gradient(to_left,black_70%,transparent_100%)]"
+          />
+          <div className="relative z-10">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#5E3A73]">
+              {tr("सुनिए ऑडियो परामर्श", "Sunaiye Audio Counselling")}
+            </span>
+            <h3 className="mt-1.5 m-0 text-lg md:text-xl font-bold text-[#2B2129]">
+              {tr("सुनिए — परिवार परामर्श स्क्रिप्ट पुस्तकालय", "Sunaiye — Family Counselling Script Library")}
+            </h3>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-3">
+          {sunaiyeScripts.slice(0, 5).map((sc) => {
+            const scEn = SCRIPT_EN[sc.script_id];
+            return (
+              <div
+                key={sc.script_id}
+                className="rounded-2xl bg-white border border-[#E8DDD5] p-4 shadow-xs flex items-start gap-3.5"
+              >
+                <span className="w-11 h-11 rounded-xl bg-[#F3E8FA] text-[#5E3A73] flex items-center justify-center shrink-0">
+                  <BookOpen size={20} aria-hidden="true" />
+                </span>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-start justify-between gap-3">
+                    <strong className="text-[15.5px] text-[#2B2129]">
+                      {tr(sc.title_hi, scEn?.title_en || sc.title_hi)}
+                    </strong>
+                    <button
+                      type="button"
+                      className="shrink-0 px-3.5 py-2 rounded-full bg-[#5E3A73] hover:bg-[#4A2C5C] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer min-h-[36px]"
+                      onClick={() => speakText(sc.script_id, sc.script_hi, scEn?.script_en)}
+                    >
+                      <Volume2 size={14} aria-hidden="true" />
+                      <span>
+                        {speakingId === sc.script_id
+                          ? tr("बोल रहा है...", "Speaking...")
+                          : tr("सुनें", "Listen")}
+                      </span>
+                    </button>
+                  </div>
+                  <p className="muted mt-1.5 text-sm" style={{ color: "var(--text-high-contrast)" }}>
+                    {tr(sc.key_takeaway_hi, scEn?.key_takeaway_en || sc.key_takeaway_hi)}
+                  </p>
+                </div>
               </div>
-              <p className="muted" style={{ color: "var(--text-high-contrast)" }}>
-                {sc.key_takeaway_hi}
-              </p>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </section>

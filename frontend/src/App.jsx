@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, CalendarCheck, ChevronLeft, ChevronRight, History, Home, Lock, LogOut, Mic, Settings, Users } from "lucide-react";
 import AbhyasView from "./components/AbhyasView.jsx";
 import ActionDetail from "./components/ActionDetail.jsx";
@@ -42,6 +42,56 @@ function writeStorage(key, value) {
     window.localStorage.setItem(key, value);
   } catch {
     // Ignore storage errors in restricted/private mode
+  }
+}
+
+class RouteErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: "" };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, message: error?.message || "Unexpected rendering error" };
+  }
+
+  componentDidCatch(error, info) {
+    console.error("RouteErrorBoundary caught:", error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="mx-auto my-8 max-w-md rounded-3xl border border-[#E8DDD5] bg-white p-6 shadow-md text-center space-y-4">
+          <h2 className="text-lg font-bold text-[#2B2129]">
+            Something went wrong
+          </h2>
+          <p className="text-sm text-[#6E626A] break-words">
+            {this.state.message}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <button
+              type="button"
+              className="rounded-full bg-[#5E3A73] hover:bg-[#4A2C5C] text-white text-sm font-semibold px-5 py-2.5 cursor-pointer transition"
+              onClick={() => window.location.reload()}
+            >
+              Reload
+            </button>
+            <button
+              type="button"
+              className="rounded-full border border-[#E8DDD5] bg-[#FDF8F3] hover:bg-[#F3E8FA] text-[#2B2129] text-sm font-semibold px-5 py-2.5 cursor-pointer transition"
+              onClick={() => {
+                this.setState({ hasError: false, message: "" });
+                this.props.onBackToLogin?.();
+              }}
+            >
+              Back to Login
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
   }
 }
 
@@ -595,7 +645,11 @@ function AppInner() {
             type="button"
             className={`desktop-nav-btn ${awwTab === "QUEUE" ? "active" : ""}`}
             aria-current={awwTab === "QUEUE" ? "page" : undefined}
-            onClick={() => setAwwTab("QUEUE")}
+            onClick={() => {
+              navigateTo({ screen: "HOME", childId: null });
+              setShowOverview(false);
+              setAwwTab("QUEUE");
+            }}
           >
             <CalendarCheck size={17} aria-hidden="true" />
             <span>{t("navToday")}</span>
@@ -605,7 +659,11 @@ function AppInner() {
             type="button"
             className={`desktop-nav-btn ${awwTab === "HOME_VISIT" ? "active" : ""}`}
             aria-current={awwTab === "HOME_VISIT" ? "page" : undefined}
-            onClick={() => setAwwTab("HOME_VISIT")}
+            onClick={() => {
+              navigateTo({ screen: "HOME", childId: null });
+              setShowOverview(false);
+              setAwwTab("HOME_VISIT");
+            }}
           >
             <Home size={17} aria-hidden="true" />
             <span>{t("navHomeVisit")}</span>
@@ -615,7 +673,11 @@ function AppInner() {
             type="button"
             className={`desktop-nav-btn ${awwTab === "CENTRE" ? "active" : ""}`}
             aria-current={awwTab === "CENTRE" ? "page" : undefined}
-            onClick={() => setAwwTab("CENTRE")}
+            onClick={() => {
+              navigateTo({ screen: "HOME", childId: null });
+              setShowOverview(false);
+              setAwwTab("CENTRE");
+            }}
           >
             <Users size={17} aria-hidden="true" />
             <span>{t("navCentre")}</span>
@@ -625,7 +687,11 @@ function AppInner() {
             type="button"
             className={`desktop-nav-btn ${awwTab === "ABHYAS" ? "active" : ""}`}
             aria-current={awwTab === "ABHYAS" ? "page" : undefined}
-            onClick={() => setAwwTab("ABHYAS")}
+            onClick={() => {
+              navigateTo({ screen: "HOME", childId: null });
+              setShowOverview(false);
+              setAwwTab("ABHYAS");
+            }}
           >
             <BookOpen size={17} aria-hidden="true" />
             <span>{t("navAbhyas")}</span>
@@ -720,15 +786,15 @@ function AppInner() {
         </div>
       )}
 
-      {!session ? (
+      <RouteErrorBoundary onBackToLogin={() => clearSessionAndReplay({ showLogin: true })}>
+        {!session ? (
         showOverview ? (
           <GrowingChildOverview onClose={() => setShowOverview(false)} />
         ) : showCredentialLogin ? (
-          <div className="stack">
+          <div className="nk-login-shell">
             <button
               type="button"
-              className="secondary-btn"
-              style={{ alignSelf: "flex-start", width: "auto" }}
+              className="secondary-btn nk-login-back"
               onClick={() => setShowCredentialLogin(false)}
             >
               {tr("← वापस मुख्य पृष्ठ पर", "← Back to Home")}
@@ -857,11 +923,16 @@ function AppInner() {
           onRefresh={(opts) => refreshAndSync(session, opts)}
         />
       )}
+      </RouteErrorBoundary>
 
       {session?.scope === "AWW" && view.screen === "HOME" && (
         <BottomNav
           activeTab={awwTab}
-          onChange={(nextTab) => setAwwTab(nextTab)}
+          onChange={(nextTab) => {
+            navigateTo({ screen: "HOME", childId: null });
+            setShowOverview(false);
+            setAwwTab(nextTab);
+          }}
           onVoiceClick={handleQuickVoiceMeasure}
         />
       )}

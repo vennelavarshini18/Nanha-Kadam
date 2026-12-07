@@ -42,8 +42,8 @@ export default defineConfig(({ mode }) => {
           short_name: "नन्हा कदम",
           lang: "hi",
           display: "standalone",
-          theme_color: "#0f766e",
-          background_color: "#ffffff",
+          theme_color: "#5E3A73",
+          background_color: "#FDF8F3",
           start_url: "/",
           icons: [
             {
@@ -55,7 +55,7 @@ export default defineConfig(({ mode }) => {
           ],
         },
         workbox: {
-          globPatterns: ["**/*.{js,css,html,svg,woff2,json,jpg,ogg}"],
+          globPatterns: ["**/*.{js,css,html,svg,woff2,json,jpg,png,ogg}"],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         },
       }),

@@ -1,6 +1,6 @@
 import { useLang } from "../lib/i18n.js";
 
-export function FootprintLogo({ size = 28, color = "#1E2925" }) {
+export function FootprintLogo({ size = 28, color = "#5E3A73" }) {
   return (
     <svg
       width={size}
