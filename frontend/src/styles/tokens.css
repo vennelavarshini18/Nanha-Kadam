@@ -2259,3 +2259,23 @@ select:focus-visible {
     border: 1px solid #d1d5db;
   }
 }
+
+@keyframes nkFooterBreeze {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translateY(-5px) rotate(0.4deg) scale(1.008);
+  }
+}
+
+.nk-footer-breeze {
+  animation: nkFooterBreeze 6.5s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nk-footer-breeze {
+    animation: none !important;
+  }
+}
