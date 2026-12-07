@@ -1,5 +1,6 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, CalendarCheck, ChevronLeft, ChevronRight, History, Home, Lock, LogOut, Mic, Settings, Users } from "lucide-react";
+import { BookOpen, CalendarCheck, ChevronLeft, ChevronRight, Cpu, History, Home, Lock, LogOut, Mic, Settings, Users } from "lucide-react";
+import AboutAiModal from "./components/AboutAiModal.jsx";
 import AbhyasView from "./components/AbhyasView.jsx";
 import ActionDetail from "./components/ActionDetail.jsx";
 import AwwHome from "./components/AwwHome.jsx";
@@ -121,6 +122,7 @@ function AppInner() {
   const [awwTab, setAwwTab] = useState("QUEUE");
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aboutAiOpen, setAboutAiOpen] = useState(false);
   const [syncPanelOpen, setSyncPanelOpen] = useState(false);
   const [showIntro, setShowIntro] = useState(() => readStorage("nk_intro_seen", "0") !== "1");
   const [textSize, setTextSize] = useState(() => readStorage("nk_text_size", "md"));
@@ -617,6 +619,17 @@ function AppInner() {
 
           <button
             type="button"
+            className="status-pill-btn"
+            onClick={() => setAboutAiOpen(true)}
+            aria-label={tr("AI पारदर्शिता", "AI Transparency")}
+            title={tr("AI पारदर्शिता (/about/ai)", "AI Transparency (/about/ai)")}
+          >
+            <Cpu size={15} aria-hidden="true" />
+            <span>AI</span>
+          </button>
+
+          <button
+            type="button"
             className="icon-btn"
             aria-label={t("settingsTitle")}
             onClick={() => setSettingsOpen(true)}
@@ -967,8 +980,11 @@ function AppInner() {
         onDemoReset={handleDemoReset}
         onFeaturesChanged={() => refreshFromDb(session)}
         onSwitchRole={() => clearSessionAndReplay({ showLogin: true })}
+        onOpenAboutAi={() => setAboutAiOpen(true)}
         onClose={() => setSettingsOpen(false)}
       />
+
+      <AboutAiModal open={aboutAiOpen} onClose={() => setAboutAiOpen(false)} />
 
       {showIntro && session && (
         <FirstRunIntro

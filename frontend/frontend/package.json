@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "nanha-kadam-frontend": "file:.."
+  }
+}

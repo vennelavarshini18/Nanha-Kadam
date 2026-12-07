@@ -2751,3 +2751,11 @@ def simulate_child_whatif(
     }
     res = compute_whatif_simulation(base_features, payload.model_dump())
     return WhatIfResponse(**res)
+
+
+@api_router.get("/about/ai")
+def about_ai() -> dict[str, Any]:
+    """Consolidated AI transparency, live gateway status, redacted payload, and Model Card."""
+    from app.services.llm_gateway import get_about_ai_payload
+
+    return get_about_ai_payload()

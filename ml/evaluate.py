@@ -85,6 +85,35 @@ def evaluate_all(
     y60 = merged["y_mam_sam_60d"].to_numpy()
     who_pred = merged["pred_mam_sam_who"].to_numpy()
 
+    l2_flag = (
+        (merged["flatline_2m"] == 1)
+        | (
+            (merged["thr_missed_streak_family"] >= 1)
+            & ((merged["illness_count_60d"] >= 1) | (merged["vaccines_overdue_cnt"] >= 1))
+        )
+        | (merged["vaccines_overdue_cnt"] >= 1)
+        | (merged["hcm_missed_streak"] >= 4)
+    ).to_numpy()
+    pred_l1 = (who_pred == 1).astype(int)
+    pred_l1_l2 = ((who_pred == 1) | l2_flag).astype(int)
+    pred_l1_l2_l3 = ((who_pred == 1) | l2_flag | (p30 >= 0.20) | (p60 >= 0.25)).astype(int)
+
+    def _ablation_row(stage: str, preds: np.ndarray) -> dict[str, object]:
+        return {
+            "stage": stage,
+            "recall_30d": round(float(recall_score(y30, preds, zero_division=0)), 4),
+            "precision_30d": round(float(precision_score(y30, preds, zero_division=0)), 4),
+            "recall_60d": round(float(recall_score(y60, preds, zero_division=0)), 4),
+            "precision_60d": round(float(precision_score(y60, preds, zero_division=0)), 4),
+            "flagged_pct": round(float(preds.mean() * 100.0), 2),
+        }
+
+    ablation_table = [
+        _ablation_row("L1 WHO Only", pred_l1),
+        _ablation_row("L1 + L2 Drift Rules", pred_l1_l2),
+        _ablation_row("L1 + L2 + L3 Calibrated LightGBM", pred_l1_l2_l3),
+    ]
+
     # Lead time gained (weeks earlier than WHO-only first flag)
     lead_weeks: list[float] = []
     for _, grp in merged.groupby("child_id", sort=False):
@@ -159,6 +188,7 @@ def evaluate_all(
             "ward_max": round(max(ward_recalls), 4) if ward_recalls else 0.0,
         },
         "missed_cases": missed_summary,
+        "ablation_table": ablation_table,
     }
 
     out_path.parent.mkdir(parents=True, exist_ok=True)

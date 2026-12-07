@@ -74,3 +74,11 @@ def test_evaluate_all_report(tmp_path: Path) -> None:
     assert report["data_errors_caught"]["total_injected"] > 0
     assert report["data_errors_caught"]["caught_by_l0"] > 0
     assert set(report["fairness_recall_30d"]["by_sex"].keys()) == {"M", "F"}
+    ablation = report["ablation_table"]
+    assert len(ablation) == 3
+    assert [row["stage"] for row in ablation] == [
+        "L1 WHO Only",
+        "L1 + L2 Drift Rules",
+        "L1 + L2 + L3 Calibrated LightGBM",
+    ]
+    assert ablation[2]["recall_30d"] >= ablation[1]["recall_30d"] >= ablation[0]["recall_30d"]

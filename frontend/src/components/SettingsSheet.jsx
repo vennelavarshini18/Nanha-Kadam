@@ -28,6 +28,7 @@ export default function SettingsSheet({
   onToggleDemoMode = null,
   onDemoReset,
   onSwitchRole,
+  onOpenAboutAi = null,
   onFeaturesChanged = null,
   onClose,
 }) {
@@ -223,6 +224,22 @@ export default function SettingsSheet({
               >
                 <span>{t("switchRole")}</span>
                 <UserCheck size={18} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          {onOpenAboutAi && (
+            <div>
+              <button
+                type="button"
+                className="secondary-btn row-between w-full"
+                onClick={() => {
+                  onClose();
+                  onOpenAboutAi();
+                }}
+              >
+                <span>{tr("AI पारदर्शिता और मॉडल कार्ड (/about/ai)", "AI Transparency & Model Card (/about/ai)")}</span>
+                <Shield size={18} aria-hidden="true" />
               </button>
             </div>
           )}
