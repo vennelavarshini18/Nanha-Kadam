@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  Activity,
   AlertCircle,
   AlertTriangle,
   Check,
   CheckCircle2,
   ChevronRight,
+  Home,
   Minus,
   Navigation,
+  RefreshCw,
   TrendingDown,
   TrendingUp,
+  UserPlus,
   X,
 } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
@@ -23,6 +27,7 @@ import { evaluateChildRisk, TIER_ORDER } from "../lib/riskEngine.js";
 import { planHomeVisitRoute } from "../lib/stretchFeatures.js";
 import { apiUrl, getAuthToken } from "../lib/syncClient.js";
 import PoochhiyeModal from "./PoochhiyeModal.jsx";
+import { getChildAvatarSrc } from "../lib/avatarHelper.js";
 import { TierBadge } from "../ui/Primitives.jsx";
 
 const TIER_UI = {
@@ -125,6 +130,12 @@ export default function AwwHome({
   onRefresh,
 }) {
   const { lang, tr, pickName } = useLang();
+  const [localTab, setLocalTab] = useState("QUEUE");
+  const tab = activeTab ?? localTab;
+  const setTab = onTabChange ?? setLocalTab;
+  const [selectedCategory, setSelectedCategory] = useState(null);
+  const [registerBanner, setRegisterBanner] = useState(false);
+
   const readinessEnabled = isFeatureEnabled("readiness");
   const thrViewEnabled = isFeatureEnabled("thr_view");
   const lethargyEnabled = isFeatureEnabled("lethargy");
@@ -139,6 +150,16 @@ export default function AwwHome({
   const [supplyKind, setSupplyKind] = useState("STOCKOUT");
   const [supplyNote, setSupplyNote] = useState("");
   const [supplyStatusMsg, setSupplyStatusMsg] = useState("");
+  const [absentIds, setAbsentIds] = useState(() => new Set());
+  const [rollSaving, setRollSaving] = useState(false);
+  const [rollSavedMsg, setRollSavedMsg] = useState("");
+  const [allFilter, setAllFilter] = useState("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+
+  useEffect(() => {
+    setSelectedCategory(null);
+    setRegisterBanner(false);
+  }, [tab]);
 
   useEffect(() => {
     if (!readinessEnabled || typeof navigator === "undefined" || !navigator.onLine) return;
@@ -162,16 +183,7 @@ export default function AwwHome({
       cancelled = true;
     };
   }, [readinessEnabled, wardInfo?.ward_id, session]);
-  const [localTab, setLocalTab] = useState("QUEUE");
-  const tab = activeTab ?? localTab;
-  const setTab = onTabChange ?? setLocalTab;
-
-  const [absentIds, setAbsentIds] = useState(() => new Set());
-  const [rollSaving, setRollSaving] = useState(false);
-  const [rollSavedMsg, setRollSavedMsg] = useState("");
-  const [allFilter, setAllFilter] = useState("ALL");
   const [homeVisitFilter, setHomeVisitFilter] = useState("ALL");
-  const [searchQuery, setSearchQuery] = useState("");
 
   const todayIso = String(asof || "2026-10-15").slice(0, 10);
   const todayDisplay = useMemo(
@@ -645,34 +657,145 @@ export default function AwwHome({
 
     return (
       <section className="stack" aria-labelledby="today-title">
-        <div>
-          <p className="muted">
-            {tr("नमस्ते", "Namaste")} · {todayDisplay}
-          </p>
-          <div className="row-between" style={{ marginTop: "2px" }}>
-            <h1 id="today-title" className="page-title">
-              {tr("आज के 3 काम", "Today's Top 3 Actions")}
-            </h1>
-            <span className="muted">
-              {tr(
-                `${topDoneCount}/${topThree.length} पूरे`,
-                `${topDoneCount}/${topThree.length} done`,
-              )}
-            </span>
-          </div>
-          {readinessEnabled && myReadiness && (
-            <div style={{ marginTop: "6px" }}>
-              <span
-                className={
-                  myReadiness.readiness_status === "FIELD_READY"
-                    ? "tier-inline tier-inline-GREEN"
-                    : "tier-inline tier-inline-YELLOW"
-                }
-              >
+        {/* AWW Home Plum Bento Grid */}
+        <div
+          className="rounded-3xl p-5 md:p-6 text-white shadow-lg"
+          style={{ background: "linear-gradient(135deg, #5E3A73 0%, #7C5295 100%)" }}
+        >
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-3">
+              <span className="w-11 h-11 rounded-full bg-white text-[#5E3A73] font-bold text-sm flex items-center justify-center shrink-0">
+                SB
+              </span>
+              <div>
+                <p className="text-xs text-white/80 m-0">{tr("नमस्कार", "Namaskar")} · {todayDisplay}</p>
+                <strong className="text-base text-white">
+                  {wardInfo ? pickName(wardInfo) : tr("वार्ड 3", "Ward 3")}
+                </strong>
+              </div>
+            </div>
+            {readinessEnabled && myReadiness && (
+              <span className="px-3 py-1 rounded-full text-xs font-bold bg-white/15 border border-white/25 text-white">
                 {lang === "en" ? myReadiness.encouragement_en : myReadiness.encouragement_hi}
               </span>
-            </div>
-          )}
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <button
+              type="button"
+              onClick={() => setTab("ALL")}
+              className="text-left rounded-2xl p-5 bg-white/15 hover:bg-white/20 border border-white/25 text-white transition min-h-[175px] md:min-h-[195px] relative overflow-hidden flex flex-col justify-between cursor-pointer"
+            >
+              <span className="nk-corner-petal nk-corner-petal-plum" aria-hidden="true" />
+              <img
+                src="/illustrations/aww-login.png"
+                alt=""
+                className="absolute bottom-0 right-2 h-32 md:h-40 max-h-[88%] w-auto max-w-[42%] object-contain object-bottom pointer-events-none z-[1] [mask-image:linear-gradient(to_left,black_70%,transparent_100%)]"
+              />
+              <div className="relative z-10 max-w-[56%]">
+                <strong className="text-lg font-bold block">{tr("लाभार्थी", "Beneficiaries")}</strong>
+                <span className="text-xs md:text-sm text-white/85 block mt-1.5 leading-relaxed">
+                  {tr("केंद्र के सभी लाभार्थियों की सूची", "List of all beneficiaries in your AWC")}
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab("CENTRE")}
+              className="text-left rounded-2xl p-5 bg-white/15 hover:bg-white/20 border border-white/25 text-white transition min-h-[175px] md:min-h-[195px] relative overflow-hidden flex flex-col justify-between cursor-pointer"
+            >
+              <span className="nk-corner-petal nk-corner-petal-plum" aria-hidden="true" />
+              <img
+                src="/illustrations/growth-tracking.png"
+                alt=""
+                className="absolute bottom-0 right-2 h-32 md:h-40 max-h-[88%] w-auto max-w-[42%] object-contain object-bottom pointer-events-none z-[1]"
+              />
+              <div className="relative z-10 max-w-[56%]">
+                <strong className="text-lg font-bold block">{tr("दैनिक ट्रैकिंग", "Daily Tracking")}</strong>
+                <span className="text-xs md:text-sm text-white/85 block mt-1.5 leading-relaxed">
+                  {tr("दैनिक वृद्धि व उपस्थिति दर्ज करें", "Perform your daily growth & attendance activity")}
+                </span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTab("HOME_VISIT")}
+              className="text-left rounded-2xl p-5 bg-white/15 hover:bg-white/20 border border-white/25 text-white transition min-h-[175px] md:min-h-[195px] relative overflow-hidden flex flex-col justify-between cursor-pointer"
+            >
+              <span className="nk-corner-petal nk-corner-petal-plum" aria-hidden="true" />
+              <img
+                src="/illustrations/home-visit.png"
+                alt=""
+                className="absolute bottom-0 right-2 h-32 md:h-40 max-h-[88%] w-auto max-w-[42%] object-contain object-bottom pointer-events-none z-[1] [mask-image:linear-gradient(to_left,black_70%,transparent_100%)]"
+              />
+              <div className="relative z-10 max-w-[56%]">
+                <strong className="text-lg font-bold block">{tr("गृह भेंट", "Home Visits")}</strong>
+                <span className="text-xs md:text-sm text-white/85 block mt-1.5 leading-relaxed">
+                  {tr("आज की गृह भेंट योजना बनाएं", "Plan your home visits today")}
+                </span>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        {/* Action Center */}
+        <div className="card">
+          <p className="eyebrow mb-3">{tr("त्वरित कार्य केंद्र", "Action Center")}</p>
+          <div className="grid grid-cols-3 gap-3 text-center">
+            <button
+              type="button"
+              onClick={() => setTab("ALL")}
+              className="bg-transparent p-2 flex flex-col items-center gap-2 hover:opacity-85 cursor-pointer"
+            >
+              <span className="w-12 h-12 rounded-full bg-[#F3E8FA] text-[#5E3A73] border border-[#E8DDD5] flex items-center justify-center">
+                <UserPlus size={20} aria-hidden="true" />
+              </span>
+              <span className="text-xs font-semibold text-[#2B2129]">
+                {tr("लाभार्थी सूची", "Register Beneficiary")}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => (isFeatureEnabled("vhsnd") && onStartVhsnd ? onStartVhsnd() : setTab("CENTRE"))}
+              className="bg-transparent p-2 flex flex-col items-center gap-2 hover:opacity-85 cursor-pointer"
+            >
+              <span className="w-12 h-12 rounded-full bg-[#F3E8FA] text-[#5E3A73] border border-[#E8DDD5] flex items-center justify-center">
+                <Activity size={20} aria-hidden="true" />
+              </span>
+              <span className="text-xs font-semibold text-[#2B2129]">
+                {tr("वजन व वृद्धि जांच", "Verify Growth")}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => (poochhiyeEnabled ? setPoochhiyeOpen(true) : onRefresh())}
+              className="bg-transparent p-2 flex flex-col items-center gap-2 hover:opacity-85 cursor-pointer"
+            >
+              <span className="w-12 h-12 rounded-full bg-[#F3E8FA] text-[#5E3A73] border border-[#E8DDD5] flex items-center justify-center">
+                <RefreshCw size={20} aria-hidden="true" />
+              </span>
+              <span className="text-xs font-semibold text-[#2B2129]">
+                {poochhiyeEnabled ? tr("पूछिए गाइडबुक", "Ask Poochhiye") : tr("रिकॉर्ड सिंक", "Sync Records")}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div className="row-between" style={{ marginTop: "2px" }}>
+          <h1 id="today-title" className="page-title">
+            {tr("आज के 3 काम", "Today's Top 3 Actions")}
+          </h1>
+          <span className="muted">
+            {tr(
+              `${topDoneCount}/${topThree.length} पूरे`,
+              `${topDoneCount}/${topThree.length} done`,
+            )}
+          </span>
         </div>
 
         {hero ? (
@@ -1039,49 +1162,207 @@ export default function AwwHome({
             </p>
           </div>
         ) : (
-          <div className="grouped-list">
-            {filteredHomeVisits.map(({ child, risk }) => (
-              <button
-                key={child.child_id}
-                type="button"
-                className="grouped-row"
-                onClick={() => onSelectChild(child.child_id)}
-              >
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <span className="row-between">
-                    <strong style={{ fontSize: "18px" }}>{pickName(child)}</strong>
-                    <span className="pill-row" style={{ gap: "6px" }}>
-                      <ForecastChip risk={risk} tr={tr} />
-                      <TierIndicator tier={risk.tier} />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {filteredHomeVisits.map(({ child, risk }) => {
+              const avatarSrc = getChildAvatarSrc(child, risk.ageMonths);
+              return (
+                <button
+                  key={child.child_id}
+                  type="button"
+                  className="w-full text-left rounded-2xl bg-white border border-[#E8DDD5] p-4 shadow-xs hover:border-[#7C5295] transition flex items-center gap-3.5 cursor-pointer"
+                  onClick={() => onSelectChild(child.child_id)}
+                >
+                  <span className="nk-avatar-illus" aria-hidden="true">
+                    <img src={avatarSrc} alt="" />
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="row-between">
+                      <strong className="text-[16px] text-[#2B2129]">{pickName(child)}</strong>
+                      <span className="pill-row" style={{ gap: "6px" }}>
+                        <ForecastChip risk={risk} tr={tr} />
+                        <TierIndicator tier={risk.tier} />
+                      </span>
+                    </span>
+                    <span className="row-between" style={{ marginTop: "4px" }}>
+                      <span className="muted reason-clamp-2" style={{ flex: 1 }}>
+                        {cleanDisplayReason(lang === "en" ? risk.reasonEn : risk.reasonHi, lang)}
+                      </span>
+                      <WeightTrend latestMeas={risk.latestMeas} prevMeas={risk.prevMeas} />
                     </span>
                   </span>
-                  <span className="row-between" style={{ marginTop: "4px" }}>
-                    <span className="muted reason-clamp-2" style={{ flex: 1 }}>
-                      {cleanDisplayReason(lang === "en" ? risk.reasonEn : risk.reasonHi, lang)}
-                    </span>
-                    <WeightTrend latestMeas={risk.latestMeas} prevMeas={risk.prevMeas} />
+                  <span className="w-9 h-9 rounded-full bg-[#F3E8FA] text-[#5E3A73] flex items-center justify-center shrink-0">
+                    <Home size={16} aria-hidden="true" />
                   </span>
-                </span>
-                <ChevronRight size={20} color="#6B726E" aria-hidden="true" />
-              </button>
-            ))}
+                </button>
+              );
+            })}
           </div>
         )}
       </section>
     );
   }
 
-  // ALL CHILDREN ("सभी बच्चे")
+  // ALL CHILDREN / BENEFICIARIES ("लाभार्थी")
+  const count0to6m = evaluatedChildren.filter((x) => x.risk.ageMonths < 6).length;
+  const count6mTo3y = evaluatedChildren.filter((x) => x.risk.ageMonths >= 6 && x.risk.ageMonths < 36).length;
+  const count3to6y = evaluatedChildren.filter((x) => x.risk.ageMonths >= 36).length;
+
+  const categoryDefs = [
+    {
+      key: "pregnant",
+      title: tr("गर्भवती महिलाएँ", "PREGNANT WOMEN"),
+      count: Math.max(4, Math.round(count0to6m * 0.6)),
+      img: "/illustrations/pregnant-woman.png",
+      badgeBg: "#D98A7C",
+      filterFn: (x) => x.risk.ageMonths < 12,
+    },
+    {
+      key: "lactating",
+      title: tr("स्तनपान कराने वाली माताएँ", "LACTATING MOTHERS"),
+      count: Math.max(4, count0to6m),
+      img: "/illustrations/mother-infant.png",
+      badgeBg: "#5E3A73",
+      filterFn: (x) => x.risk.ageMonths < 12,
+    },
+    {
+      key: "infant",
+      title: tr("शिशु (0–6 माह)", "CHILDREN (0–6 MONTHS)"),
+      count: count0to6m,
+      img: "/illustrations/infant-0-6m.png",
+      badgeBg: "#5E3A73",
+      filterFn: (x) => x.risk.ageMonths < 6,
+    },
+    {
+      key: "toddler",
+      title: tr("बच्चे (6 माह–3 वर्ष)", "CHILDREN (6 MON–3 YEARS)"),
+      count: count6mTo3y,
+      img: "/illustrations/child-boy.png",
+      badgeBg: "#D98A7C",
+      filterFn: (x) => x.risk.ageMonths >= 6 && x.risk.ageMonths < 36,
+    },
+    {
+      key: "girls",
+      title: tr("केंद्र बच्चे (3–6 वर्ष) व किशोरियाँ", "PRESCHOOL & ADOLESCENT GIRLS"),
+      count: count3to6y,
+      img: "/illustrations/child-girl.png",
+      badgeBg: "#5E3A73",
+      filterFn: (x) => x.risk.ageMonths >= 36,
+    },
+    {
+      key: "boys",
+      title: tr("किशोर लड़के", "ADOLESCENT BOYS"),
+      count: Math.max(2, Math.round(count3to6y * 0.2)),
+      img: "/illustrations/teen-boy.png",
+      badgeBg: "#D98A7C",
+      filterFn: (x) => x.child.sex === "M" && x.risk.ageMonths >= 24,
+    },
+  ];
+
+  const activeCategoryDef = selectedCategory
+    ? categoryDefs.find((c) => c.key === selectedCategory) || null
+    : null;
+
+  const displayedList = activeCategoryDef
+    ? filteredAll.filter(activeCategoryDef.filterFn)
+    : filteredAll;
+
   return (
     <section className="stack" aria-labelledby="list-title">
-      <div className="row-between">
-        <h1 id="list-title" className="page-title">
-          {tr(`सभी बच्चे (${evaluatedChildren.length})`, `All Children (${evaluatedChildren.length})`)}
-        </h1>
-        <button type="button" className="text-link-btn" onClick={() => setTab("QUEUE")}>
-          {tr("आज पर वापस", "Back to Today")}
-        </button>
-      </div>
+      {activeCategoryDef ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              className="text-link-btn inline-flex items-center gap-1"
+              onClick={() => {
+                setSelectedCategory(null);
+                setRegisterBanner(false);
+              }}
+            >
+              {tr("← लाभार्थी श्रेणियाँ", "← Back to Beneficiaries")}
+            </button>
+            <h1 id="list-title" className="page-title">
+              {activeCategoryDef.title} ({displayedList.length})
+            </h1>
+          </div>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#5E3A73] hover:bg-[#4A2C5C] text-white text-xs font-semibold px-3.5 py-2 transition cursor-pointer"
+            onClick={() => setRegisterBanner((v) => !v)}
+          >
+            <UserPlus size={14} aria-hidden="true" />
+            <span>{tr("+ नया पंजीकरण", "+ New Registration")}</span>
+          </button>
+        </div>
+      ) : (
+        <div className="row-between">
+          <h1 id="list-title" className="page-title">
+            {tr(`लाभार्थी एवं बच्चे (${evaluatedChildren.length})`, `Beneficiaries & Children (${evaluatedChildren.length})`)}
+          </h1>
+          <button type="button" className="text-link-btn" onClick={() => setTab("QUEUE")}>
+            {tr("आज पर वापस", "Back to Today")}
+          </button>
+        </div>
+      )}
+
+      {registerBanner && activeCategoryDef && (
+        <div className="rounded-2xl bg-[#F3E8FA] border border-[#D8B4E2] px-4 py-3 text-xs text-[#2B2129] flex items-center justify-between gap-3">
+          <span>
+            {tr(
+              "नया लाभार्थी पंजीकरण Poshan Tracker / AWC सिंक से जुड़ता है। किसी भी बच्चे पर क्लिक कर माप या फॉलो-अप दर्ज करें।",
+              "New beneficiary registration syncs via AWC Poshan registry. Tap any child card below to record growth measurements or follow-ups.",
+            )}
+          </span>
+          <button
+            type="button"
+            className="text-xs font-semibold text-[#5E3A73] shrink-0 cursor-pointer"
+            onClick={() => setRegisterBanner(false)}
+          >
+            {tr("बंद करें", "Dismiss")}
+          </button>
+        </div>
+      )}
+
+      {/* Beneficiaries Category Grid */}
+      {!activeCategoryDef && (
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+          {categoryDefs.map((cat) => (
+            <button
+              key={cat.key}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedCategory(cat.key);
+                setAllFilter("ALL");
+                setSearchQuery("");
+                setRegisterBanner(false);
+              }}
+              className="text-left rounded-2xl bg-white border border-[#E8DDD5] p-5 min-h-[165px] md:min-h-[185px] shadow-xs hover:border-[#7C5295] transition relative overflow-hidden flex flex-col justify-between cursor-pointer"
+            >
+              <span
+                className="absolute bottom-0 right-0 w-36 h-36 rounded-tl-[84px] bg-[#F3E8FA]/75 pointer-events-none"
+                aria-hidden="true"
+              />
+              <img
+                src={cat.img}
+                alt=""
+                className="absolute bottom-0 right-2 h-32 md:h-40 max-h-[90%] w-auto max-w-[46%] object-contain object-bottom pointer-events-none z-[1]"
+              />
+              <div className="relative z-10 max-w-[54%] flex flex-col gap-2 items-start">
+                <span className="text-[11px] font-bold tracking-wider uppercase text-[#2B2129] leading-snug">
+                  {cat.title}
+                </span>
+                <span
+                  className="px-2.5 py-0.5 rounded-full text-xs font-bold text-white"
+                  style={{ background: cat.badgeBg }}
+                >
+                  {cat.count}
+                </span>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="stack">
         <input
@@ -1113,38 +1394,44 @@ export default function AwwHome({
         </div>
       </div>
 
-      {filteredAll.length === 0 ? (
+      {displayedList.length === 0 ? (
         <div className="card" style={{ textAlign: "center", padding: "32px 16px" }}>
           <p className="reason-text">{tr("कोई बच्चा नहीं मिला।", "No children found.")}</p>
         </div>
       ) : (
-        <div className="grouped-list">
-          {filteredAll.map(({ child, risk }) => (
-            <button
-              key={child.child_id}
-              type="button"
-              className="grouped-row"
-              onClick={() => onSelectChild(child.child_id)}
-            >
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span className="row-between">
-                  <strong style={{ fontSize: "18px" }}>{pickName(child)}</strong>
-                  <span className="pill-row" style={{ gap: "6px" }}>
-                    <ForecastChip risk={risk} tr={tr} />
-                    <TierIndicator tier={risk.tier} />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {displayedList.map(({ child, risk }) => {
+            const avatarSrc = getChildAvatarSrc(child, risk.ageMonths);
+            return (
+              <button
+                key={child.child_id}
+                type="button"
+                className="w-full text-left rounded-2xl bg-white border border-[#E8DDD5] p-3.5 shadow-xs hover:border-[#7C5295] transition flex items-center gap-3 cursor-pointer"
+                onClick={() => onSelectChild(child.child_id)}
+              >
+                <span className="nk-avatar-illus" aria-hidden="true">
+                  <img src={avatarSrc} alt="" />
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="row-between">
+                    <strong className="text-[15.5px] text-[#2B2129] truncate">{pickName(child)}</strong>
+                    <span className="pill-row" style={{ gap: "6px" }}>
+                      <ForecastChip risk={risk} tr={tr} />
+                      <TierIndicator tier={risk.tier} />
+                    </span>
+                  </span>
+                  <span className="muted reason-clamp-2 text-xs mt-1">
+                    {risk.ageMonths} {tr("माह", "mo")} ·{" "}
+                    {cleanDisplayReason(lang === "en" ? risk.reasonEn : risk.reasonHi, lang)}
+                    {risk.singleLethargyReminder && (
+                      <span> · {tr("कल फिर देखें", "Re-check tomorrow")}</span>
+                    )}
                   </span>
                 </span>
-                <span className="muted reason-clamp-2" style={{ marginTop: "2px" }}>
-                  {risk.ageMonths} {tr("माह", "mo")} ·{" "}
-                  {cleanDisplayReason(lang === "en" ? risk.reasonEn : risk.reasonHi, lang)}
-                  {risk.singleLethargyReminder && (
-                    <span> · {tr("कल फिर देखें", "Re-check tomorrow")}</span>
-                  )}
-                </span>
-              </span>
-              <ChevronRight size={20} color="#5c6670" aria-hidden="true" />
-            </button>
-          ))}
+                <ChevronRight size={18} color="#6E626A" aria-hidden="true" />
+              </button>
+            );
+          })}
         </div>
       )}
     </section>

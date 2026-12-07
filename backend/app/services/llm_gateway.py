@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import json
 import logging
 import os
+from pathlib import Path
 import time
 from typing import Any, Callable, Optional
 
@@ -125,6 +126,105 @@ def _generate_json_for_provider(
     raise RuntimeError(f"Unknown LLM provider: {provider}")
 
 
+_PROVIDER_ENV_KEYS: dict[str, tuple[str, str, str]] = {
+    "gemini": ("GEMINI_API_KEY", "GEMINI_MODEL", "gemini-2.0-flash"),
+    "groq": ("GROQ_API_KEY", "GROQ_MODEL", "llama-3.1-8b-instant"),
+    "openai": ("OPENAI_API_KEY", "OPENAI_MODEL", "gpt-4o-mini"),
+}
+
+
+def get_provider_order() -> list[str]:
+    return [
+        p.strip().lower()
+        for p in os.getenv("LLM_PROVIDER_ORDER", "gemini,groq").split(",")
+        if p.strip()
+    ]
+
+
+def get_gateway_status() -> dict[str, Any]:
+    order = get_provider_order()
+    providers: list[dict[str, Any]] = []
+    for name in order:
+        key_env, model_env, default_model = _PROVIDER_ENV_KEYS.get(name, ("", "", "unknown"))
+        configured = bool(key_env and os.getenv(key_env, "").strip())
+        model = (
+            (os.getenv(model_env, default_model).strip() or default_model)
+            if model_env
+            else default_model
+        )
+        providers.append(
+            {
+                "name": name,
+                "configured": configured,
+                "model": model,
+                "breaker_open": breaker.is_open(name),
+                "recent_failures": breaker._failures.get(name, 0),
+            }
+        )
+    return {
+        "provider_order": order,
+        "providers": providers,
+        "timeouts": dict(TIMEOUTS),
+        "fallback_mode": "deterministic_hindi_template",
+    }
+
+
+def _load_json_safe(path: Path) -> dict[str, Any]:
+    try:
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+    except Exception as exc:
+        log.warning("about_ai_json_load_failed path=%s err=%s", path, exc)
+    return {}
+
+
+def get_about_ai_payload() -> dict[str, Any]:
+    """Build consolidated AI transparency payload (gateway, redacted preview, model card)."""
+    repo_root = Path(__file__).resolve().parents[3]
+    eval_report = _load_json_safe(repo_root / "ml" / "eval_report.json")
+    metrics = _load_json_safe(repo_root / "ml" / "metrics.json")
+
+    return {
+        "layered_authority": {
+            "invariant": "final_tier >= L1_tier",
+            "summary": (
+                "WHO L1 clinical thresholds (SAM=RED, MAM=YELLOW) form an immutable safety floor. "
+                "Kalman smoothing, L2 drift rules, and L3 LightGBM may only raise or maintain risk, never lower it. "
+                "LLMs only rephrase grounded guidelines into warm Hindi and never diagnose or alter tiers."
+            ),
+            "layers": [
+                "L0: Plausibility & duplicate checks (flags bad entries without blocking L1)",
+                "L1: WHO Child Growth Standards floor (SAM=RED, MAM=YELLOW — never lowered)",
+                "L2: Drift & vulnerability rules (flatline, illness, missed THR/vaccines — raise-only)",
+                "L3: Calibrated LightGBM 30d/60d + Kalman trend (raise-only)",
+                "LLM: Non-diagnostic Hindi communication & supervisor brief only",
+            ],
+        },
+        "llm_gateway": get_gateway_status(),
+        "redacted_payload_preview": {
+            "pii_stripped": True,
+            "never_sent": ["child_name", "mother_name", "phone", "aadhaar", "gps", "photos"],
+            "sample_request": {
+                "child_ref": "anon_c_042",
+                "age_months": 19,
+                "sex": "F",
+                "l1_tier": "YELLOW",
+                "final_tier": "YELLOW",
+                "z_wfh": -2.18,
+                "muac_cm": 12.1,
+                "reason_codes": ["WHO_MAM_WHZ", "DIARRHOEA_14D"],
+                "guideline_ids": ["POSHAN_MAM_01", "IYCF_SICK_03"],
+            },
+        },
+        "model_card": {
+            "data_notice": "Illustrative, synthetic data",
+            "eval_report": eval_report,
+            "training_metrics": metrics,
+        },
+    }
+
+
 def llm_json(
     task: str,
     prompt: str,
@@ -132,11 +232,7 @@ def llm_json(
     validate: Callable[[dict[str, Any]], dict[str, Any]],
 ) -> Optional[LLMResult]:
     """Call configured LLM providers in order with circuit breaker and JSON validation."""
-    order = [
-        p.strip().lower()
-        for p in os.getenv("LLM_PROVIDER_ORDER", "gemini,groq").split(",")
-        if p.strip()
-    ]
+    order = get_provider_order()
     timeout = TIMEOUTS.get(task, 10.0)
 
     for depth, name in enumerate(order):

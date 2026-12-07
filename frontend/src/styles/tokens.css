@@ -1,23 +1,25 @@
 @import "tailwindcss";
 
 :root {
-  font-family: "Noto Sans Devanagari", sans-serif;
+  font-family: "Inter", "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
   font-size: 16.5px;
-  color: #1E2925;
-  background: #FAF8F5;
+  color: #2B2129;
+  background: #FDF8F3;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 
-  --brand-primary: #1E2925;
-  --brand-primary-dark: #141C19;
-  --brand-tint: #E6ECE8;
-  --bg-outer: #FAF8F5;
-  --bg-warm: #FAF8F5;
-  --bg-subtle: #EFE3D6;
-  --surface-card: #F3EFEA;
-  --divider-soft: #E5DFD6;
-  --text-high-contrast: #1E2925;
-  --text-muted: #6B726E;
+  --brand-primary: #5E3A73;
+  --brand-primary-dark: #4A2C5C;
+  --brand-royal: #7C5295;
+  --brand-tint: #F3E8FA;
+  --brand-terracotta: #D98A7C;
+  --bg-outer: #FDF8F3;
+  --bg-warm: #FDF8F3;
+  --bg-subtle: #F3E8FA;
+  --surface-card: #FFFFFF;
+  --divider-soft: #E8DDD5;
+  --text-high-contrast: #2B2129;
+  --text-muted: #6E626A;
 
   /* Semantic Risk & Status Tints */
   --tier-green: #2F483B;
@@ -35,17 +37,17 @@
   --tier-red-border: #ECC8C8;
   --tier-red-badge: #C83E3B;
 
-  --radius-hero: 18px;
-  --radius-card: 16px;
-  --radius-control: 12px;
+  --radius-hero: 24px;
+  --radius-card: 18px;
+  --radius-control: 14px;
   --space-1: 8px;
   --space-2: 12px;
   --space-3: 16px;
   --space-4: 24px;
   --touch-target-min: 48px;
-  --shadow-card: 0 4px 20px -2px rgba(28, 37, 34, 0.05);
-  --shadow-card-hover: 0 10px 28px -4px rgba(28, 37, 34, 0.09);
-  --shadow-shell: 0 0 36px rgba(28, 37, 34, 0.05);
+  --shadow-card: 0 8px 24px rgba(43, 33, 41, 0.06);
+  --shadow-card-hover: 0 12px 28px rgba(43, 33, 41, 0.1);
+  --shadow-shell: 0 0 36px rgba(43, 33, 41, 0.06);
   --transition-fast: 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -148,9 +150,9 @@ select:focus-visible {
   max-width: 440px;
   min-height: 100vh;
   margin: 0 auto;
-  background: #FAF8F5;
-  border-left: 1px solid #E5DFD6;
-  border-right: 1px solid #E5DFD6;
+  background: #FDF8F3;
+  border-left: 1px solid #E8DDD5;
+  border-right: 1px solid #E8DDD5;
   padding: var(--space-3);
   padding-bottom: calc(128px + env(safe-area-inset-bottom, 0px));
   display: flex;
@@ -242,9 +244,9 @@ select:focus-visible {
   align-items: center;
   gap: var(--space-2);
   padding: 10px 0 12px;
-  background: rgba(250, 248, 245, 0.92);
+  background: rgba(253, 248, 243, 0.92);
   backdrop-filter: blur(12px);
-  border-bottom: 1px solid #E5DFD6;
+  border-bottom: 1px solid #E8DDD5;
 }
 
 .brand-lockup {
@@ -303,7 +305,7 @@ select:focus-visible {
 .icon-btn:hover {
   transform: translateY(-1px);
   box-shadow: var(--shadow-card-hover);
-  border-color: #BBA58F;
+  border-color: #7C5295;
 }
 
 .status-dot {
@@ -1083,6 +1085,353 @@ select:focus-visible {
 .intro-dot.active {
   width: 24px;
   background: var(--brand-primary);
+}
+
+/* =========================================================
+   Global Corner-Blended Illustration Primitives
+   ========================================================= */
+.nk-corner-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.nk-corner-petal {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 144px;
+  height: 144px;
+  border-top-left-radius: 84px;
+  background: rgba(243, 232, 250, 0.8);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.nk-corner-petal-plum {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.nk-corner-img {
+  position: absolute;
+  bottom: 0;
+  right: 8px;
+  height: 112px;
+  width: auto;
+  max-width: 46%;
+  object-fit: contain;
+  object-position: bottom;
+  pointer-events: none;
+  z-index: 1;
+}
+
+@media (min-width: 768px) {
+  .nk-corner-img {
+    height: 128px;
+  }
+}
+
+.nk-avatar-illus {
+  width: 48px;
+  height: 48px;
+  padding: 2px;
+  border-radius: 999px;
+  background: #F3E8FA;
+  border: 1px solid #E8DDD5;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nk-avatar-illus img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+}
+
+/* =========================================================
+   Login Page — Poshan Tracker Bento + Plum/Lavender/Cream
+   ========================================================= */
+.nk-login-shell {
+  width: 100%;
+  max-width: 1152px;
+  margin: 0 auto;
+  padding: 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nk-login-back {
+  align-self: flex-start;
+  width: auto;
+  min-height: 42px;
+  padding: 8px 16px;
+  font-size: 14px;
+  border-radius: 999px;
+}
+
+.nk-login-bento {
+  display: flex;
+  flex-direction: column;
+  border-radius: 24px;
+  overflow: hidden;
+  background: #FFFFFF;
+  border: 1px solid #E8DDD5;
+  box-shadow: 0 8px 24px rgba(43, 33, 41, 0.06);
+}
+
+.nk-login-hero {
+  background: linear-gradient(135deg, #5E3A73 0%, #7C5295 100%);
+  color: #FFFFFF;
+  padding: 24px 18px 34px;
+  border-radius: 0 0 26px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nk-login-greeting {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nk-login-tag {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(217, 138, 124, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.nk-login-greeting h2 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.28;
+  color: #FFFFFF;
+}
+
+.nk-login-greeting p {
+  margin: 0;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.nk-login-roles {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.nk-role-bento {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 8px;
+  min-height: 184px;
+  padding: 16px 14px 110px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  color: #FFFFFF;
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.nk-role-bento:hover:not(:disabled) {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.nk-role-bento.active {
+  background: #F3E8FA;
+  border: 2px solid #5E3A73;
+  color: #2B2129;
+  box-shadow: 0 10px 24px rgba(43, 33, 41, 0.16);
+}
+
+.nk-role-check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #5E3A73;
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(94, 58, 115, 0.3);
+}
+
+.nk-role-copy {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 18px;
+}
+
+.nk-role-copy strong {
+  font-size: 15px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.nk-role-copy span {
+  font-size: 12.5px;
+  line-height: 1.38;
+  opacity: 0.9;
+}
+
+.nk-role-bento.active .nk-role-copy span {
+  color: #6E626A;
+  opacity: 1;
+}
+
+.nk-login-form-panel {
+  background: #FFFFFF;
+  padding: 24px 20px 26px;
+  margin-top: -12px;
+  border-radius: 20px 20px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nk-login-form-head h3 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  color: #2B2129;
+}
+
+.nk-login-form-head p {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  color: #6E626A;
+}
+
+.nk-pin-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.nk-pin-wrap .plain-input {
+  padding-right: 52px;
+}
+
+.nk-pin-eye {
+  position: absolute;
+  right: 8px;
+  min-width: 40px;
+  min-height: 40px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #6E626A;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nk-pin-eye:hover {
+  background: #F3E8FA;
+  color: #5E3A73;
+}
+
+.nk-login-submit {
+  width: 100%;
+  min-height: 50px;
+  border-radius: 14px;
+  background: #5E3A73;
+  color: #FFFFFF;
+  font-size: 16px;
+  font-weight: 700;
+  box-shadow: 0 6px 16px rgba(94, 58, 115, 0.24);
+}
+
+.nk-login-submit:hover:not(:disabled) {
+  background: #4A2C5C;
+  transform: translateY(-1px);
+}
+
+.nk-login-overview-link {
+  background: transparent;
+  color: #5E3A73;
+  font-size: 14.5px;
+  font-weight: 600;
+  padding: 8px;
+  width: 100%;
+  text-align: center;
+}
+
+.nk-login-overview-link:hover {
+  text-decoration: underline;
+}
+
+@media (min-width: 768px) {
+  .nk-login-shell {
+    padding: 0 24px;
+  }
+
+  .nk-login-bento {
+    display: grid;
+    grid-template-columns: 1.1fr 0.95fr;
+    min-height: 600px;
+    align-items: stretch;
+  }
+
+  .nk-login-hero {
+    border-radius: 0;
+    padding: 36px 32px;
+    justify-content: space-between;
+  }
+
+  .nk-login-roles {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .nk-role-bento {
+    flex-direction: row;
+    align-items: center;
+    min-height: 172px;
+    padding: 20px 156px 20px 22px;
+  }
+
+  .nk-role-copy {
+    flex: 1;
+    padding-right: 0;
+  }
+
+  .nk-login-form-panel {
+    margin-top: 0;
+    border-radius: 0;
+    padding: 40px 36px;
+    justify-content: center;
+  }
 }
 
 /* =========================================================

@@ -12,6 +12,43 @@ import { useLang } from "../lib/i18n.js";
 import { createSpeechToggleController } from "../lib/speechToggle.js";
 import MeraPrabhaavCard from "./MeraPrabhaavCard.jsx";
 
+const SCRIPT_EN = {
+  SUN_01_EBF_0_6M: {
+    title_en: "First 6 Months: Exclusive Breastfeeding",
+    key_takeaway_en: "Only breast milk for the first 6 months — no water, ghutti, or top milk at all.",
+    script_en:
+      "Namaste sister, your baby is under six months old. Only breast milk for the first 6 months — no water, ghutti, or top milk at all. Feed at least 8 to 10 times day and night.",
+  },
+  SUN_02_COMP_FEED_6_8M: {
+    title_en: "Completing 6 Months: Starting Complementary Foods",
+    key_takeaway_en:
+      "Start thick mashed complementary foods as soon as 6 months are completed, adding half a spoon of ghee/oil.",
+    script_en:
+      "Congratulations sister, your baby has completed six months. Start thick mashed complementary foods as soon as 6 months are completed, adding half a spoon of ghee or oil, and continue breastfeeding.",
+  },
+  SUN_03_DIARRHOEA_FEEDING: {
+    title_en: "Nutrition & ORS During and After Diarrhoea",
+    key_takeaway_en:
+      "Give ORS + Zinc for 14 days during diarrhoea, do not stop milk or food, and feed one extra meal daily during recovery.",
+    script_en:
+      "Sister, give ORS + Zinc for 14 days during diarrhoea, do not stop milk or food, and feed one extra meal daily for two weeks during recovery.",
+  },
+  SUN_04_HANDWASH_WATER: {
+    title_en: "Preventing Illness with Clean Hands & Safe Water",
+    key_takeaway_en:
+      "Wash hands with soap before feeding the child and give only covered, clean drinking water.",
+    script_en:
+      "Sister, wash hands with soap before feeding the child and before cooking, and give only covered, clean drinking water to prevent infections.",
+  },
+  SUN_05_NRC_COUNSELLING: {
+    title_en: "NRC Admission: Essential for Child's Life & Health",
+    key_takeaway_en:
+      "NRC provides free medical treatment, specialized therapeutic nutrition, and full boarding/food support for the mother.",
+    script_en:
+      "Sister, do not worry — NRC provides free medical treatment, specialized therapeutic nutrition, and full boarding and food support for the mother along with wage compensation.",
+  },
+};
+
 export default function AbhyasView({
   evaluatedChildren = [],
   detailsMap = {},
@@ -99,7 +136,15 @@ export default function AbhyasView({
   const activeHintLevel = hintLevelByCase[activeCase.case_id] || 0;
 
   function speakText(scriptId, text) {
-    return speechControllerRef.current.toggle(scriptId, text);
+    if (!("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = "hi-IN";
+    utter.rate = 0.92;
+    utter.onend = () => setSpeakingId(null);
+    utter.onerror = () => setSpeakingId(null);
+    setSpeakingId(scriptId);
+    window.speechSynthesis.speak(utter);
   }
 
   function buildAnswersPayload() {
@@ -404,8 +449,8 @@ export default function AbhyasView({
                     {speakingId === selectedScriptId
                       ? tr("रोकें", "Stop")
                       : audioPlayed
-                      ? tr("ऑडियो चलाया गया ✓", "Audio Played ✓")
-                      : tr("▶ ऑडियो सुनें", "▶ Play Audio")}
+                        ? tr("ऑडियो चलाया गया ✓", "Audio Played ✓")
+                        : tr("▶ ऑडियो सुनें", "▶ Play Audio")}
                   </span>
                 </button>
               )}
@@ -492,9 +537,9 @@ export default function AbhyasView({
                 {evalResult.passed
                   ? tr("शाबाश! बिल्कुल सही निर्णय", "Passed! Accurate clinical decision")
                   : tr(
-                      `असली इंजन परिणाम: ${evalResult.actualRisk?.tier || "—"} (${evalResult.actualRisk?.trigger || "ROUTINE"})`,
-                      `Real engine output: ${evalResult.actualRisk?.tier || "—"} (${evalResult.actualRisk?.trigger || "ROUTINE"})`,
-                    )}
+                    `असली इंजन परिणाम: ${evalResult.actualRisk?.tier || "—"} (${evalResult.actualRisk?.trigger || "ROUTINE"})`,
+                    `Real engine output: ${evalResult.actualRisk?.tier || "—"} (${evalResult.actualRisk?.trigger || "ROUTINE"})`,
+                  )}
               </strong>
               <p className="muted" style={{ color: "var(--text-high-contrast)" }}>
                 {evalResult.feedback}
@@ -532,12 +577,8 @@ export default function AbhyasView({
                   style={{ width: "auto", padding: "6px 10px", display: "inline-flex", alignItems: "center", gap: "4px" }}
                   onClick={() => speakText(sc.script_id, sc.script_hi)}
                 >
-                  {speakingId === sc.script_id ? (
-                    <Square size={15} aria-hidden="true" />
-                  ) : (
-                    <Volume2 size={15} aria-hidden="true" />
-                  )}
-                  <span>{speakingId === sc.script_id ? tr("रोकें", "Stop") : tr("सुनें", "Listen")}</span>
+                  <Volume2 size={15} aria-hidden="true" />
+                  <span>{speakingId === sc.script_id ? tr("बोल रहा है...", "Speaking...") : tr("सुनें", "Listen")}</span>
                 </button>
               </div>
               <p className="muted" style={{ color: "var(--text-high-contrast)" }}>

@@ -21,6 +21,7 @@ import { isFeatureEnabled } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
 import { computeLocalWorkerImpact } from "../lib/impact.js";
 import { apiUrl, getAuthToken } from "../lib/syncClient.js";
+import { getChildAvatarSrc } from "../lib/avatarHelper.js";
 
 const WARD_LABELS_HI = {
   ward_1: "वार्ड 1",
@@ -576,100 +577,128 @@ export default function SupervisorDashboard({
 
   return (
     <section className="stack" style={{ paddingBottom: "48px" }} aria-labelledby="sup-title">
-      <div>
-        <h1 id="sup-title" className="page-title">
-          {tr("मुख्य सेविका डैशबोर्ड", "Mukhya Sevika Dashboard")}
-        </h1>
-        <p className="muted">
-          {tr(
-            `सैंपल ग्राम · 5 वार्ड · ${totalSectorChildren} बच्चे · नमूना डेटा`,
-            `Sample Gram · 5 Wards · ${totalSectorChildren} Children · Synthetic Data`,
-          )}
-          {readOnly && replayFrames?.length > 0 && (() => {
-            const activeFrame = replayFrames[replayFrames.length - 1];
-            return (
-              <span>
-                {" · "}
-                {tr(
-                  `रीप्ले सर्वर स्नैपशॉट (${asof}${activeFrame?.cluster_flag ? " · क्लस्टर" : ""})`,
-                  `Server Replay (${asof}${activeFrame?.cluster_flag ? " · Cluster" : ""})`,
-                )}
+      {/* Top Plum Bento Hero Banner */}
+      <div
+        className="rounded-3xl p-5 md:p-7 text-white shadow-lg"
+        style={{ background: "linear-gradient(135deg, #5E3A73 0%, #7C5295 100%)" }}
+      >
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+          <div className="lg:col-span-7 flex flex-col justify-between gap-4">
+            <div>
+              <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-white/15 text-white border border-white/20">
+                {tr("मिशन पोषण 2.0 · सेक्टर अवलोकन", "Mission Poshan 2.0 · Sector Overview")}
               </span>
-            );
-          })()}
-        </p>
-      </div>
+              <h1 id="sup-title" className="text-2xl md:text-3xl font-bold text-white mt-2 m-0">
+                {tr("नमस्कार, मुख्य सेविका", "Namaskar, Mukhya Sevika")}
+              </h1>
+              <p className="text-sm text-white/85 mt-1 m-0">
+                {tr(
+                  `सैंपल ग्राम • 5 वार्ड • ${totalSectorChildren} बच्चे`,
+                  `Sample Gram • 5 Wards • ${totalSectorChildren} Children`,
+                )}
+                {readOnly && replayFrames?.length > 0 && (() => {
+                  const activeFrame = replayFrames[replayFrames.length - 1];
+                  return (
+                    <span>
+                      {" · "}
+                      {tr(
+                        `रीप्ले (${asof}${activeFrame?.cluster_flag ? " · क्लस्टर" : ""})`,
+                        `Replay (${asof}${activeFrame?.cluster_flag ? " · Cluster" : ""})`,
+                      )}
+                    </span>
+                  );
+                })()}
+              </p>
+            </div>
 
-      {/* Unconfirmed NRC Banner */}
-      {openReferrals.length > 0 && (
-        <div className="hero-card hero-accent-RED" style={{ background: "#F9EAEA", borderColor: "#ECC8C8" }}>
-          <span className="tier-pill tier-RED">
-            <AlertTriangle size={14} aria-hidden="true" />
-            <span>
-              {tr(
-                `${openReferrals.length} NRC रेफरल भर्ती की पुष्टि बाकी`,
-                `${openReferrals.length} NRC referral(s) awaiting admission confirmation`,
-              )}
-            </span>
-          </span>
-          <p className="reason-text">
-            {tr(
-              "एनआरसी भेजे गए बच्चों की अस्पताल में भर्ती की पुष्टि अभी लंबित है।",
-              "Admission confirmation at the NRC facility is still pending for referred children.",
+            {openReferrals.length > 0 && (
+              <div className="nk-corner-card rounded-2xl p-4 pr-32 md:pr-40 bg-white/15 border border-white/25 text-white">
+                <span className="nk-corner-petal nk-corner-petal-plum" aria-hidden="true" />
+                <img src="/illustrations/nrc-care.png" alt="" className="nk-corner-img" />
+                <div className="relative z-10 flex flex-col gap-2">
+                  <span className="inline-flex items-center gap-1.5 self-start px-2.5 py-1 rounded-full text-xs font-bold bg-[#D98A7C] text-white">
+                    <AlertTriangle size={13} aria-hidden="true" />
+                    <span>
+                      {tr(
+                        `${openReferrals.length} NRC रेफरल पुष्टि बाकी`,
+                        `${openReferrals.length} NRC referral(s) awaiting admission confirmation`,
+                      )}
+                    </span>
+                  </span>
+                  <p className="text-xs md:text-sm text-white/90 m-0">
+                    {tr(
+                      "एनआरसी भेजे गए बच्चों की अस्पताल में भर्ती की पुष्टि अभी लंबित है।",
+                      "Admission confirmation at the NRC facility is still pending for referred children.",
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSupTab("REFERRALS")}
+                    className="self-start px-4 py-2 rounded-xl bg-white text-[#5E3A73] font-bold text-sm hover:bg-[#F3E8FA] transition cursor-pointer min-h-[40px]"
+                  >
+                    {tr("रेफरल स्थिति देखें", "View Referral Status")}
+                  </button>
+                </div>
+              </div>
             )}
-          </p>
-          <button
-            type="button"
-            className="primary-btn"
-            onClick={() => setSupTab("REFERRALS")}
-          >
-            {tr("रेफरल स्थिति देखें", "View Referral Status")}
-          </button>
+          </div>
+
+          {/* Right: 3-Card Glass Bento Strip */}
+          <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-3">
+            <button
+              type="button"
+              onClick={() => setSupTab("REFERRALS")}
+              className="text-left rounded-2xl p-4 bg-white/15 hover:bg-white/20 border border-white/20 text-white transition flex items-center justify-between gap-3 cursor-pointer"
+            >
+              <div>
+                <span className="text-xs font-semibold text-white/85 flex items-center gap-1.5">
+                  <ClipboardCheck size={15} aria-hidden="true" />
+                  {tr("खुले NRC रेफरल", "Open NRC Referrals")}
+                </span>
+                <strong className="text-2xl font-bold block mt-1">{openReferrals.length}</strong>
+              </div>
+              <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-[#D98A7C]/90 text-white">
+                {tr("जाँचें", "Track")}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSupTab("DQ_THR")}
+              className="text-left rounded-2xl p-4 bg-white/15 hover:bg-white/20 border border-white/20 text-white transition flex items-center justify-between gap-3 cursor-pointer"
+            >
+              <div>
+                <span className="text-xs font-semibold text-white/85 flex items-center gap-1.5">
+                  <PackageX size={15} aria-hidden="true" />
+                  {tr("THR स्टॉकआउट वार्ड", "THR Stockout Wards")}
+                </span>
+                <strong className="text-2xl font-bold block mt-1">{stockoutWardCount}</strong>
+              </div>
+              <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-white/20 text-white">
+                {tr("आपूर्ति", "Supply")}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSupTab("DQ_THR")}
+              className="text-left rounded-2xl p-4 bg-white/15 hover:bg-white/20 border border-white/20 text-white transition flex items-center justify-between gap-3 cursor-pointer"
+            >
+              <div>
+                <span className="text-xs font-semibold text-white/85 flex items-center gap-1.5">
+                  <Users size={15} aria-hidden="true" />
+                  {tr("प्रशिक्षण तैयारी", "Training Readiness")}
+                </span>
+                <strong className="text-2xl font-bold block mt-1">
+                  {trainedCount}/{wardStats.length}
+                </strong>
+              </div>
+              <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-white/20 text-white">
+                {tr("तैयारी", "Ready")}
+              </span>
+            </button>
+          </div>
         </div>
-      )}
-
-      {/* 3 Summary Tiles */}
-      <div className="tile-grid">
-        <button
-          type="button"
-          className="card stack"
-          style={{ textAlign: "left" }}
-          onClick={() => setSupTab("REFERRALS")}
-        >
-          <span className="muted" style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-            <ClipboardCheck size={16} color="var(--tier-red)" aria-hidden="true" />
-            <span>{tr("खुले NRC रेफरल", "Open NRC Referrals")}</span>
-          </span>
-          <strong style={{ fontSize: "24px" }}>{openReferrals.length}</strong>
-        </button>
-
-        <button
-          type="button"
-          className="card stack"
-          style={{ textAlign: "left" }}
-          onClick={() => setSupTab("DQ_THR")}
-        >
-          <span className="muted" style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-            <PackageX size={16} color="var(--tier-yellow)" aria-hidden="true" />
-            <span>{tr("THR स्टॉकआउट वार्ड", "THR Stockout Wards")}</span>
-          </span>
-          <strong style={{ fontSize: "24px" }}>{stockoutWardCount}</strong>
-        </button>
-
-        <button
-          type="button"
-          className="card stack"
-          style={{ textAlign: "left" }}
-          onClick={() => setSupTab("DQ_THR")}
-        >
-          <span className="muted" style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-            <Users size={16} color="var(--brand-primary)" aria-hidden="true" />
-            <span>{tr("प्रशिक्षण तैयारी", "Training Readiness")}</span>
-          </span>
-          <strong style={{ fontSize: "24px" }}>
-            {trainedCount}/{wardStats.length}
-          </strong>
-        </button>
       </div>
 
       {/* Sub-navigation tabs */}
@@ -705,215 +734,222 @@ export default function SupervisorDashboard({
 
       {supTab === "SECTOR" && (
         <>
-          {/* 5-Ward Early Drift Inline SVG Bar Chart with 15% Threshold */}
-          <div className="card stack">
-            <div className="row-between">
-              <h3>{tr("वार्ड-वार शुरुआती गिरावट दर", "Early-Drift Rate by Ward")}</h3>
-              <span className="muted">{tr("सीमा: 15%", "Threshold: 15%")}</span>
+          {/* 2-Column Desktop Analytics Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Left: 5-Ward Early Drift Bar Chart */}
+            <div className="card stack">
+              <div className="row-between">
+                <h3>{tr("वार्ड-वार शुरुआती गिरावट दर", "Early-Drift Rate by Ward")}</h3>
+                <span className="info-pill" style={{ fontSize: "12px" }}>
+                  {tr("सीमा: 15%", "Threshold: 15%")}
+                </span>
+              </div>
+
+              <svg
+                viewBox={`0 0 ${chartW} ${chartH}`}
+                width="100%"
+                height="190"
+                role="img"
+                aria-label={tr("5 वार्ड शुरुआती गिरावट दर बार चार्ट", "5-Ward early drift bar chart")}
+              >
+                <line
+                  x1="24"
+                  y1={thresholdY}
+                  x2={chartW - 24}
+                  y2={thresholdY}
+                  stroke="#D98A7C"
+                  strokeWidth="1.5"
+                  strokeDasharray="5 4"
+                />
+                <text x={chartW - 26} y={thresholdY - 5} textAnchor="end" fontSize="10" fill="#D98A7C" fontWeight="700">
+                  {tr("15% सीमा", "15% limit")}
+                </text>
+
+                {wardStats.map((w, idx) => {
+                  const slotW = (chartW - 56) / wardStats.length;
+                  const barW = Math.min(36, slotW - 14);
+                  const x = 28 + idx * slotW + (slotW - barW) / 2;
+                  const barH = Math.max(4, (w.driftPct / maxPct) * (chartH - 52));
+                  const y = chartH - 28 - barH;
+                  const fill = w.clusterFlag ? "#D98A7C" : w.wardId === selectedWard ? "#5E3A73" : "#9B7AB0";
+                  return (
+                    <g
+                      key={w.wardId}
+                      style={{ cursor: "pointer" }}
+                      onClick={() => setSelectedWard(w.wardId)}
+                    >
+                      <rect x={x} y={y} width={barW} height={barH} rx="8" fill={fill} />
+                      <text
+                        x={x + barW / 2}
+                        y={y - 5}
+                        textAnchor="middle"
+                        fontSize="10.5"
+                        fontWeight="700"
+                        fill="#2B2129"
+                      >
+                        {w.driftPct}%
+                      </text>
+                      <text
+                        x={x + barW / 2}
+                        y={chartH - 8}
+                        textAnchor="middle"
+                        fontSize="10.5"
+                        fontWeight={w.wardId === selectedWard ? "700" : "500"}
+                        fill="#2B2129"
+                      >
+                        {w.label}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
             </div>
 
-            <svg
-              viewBox={`0 0 ${chartW} ${chartH}`}
-              width="100%"
-              height="180"
-              role="img"
-              aria-label={tr("5 वार्ड शुरुआती गिरावट दर बार चार्ट", "5-Ward early drift bar chart")}
-            >
-              <line
-                x1="28"
-                y1={thresholdY}
-                x2={chartW - 12}
-                y2={thresholdY}
-                stroke="#C83E3B"
-                strokeWidth="1.5"
-                strokeDasharray="5 4"
-              />
-              <text x={chartW - 14} y={thresholdY - 5} textAnchor="end" fontSize="10" fill="#C83E3B" fontWeight="700">
-                {tr("15% सीमा", "15% limit")}
-              </text>
-
-              {wardStats.map((w, idx) => {
-                const slotW = (chartW - 44) / wardStats.length;
-                const barW = Math.min(36, slotW - 14);
-                const x = 32 + idx * slotW + (slotW - barW) / 2;
-                const barH = Math.max(4, (w.driftPct / maxPct) * (chartH - 52));
-                const y = chartH - 28 - barH;
-                const fill = w.clusterFlag ? "#C83E3B" : w.wardId === selectedWard ? "#1E2925" : "#3E5649";
-                return (
-                  <g
-                    key={w.wardId}
-                    style={{ cursor: "pointer" }}
-                    onClick={() => setSelectedWard(w.wardId)}
-                  >
-                    <rect x={x} y={y} width={barW} height={barH} rx="6" fill={fill} />
-                    <text
-                      x={x + barW / 2}
-                      y={y - 5}
-                      textAnchor="middle"
-                      fontSize="10.5"
-                      fontWeight="700"
-                      fill="#1E2925"
-                    >
-                      {w.driftPct}%
-                    </text>
-                    <text
-                      x={x + barW / 2}
-                      y={chartH - 8}
-                      textAnchor="middle"
-                      fontSize="10.5"
-                      fontWeight={w.wardId === selectedWard ? "700" : "400"}
-                      fill="#1E2925"
-                    >
-                      {w.label}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
-
-            {clusterWards.length > 0 && (
-              <div className="action-box stack" style={{ background: "#F9EAEA", borderColor: "#ECC8C8" }}>
-                <div className="row-between">
-                  <span className="tier-pill tier-RED">
-                    <AlertTriangle size={14} aria-hidden="true" />
-                    <span>{tr("संभावित क्लस्टर संकेत", "Possible Cluster Signal")}</span>
-                  </span>
+            {/* Right: 12-Week EWMA Control Chart + Cluster Actions */}
+            <div className="card stack">
+              {ewmaHistory && ewmaHistory.points.length > 0 && (
+                <>
+                  <div className="row-between">
+                    <h3>
+                      {ewmaTargetWard.label} — {tr("12-सप्ताह EWMA नियंत्रण चार्ट", "12-Week EWMA Control Chart")}
+                    </h3>
+                    <span className="info-pill" style={{ fontSize: "12px" }}>
+                      EWMA {serverClusters[ewmaTargetWard.wardId]?.ewma != null
+                        ? `${Math.round(serverClusters[ewmaTargetWard.wardId].ewma * 1000) / 10}%`
+                        : `${ewmaHistory.ewmaPct}%`}{" "}
+                      · UCL {ewmaHistory.uclPct}%
+                    </span>
+                  </div>
                   {(() => {
-                    const cw = clusterWards[0];
-                    const ackKey = `${cw.wardId}:${String(asof || "2026-10-15").slice(0, 7)}`;
-                    const st = clusterAckMap[ackKey]?.status || "DETECTED";
+                    const eW = 340;
+                    const eH = 125;
+                    const pX = 24;
+                    const pY = 16;
+                    const maxE = Math.max(25, ewmaHistory.uclPct + 5, ...ewmaHistory.points.map((p) => p.pct + 2));
+                    const toY = (pctVal) => Number((eH - pY - (pctVal / maxE) * (eH - pY * 2)).toFixed(1));
+                    const ptsCoords = ewmaHistory.points.map((pt, i) => ({
+                      ...pt,
+                      x: Number((pX + (i / Math.max(1, ewmaHistory.points.length - 1)) * (eW - pX * 2)).toFixed(1)),
+                      yRate: toY(pt.pct),
+                      yEwma: toY(pt.ewmaPct),
+                    }));
+                    const yUcl = toY(ewmaHistory.uclPct);
                     return (
-                      <span className="info-pill" style={{ fontSize: "12px" }}>
-                        {st === "ACTIONED"
-                          ? tr("कार्रवाई दर्ज ✓", "Actioned ✓")
-                          : st === "ACKNOWLEDGED"
-                            ? tr("स्वीकृत (Acknowledged)", "Acknowledged")
-                            : tr("नया संकेत (Detected)", "Detected")}
-                      </span>
+                      <svg viewBox={`0 0 ${eW} ${eH}`} width="100%" height="125" role="img" aria-label="12-Week EWMA Control Chart">
+                        <line x1={pX} y1={yUcl} x2={eW - pX} y2={yUcl} stroke="#D98A7C" strokeDasharray="4 4" strokeWidth="1.5" />
+                        <text x={eW - pX} y={yUcl - 4} textAnchor="end" fontSize="9.5" fontWeight="700" fill="#D98A7C">
+                          UCL ({ewmaHistory.uclPct}%)
+                        </text>
+                        <polyline
+                          fill="none"
+                          stroke="#C4B6C9"
+                          strokeWidth="1.5"
+                          points={ptsCoords.map((c) => `${c.x},${c.yRate}`).join(" ")}
+                        />
+                        <polyline
+                          fill="none"
+                          stroke="#5E3A73"
+                          strokeWidth="2.6"
+                          strokeLinecap="round"
+                          points={ptsCoords.map((c) => `${c.x},${c.yEwma}`).join(" ")}
+                        />
+                        {ptsCoords.map((pt, i) => (
+                          <circle
+                            key={i}
+                            cx={pt.x}
+                            cy={pt.yEwma}
+                            r={i === ptsCoords.length - 1 ? 4.5 : 2.5}
+                            fill={pt.ewmaPct >= ewmaHistory.uclPct ? "#D98A7C" : "#5E3A73"}
+                          />
+                        ))}
+                      </svg>
                     );
                   })()}
-                </div>
-                <p className="reason-text">
-                  {clusterWards
-                    .map((w) =>
-                      tr(
-                        `${w.label}: ${w.earlyDrift} बच्चे (${w.driftPct}%) शुरुआती गिरावट`,
-                        `${w.label}: ${w.earlyDrift} children (${w.driftPct}%) early drift`,
-                      ),
-                    )
-                    .join(" · ")}
-                </p>
-                <div className="pill-row">
-                  <button
-                    type="button"
-                    className="primary-btn"
-                    style={{ flex: 1, background: "#1E2925" }}
-                    onClick={() => setCopilotOpen(true)}
-                  >
-                    {tr("कारण जांचें (Investigate)", "Investigate Cluster")}
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary-btn"
-                    onClick={() => handleCopyBmoDraft(clusterWards[0])}
-                    style={{ flex: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
-                  >
-                    <Copy size={16} aria-hidden="true" />
-                    <span>
-                      {copiedBmo
-                        ? tr("BMO संदेश कॉपी हुआ", "BMO Draft Copied")
-                        : tr("BMO संदेश कॉपी करें", "Copy BMO Message")}
-                    </span>
-                  </button>
-                </div>
-                <div className="pill-row" style={{ gap: "8px" }}>
-                  <button
-                    type="button"
-                    className="secondary-btn"
-                    disabled={readOnly}
-                    style={{ flex: 1 }}
-                    onClick={() => handleUpdateClusterState(clusterWards[0].wardId, "ACKNOWLEDGED")}
-                  >
-                    {tr("स्वीकार करें (Acknowledge)", "Acknowledge")}
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary-btn"
-                    disabled={readOnly}
-                    style={{ flex: 1 }}
-                    onClick={() => handleUpdateClusterState(clusterWards[0].wardId, "ACTIONED")}
-                  >
-                    {tr("कार्रवाई पूर्ण चिह्नित करें ✓", "Mark Actioned ✓")}
-                  </button>
-                </div>
-              </div>
-            )}
+                  <div className="row-between" style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                    <span>{tr(`गृह भेंट सत्यापन: ${effectiveVisitsSummary.verified_count}/${effectiveVisitsSummary.total_visits} (${effectiveVisitsSummary.verified_pct}%)`, `Home visits verified: ${effectiveVisitsSummary.verified_count}/${effectiveVisitsSummary.total_visits} (${effectiveVisitsSummary.verified_pct}%)`)}</span>
+                    <span>{tr("बैंगनी: EWMA · टेराकोटा: UCL", "Plum: EWMA · Terracotta: UCL")}</span>
+                  </div>
+                </>
+              )}
 
-            {/* 12-Week EWMA Trend Chart & Visits Summary */}
-            {ewmaHistory && ewmaHistory.points.length > 0 && (
-              <div className="card stack" style={{ background: "#FAF8F5", boxShadow: "none" }}>
-                <div className="row-between">
-                  <strong>
-                    {ewmaTargetWard.label} — {tr("12-सप्ताह EWMA प्रवृत्ति चार्ट", "12-Week EWMA Control Chart")}
-                  </strong>
-                  <span className="muted" style={{ fontSize: "12px" }}>
-                    EWMA {serverClusters[ewmaTargetWard.wardId]?.ewma != null
-                      ? `${Math.round(serverClusters[ewmaTargetWard.wardId].ewma * 1000) / 10}%`
-                      : `${ewmaHistory.ewmaPct}%`}{" "}
-                    · UCL {ewmaHistory.uclPct}%
-                  </span>
+              {clusterWards.length > 0 && (
+                <div className="action-box stack" style={{ background: "#FDF8F3", borderColor: "#E8DDD5" }}>
+                  <div className="row-between">
+                    <span className="tier-pill tier-RED">
+                      <AlertTriangle size={14} aria-hidden="true" />
+                      <span>{tr("संभावित क्लस्टर संकेत", "Possible Cluster Signal")}</span>
+                    </span>
+                    {(() => {
+                      const cw = clusterWards[0];
+                      const ackKey = `${cw.wardId}:${String(asof || "2026-10-15").slice(0, 7)}`;
+                      const st = clusterAckMap[ackKey]?.status || "DETECTED";
+                      return (
+                        <span className="info-pill" style={{ fontSize: "12px" }}>
+                          {st === "ACTIONED"
+                            ? tr("कार्रवाई दर्ज ✓", "Actioned ✓")
+                            : st === "ACKNOWLEDGED"
+                              ? tr("स्वीकृत (Acknowledged)", "Acknowledged")
+                              : tr("नया संकेत (Detected)", "Detected")}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  <p className="reason-text" style={{ fontSize: "14px" }}>
+                    {clusterWards
+                      .map((w) =>
+                        tr(
+                          `${w.label}: ${w.earlyDrift} बच्चे (${w.driftPct}%) शुरुआती गिरावट`,
+                          `${w.label}: ${w.earlyDrift} children (${w.driftPct}%) early drift`,
+                        ),
+                      )
+                      .join(" · ")}
+                  </p>
+                  <div className="pill-row">
+                    <button
+                      type="button"
+                      className="primary-btn"
+                      style={{ flex: 1 }}
+                      onClick={() => setCopilotOpen(true)}
+                    >
+                      {tr("कारण जांचें (Investigate)", "Investigate Cluster")}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      onClick={() => handleCopyBmoDraft(clusterWards[0])}
+                      style={{ flex: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
+                    >
+                      <Copy size={16} aria-hidden="true" />
+                      <span>
+                        {copiedBmo
+                          ? tr("BMO संदेश कॉपी हुआ", "BMO Draft Copied")
+                          : tr("BMO संदेश कॉपी करें", "Copy BMO Message")}
+                      </span>
+                    </button>
+                  </div>
+                  <div className="pill-row" style={{ gap: "8px" }}>
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      disabled={readOnly}
+                      style={{ flex: 1 }}
+                      onClick={() => handleUpdateClusterState(clusterWards[0].wardId, "ACKNOWLEDGED")}
+                    >
+                      {tr("स्वीकार करें (Acknowledge)", "Acknowledge")}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      disabled={readOnly}
+                      style={{ flex: 1 }}
+                      onClick={() => handleUpdateClusterState(clusterWards[0].wardId, "ACTIONED")}
+                    >
+                      {tr("कार्रवाई पूर्ण चिह्नित करें ✓", "Mark Actioned ✓")}
+                    </button>
+                  </div>
                 </div>
-                {(() => {
-                  const eW = 340;
-                  const eH = 115;
-                  const pX = 24;
-                  const pY = 16;
-                  const maxE = Math.max(25, ewmaHistory.uclPct + 5, ...ewmaHistory.points.map((p) => p.pct + 2));
-                  const toY = (pctVal) => Number((eH - pY - (pctVal / maxE) * (eH - pY * 2)).toFixed(1));
-                  const ptsCoords = ewmaHistory.points.map((pt, i) => ({
-                    ...pt,
-                    x: Number((pX + (i / Math.max(1, ewmaHistory.points.length - 1)) * (eW - pX * 2)).toFixed(1)),
-                    yRate: toY(pt.pct),
-                    yEwma: toY(pt.ewmaPct),
-                  }));
-                  const yUcl = toY(ewmaHistory.uclPct);
-                  return (
-                    <svg viewBox={`0 0 ${eW} ${eH}`} width="100%" height="115" role="img" aria-label="12-Week EWMA Control Chart">
-                      <line x1={pX} y1={yUcl} x2={eW - pX} y2={yUcl} stroke="#C83E3B" strokeDasharray="4 4" strokeWidth="1.2" />
-                      <text x={eW - pX} y={yUcl - 4} textAnchor="end" fontSize="9" fontWeight="700" fill="#C83E3B">
-                        UCL ({ewmaHistory.uclPct}%)
-                      </text>
-                      <polyline
-                        fill="none"
-                        stroke="#94A3B8"
-                        strokeWidth="1.5"
-                        points={ptsCoords.map((c) => `${c.x},${c.yRate}`).join(" ")}
-                      />
-                      <polyline
-                        fill="none"
-                        stroke="#1E2925"
-                        strokeWidth="2.4"
-                        strokeLinecap="round"
-                        points={ptsCoords.map((c) => `${c.x},${c.yEwma}`).join(" ")}
-                      />
-                      {ptsCoords.map((pt, i) => (
-                        <circle
-                          key={i}
-                          cx={pt.x}
-                          cy={pt.yEwma}
-                          r={i === ptsCoords.length - 1 ? 4 : 2.5}
-                          fill={pt.ewmaPct >= ewmaHistory.uclPct ? "#C83E3B" : "#1E2925"}
-                        />
-                      ))}
-                    </svg>
-                  );
-                })()}
-                <div className="row-between" style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-                  <span>{tr(`गृह भेंट सत्यापन: ${effectiveVisitsSummary.verified_count}/${effectiveVisitsSummary.total_visits} (${effectiveVisitsSummary.verified_pct}%)`, `Home visits verified: ${effectiveVisitsSummary.verified_count}/${effectiveVisitsSummary.total_visits} (${effectiveVisitsSummary.verified_pct}%)`)}</span>
-                  <span>{tr("काली रेखा: EWMA · लाल: नियंत्रण सीमा", "Dark line: EWMA · Red: UCL")}</span>
-                </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
           {/* Active Ward Detail */}
@@ -958,29 +994,43 @@ export default function SupervisorDashboard({
                 </div>
               )}
 
-              <div className="timeline-list">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {activeWard.items
                   .filter((it) => it.risk.tier !== "GREEN")
                   .slice(0, 12)
-                  .map(({ child, risk }) => (
-                    <button
-                      key={child.child_id}
-                      type="button"
-                      className="timeline-row"
-                      style={{ width: "100%", textAlign: "left" }}
-                      onClick={() => onSelectChild?.(child.child_id)}
-                    >
-                      <div className="row-between">
-                        <strong>{pickName(child)}</strong>
-                        <span className={`tier-inline tier-inline-${risk.tier}`}>
-                          {risk.tier === "RED" ? tr("तुरंत देखें", "Urgent") : tr("ध्यान दें", "Watch")}
+                  .map(({ child, risk }) => {
+                    const avatarSrc = getChildAvatarSrc(child, risk.ageMonths);
+                    return (
+                      <button
+                        key={child.child_id}
+                        type="button"
+                        className="w-full text-left rounded-2xl bg-white border border-[#E8DDD5] p-3.5 shadow-xs hover:border-[#7C5295] transition flex items-center gap-3 cursor-pointer"
+                        onClick={() => onSelectChild?.(child.child_id)}
+                      >
+                        <span className="nk-avatar-illus" aria-hidden="true">
+                          <img src={avatarSrc} alt="" />
                         </span>
-                      </div>
-                      <p className="muted" style={{ marginTop: "2px" }}>
-                        {risk.ageMonths} {tr("माह", "mo")} · {lang === "en" ? risk.reasonEn : risk.reasonHi}
-                      </p>
-                    </button>
-                  ))}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <strong className="text-[15px] text-[#2B2129] truncate">{pickName(child)}</strong>
+                            <span
+                              className="px-2.5 py-0.5 rounded-full text-xs font-bold shrink-0"
+                              style={
+                                risk.tier === "RED"
+                                  ? { background: "#FEE2E2", color: "#B91C1C" }
+                                  : { background: "#FEF3C7", color: "#B45309" }
+                              }
+                            >
+                              {risk.tier === "RED" ? tr("तुरंत देखें", "Urgent") : tr("ध्यान दें", "Watch")}
+                            </span>
+                          </div>
+                          <p className="muted text-xs mt-1 line-clamp-2">
+                            {risk.ageMonths} {tr("माह", "mo")} · {lang === "en" ? risk.reasonEn : risk.reasonHi}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
               </div>
             </div>
           )}
@@ -1165,12 +1215,16 @@ export default function SupervisorDashboard({
 
           {dqAuditEnabled && (
             <div className="card stack">
-              <div className="row-between">
-                <h3>{tr("डेटा गुणवत्ता जांच", "Data-Quality Audit")}</h3>
-                <span className="info-pill">
-                  <ShieldAlert size={14} aria-hidden="true" /> {dqEvents.length || dqIssues.length}{" "}
-                  {tr("संदिग्ध माप", "flagged events")} · {dqEvents.length > 0 ? "4w ↑" : "4w →"}
-                </span>
+              <div className="nk-corner-card rounded-2xl p-4 pr-32 md:pr-40 bg-[#FDF8F3] border border-[#E8DDD5]">
+                <span className="nk-corner-petal" aria-hidden="true" />
+                <img src="/illustrations/growth-tracking.png" alt="" className="nk-corner-img" />
+                <div className="relative z-10 flex flex-col gap-2">
+                  <h3 className="m-0">{tr("डेटा गुणवत्ता जांच", "Data-Quality Audit")}</h3>
+                  <span className="info-pill self-start">
+                    <ShieldAlert size={14} aria-hidden="true" /> {dqEvents.length || dqIssues.length}{" "}
+                    {tr("संदिग्ध माप", "flagged events")} · {dqEvents.length > 0 ? "4w ↑" : "4w →"}
+                  </span>
+                </div>
               </div>
               {wardHeapingRows.length > 0 && (
                 <div className="action-box stack" style={{ gap: "6px" }}>
@@ -1263,23 +1317,29 @@ export default function SupervisorDashboard({
                     {tr("कोई घटती लंबाई या बड़ी त्रुटि नहीं मिली।", "No shrinking heights or major anomalies found.")}
                   </p>
                 ) : (
-                  <div className="timeline-list">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {dqIssues.slice(0, 10).map((d, idx) => (
                       <button
                         key={`${d.childId}_${idx}`}
                         type="button"
-                        className="timeline-row"
-                        style={{ width: "100%", textAlign: "left" }}
+                        className="w-full text-left rounded-2xl bg-white border border-[#E8DDD5] p-3.5 shadow-xs hover:border-[#7C5295] transition flex items-center gap-3 cursor-pointer"
                         onClick={() => onSelectChild?.(d.childId)}
                       >
-                        <div className="row-between">
-                          <strong>{d.name}</strong>
-                          <span className="muted">{WARD_LABELS[d.wardId] || d.wardId}</span>
+                        <span className="nk-avatar-illus" aria-hidden="true">
+                          <img src="/illustrations/child-boy.png" alt="" />
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <strong className="text-[15px] text-[#2B2129] truncate">{d.name}</strong>
+                            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#F3E8FA] text-[#5E3A73] shrink-0">
+                              {WARD_LABELS[d.wardId] || d.wardId}
+                            </span>
+                          </div>
+                          <span className="inline-flex items-center mt-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#D98A7C]/20 text-[#8E2425]">
+                            {tr("लंबाई घटी:", "Height shrunk:")} {d.prevCm} {tr("सेमी", "cm")} → {d.currCm}{" "}
+                            {tr("सेमी", "cm")}
+                          </span>
                         </div>
-                        <p className="muted">
-                          {tr("लंबाई घटी:", "Height shrunk:")} {d.prevCm} {tr("सेमी", "cm")} → {d.currCm}{" "}
-                          {tr("सेमी", "cm")}
-                        </p>
                       </button>
                     ))}
                   </div>

@@ -32,3 +32,10 @@ def health() -> dict[str, str]:
         "project": "nanha-kadam",
         "schema_version": os.getenv("SCHEMA_VERSION", "0.1.0"),
     }
+
+
+@app.get("/about/ai")
+def about_ai_root() -> dict[str, object]:
+    from app.services.llm_gateway import get_about_ai_payload
+
+    return get_about_ai_payload()
