@@ -17,6 +17,9 @@ test("features expose config/features.json + Part 3 defaults and safe overrides"
   assert.equal(isFeatureEnabled("vaccines"), true);
   assert.equal(isFeatureEnabled("vhsnd"), true);
   assert.equal(isFeatureEnabled("whatif"), false);
+  assert.equal(isFeatureEnabled("foods"), false);
+  assert.equal(isFeatureEnabled("route"), false);
+  assert.equal(isFeatureEnabled("muac_band"), false);
   assert.equal(PART3_FEATURE_DEFAULTS.poochhiye, false);
   assert.equal(isFeatureEnabled("poochhiye"), false);
 

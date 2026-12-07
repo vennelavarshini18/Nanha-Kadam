@@ -8,10 +8,6 @@ const PREVIEW_FLAG_KEYS = [
   { key: "poochhiye", hi: "पूछिए IYCF गाइडबुक (F18)", en: "Poochhiye Q&A (F18)" },
   { key: "kalman_growth", hi: "कालमन वृद्धि फ़िल्टर", en: "Kalman Growth Filter" },
   { key: "cluster_agent", hi: "क्लस्टर कोपायलट (F1)", en: "Cluster Copilot (F1)" },
-  { key: "muac_band", hi: "MUAC रंग पट्टी (F17)", en: "MUAC Colour Band (F17)" },
-  { key: "whatif", hi: "क्या-होगा सिम्युलेटर (F14)", en: "What-If Simulator (F14)" },
-  { key: "foods", hi: "स्थानीय भोजन सुझाव (F15)", en: "Local Food Advice (F15)" },
-  { key: "route", hi: "गृह भ्रमण मार्ग (F16)", en: "Home-Visit Route (F16)" },
 ];
 
 export default function SettingsSheet({
