@@ -33,6 +33,7 @@ const SEED_TABLES = [
   "supply_reports",
   "counselling_plays",
   "visit_plan",
+  "maternal_beneficiaries",
 ];
 
 const PRACTICE_TABLES = [

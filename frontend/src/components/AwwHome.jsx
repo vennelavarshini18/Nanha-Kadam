@@ -116,6 +116,7 @@ function WeightTrend({ latestMeas, prevMeas }) {
 
 export default function AwwHome({
   evaluatedChildren,
+  maternalBeneficiaries = [],
   detailsMap = {},
   wardInfo,
   session = null,
@@ -124,6 +125,7 @@ export default function AwwHome({
   activeTab,
   onTabChange,
   onSelectChild,
+  onSelectMaternal = null,
   onOpenMeasure,
   onOpenReferral = null,
   onStartVhsnd = null,
@@ -267,6 +269,43 @@ export default function AwwHome({
           TIER_ORDER[normalizeTier(a.risk.tier)] - TIER_ORDER[normalizeTier(b.risk.tier)],
       );
   }, [evaluatedChildren, allFilter, searchQuery]);
+
+  const unifiedBeneficiaries = useMemo(() => {
+    const maternalItems = (maternalBeneficiaries || []).map((m) => ({
+      id: m.id,
+      beneficiary_type: "MATERNAL",
+      category: m.category,
+      tier: normalizeTier(m.tier),
+      name: m.name,
+      name_hi: m.name_hi,
+      stageLabel:
+        lang === "en"
+          ? m.gestation_or_postpartum_label
+          : m.gestation_or_postpartum_label_hi || m.gestation_or_postpartum_label,
+      reasonEn: m.reason_en,
+      reasonHi: m.reason_hi,
+      avatarSrc:
+        m.category === "PREGNANT_WOMAN"
+          ? "/illustrations/pregnant-woman.png"
+          : "/illustrations/mother-infant.png",
+      maternal: m,
+    }));
+
+    const childItems = evaluatedChildren.map(({ child, risk }) => ({
+      id: child.child_id,
+      beneficiary_type: "CHILD",
+      sex: child.sex,
+      ageMonths: risk.ageMonths,
+      tier: normalizeTier(risk.tier),
+      name: child.name,
+      name_hi: child.name_hi,
+      child,
+      risk,
+      avatarSrc: getChildAvatarSrc(child, risk.ageMonths),
+    }));
+
+    return [...maternalItems, ...childItems];
+  }, [maternalBeneficiaries, evaluatedChildren, lang]);
 
   function getMissedMealDays(childId) {
     const att = detailsMap[childId]?.attendance || [];
@@ -1203,68 +1242,73 @@ export default function AwwHome({
   }
 
   // ALL CHILDREN / BENEFICIARIES ("लाभार्थी")
-  const count0to6m = evaluatedChildren.filter((x) => x.risk.ageMonths < 6).length;
-  const count6mTo3y = evaluatedChildren.filter((x) => x.risk.ageMonths >= 6 && x.risk.ageMonths < 36).length;
-  const count3to6y = evaluatedChildren.filter((x) => x.risk.ageMonths >= 36).length;
-
   const categoryDefs = [
     {
       key: "pregnant",
       title: tr("गर्भवती महिलाएँ", "PREGNANT WOMEN"),
-      count: Math.max(4, Math.round(count0to6m * 0.6)),
       img: "/illustrations/pregnant-woman.png",
       badgeBg: "#D98A7C",
-      filterFn: (x) => x.risk.ageMonths < 12,
+      predicate: (x) => x.beneficiary_type === "MATERNAL" && x.category === "PREGNANT_WOMAN",
     },
     {
       key: "lactating",
       title: tr("स्तनपान कराने वाली माताएँ", "LACTATING MOTHERS"),
-      count: Math.max(4, count0to6m),
       img: "/illustrations/mother-infant.png",
       badgeBg: "#5E3A73",
-      filterFn: (x) => x.risk.ageMonths < 12,
+      predicate: (x) => x.beneficiary_type === "MATERNAL" && x.category === "LACTATING_MOTHER",
     },
     {
       key: "infant",
       title: tr("शिशु (0–6 माह)", "CHILDREN (0–6 MONTHS)"),
-      count: count0to6m,
       img: "/illustrations/infant-0-6m.png",
       badgeBg: "#5E3A73",
-      filterFn: (x) => x.risk.ageMonths < 6,
+      predicate: (x) => x.beneficiary_type === "CHILD" && x.ageMonths < 6,
     },
     {
       key: "toddler",
       title: tr("बच्चे (6 माह–3 वर्ष)", "CHILDREN (6 MON–3 YEARS)"),
-      count: count6mTo3y,
       img: "/illustrations/child-boy.png",
       badgeBg: "#D98A7C",
-      filterFn: (x) => x.risk.ageMonths >= 6 && x.risk.ageMonths < 36,
+      predicate: (x) => x.beneficiary_type === "CHILD" && x.ageMonths >= 6 && x.ageMonths < 36,
     },
     {
       key: "girls",
-      title: tr("केंद्र बच्चे (3–6 वर्ष) व किशोरियाँ", "PRESCHOOL & ADOLESCENT GIRLS"),
-      count: count3to6y,
-      img: "/illustrations/child-girl.png",
+      title: tr("बालिकाएँ (3–6 वर्ष)", "3–6 YEARS GIRLS"),
+      img: "/illustrations/3to6ygirl.png",
       badgeBg: "#5E3A73",
-      filterFn: (x) => x.risk.ageMonths >= 36,
+      predicate: (x) =>
+        x.beneficiary_type === "CHILD" && x.ageMonths >= 36 && x.ageMonths <= 72 && x.sex === "F",
     },
     {
       key: "boys",
-      title: tr("किशोर लड़के", "ADOLESCENT BOYS"),
-      count: Math.max(2, Math.round(count3to6y * 0.2)),
-      img: "/illustrations/teen-boy.png",
+      title: tr("बालक (3–6 वर्ष)", "3–6 YEARS BOYS"),
+      img: "/illustrations/3to6yboy.png",
       badgeBg: "#D98A7C",
-      filterFn: (x) => x.child.sex === "M" && x.risk.ageMonths >= 24,
+      predicate: (x) =>
+        x.beneficiary_type === "CHILD" && x.ageMonths >= 36 && x.ageMonths <= 72 && x.sex === "M",
     },
-  ];
+  ].map((cat) => {
+    const items = unifiedBeneficiaries.filter(cat.predicate);
+    return { ...cat, items, count: items.length };
+  });
+
+  const totalBeneficiariesCount = categoryDefs.reduce((sum, c) => sum + c.count, 0);
 
   const activeCategoryDef = selectedCategory
     ? categoryDefs.find((c) => c.key === selectedCategory) || null
     : null;
 
-  const displayedList = activeCategoryDef
-    ? filteredAll.filter(activeCategoryDef.filterFn)
-    : filteredAll;
+  const baseListForTab = activeCategoryDef ? activeCategoryDef.items : unifiedBeneficiaries;
+  const qLower = searchQuery.trim().toLowerCase();
+  const displayedList = baseListForTab
+    .filter((item) => {
+      if (allFilter !== "ALL" && item.tier !== allFilter) return false;
+      if (!qLower) return true;
+      const nameHi = (item.name_hi || "").toLowerCase();
+      const nameEn = (item.name || "").toLowerCase();
+      return nameHi.includes(qLower) || nameEn.includes(qLower);
+    })
+    .sort((a, b) => TIER_ORDER[a.tier] - TIER_ORDER[b.tier]);
 
   return (
     <section className="stack" aria-labelledby="list-title">
@@ -1297,7 +1341,7 @@ export default function AwwHome({
       ) : (
         <div className="row-between">
           <h1 id="list-title" className="page-title">
-            {tr(`लाभार्थी एवं बच्चे (${evaluatedChildren.length})`, `Beneficiaries & Children (${evaluatedChildren.length})`)}
+            {tr(`लाभार्थी एवं बच्चे (${totalBeneficiariesCount})`, `Beneficiaries & Children (${totalBeneficiariesCount})`)}
           </h1>
           <button type="button" className="text-link-btn" onClick={() => setTab("QUEUE")}>
             {tr("आज पर वापस", "Back to Today")}
@@ -1368,10 +1412,10 @@ export default function AwwHome({
         <input
           type="search"
           className="plain-input"
-          placeholder={tr("बच्चे का नाम खोजें...", "Search child name...")}
+          placeholder={tr("लाभार्थी या बच्चे का नाम खोजें...", "Search beneficiary or child name...")}
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          aria-label={tr("बच्चे का नाम खोजें", "Search child name")}
+          aria-label={tr("लाभार्थी या बच्चे का नाम खोजें", "Search beneficiary or child name")}
         />
         <div className="segmented-bar" role="tablist" aria-label={tr("स्थिति फ़िल्टर", "Status filter")}>
           {[
@@ -1396,12 +1440,41 @@ export default function AwwHome({
 
       {displayedList.length === 0 ? (
         <div className="card" style={{ textAlign: "center", padding: "32px 16px" }}>
-          <p className="reason-text">{tr("कोई बच्चा नहीं मिला।", "No children found.")}</p>
+          <p className="reason-text">{tr("कोई लाभार्थी नहीं मिला।", "No beneficiaries found.")}</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {displayedList.map(({ child, risk }) => {
-            const avatarSrc = getChildAvatarSrc(child, risk.ageMonths);
+          {displayedList.map((item) => {
+            if (item.beneficiary_type === "MATERNAL") {
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="w-full text-left rounded-2xl bg-white border border-[#E8DDD5] p-3.5 shadow-xs hover:border-[#7C5295] transition flex items-center gap-3 cursor-pointer"
+                  onClick={() => onSelectMaternal?.(item.id)}
+                >
+                  <span className="nk-avatar-illus" aria-hidden="true">
+                    <img src={item.avatarSrc} alt="" />
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="row-between">
+                      <strong className="text-[15.5px] text-[#2B2129] truncate">
+                        {lang === "hi" ? item.name_hi || item.name : item.name}
+                      </strong>
+                      <span className="pill-row" style={{ gap: "6px" }}>
+                        <TierIndicator tier={item.tier} />
+                      </span>
+                    </span>
+                    <span className="muted reason-clamp-2 text-xs mt-1">
+                      {item.stageLabel} · {lang === "hi" ? item.reasonHi : item.reasonEn}
+                    </span>
+                  </span>
+                  <ChevronRight size={18} color="#6E626A" aria-hidden="true" />
+                </button>
+              );
+            }
+
+            const { child, risk, avatarSrc } = item;
             return (
               <button
                 key={child.child_id}

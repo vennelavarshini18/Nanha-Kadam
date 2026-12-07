@@ -492,3 +492,25 @@ class SupplyReport(SyncMixin, Base):
     )
     reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="OPEN")
+
+
+class MaternalBeneficiary(Base):
+    """Isolated adult maternal beneficiary record (never mixed into child WHO/L0-L5 scoring)."""
+
+    __tablename__ = "maternal_beneficiaries"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    ward_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("ward.ward_id"), nullable=False, index=True
+    )
+    beneficiary_type: Mapped[str] = mapped_column(String(16), nullable=False, default="MATERNAL")
+    category: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    name_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    gestation_or_postpartum_label: Mapped[str] = mapped_column(String(120), nullable=False)
+    gestation_or_postpartum_label_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    tier: Mapped[str] = mapped_column(String(16), nullable=False, default="GREEN")
+    reason_en: Mapped[str] = mapped_column(Text, nullable=False)
+    reason_hi: Mapped[str] = mapped_column(Text, nullable=False)
+    anc_pnc_status: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    thr_status: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)

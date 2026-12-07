@@ -2759,3 +2759,43 @@ def about_ai() -> dict[str, Any]:
     from app.services.llm_gateway import get_about_ai_payload
 
     return get_about_ai_payload()
+
+
+@api_router.get(
+    "/ward/{ward_id}/beneficiaries",
+    tags=["beneficiaries"],
+)
+def get_ward_beneficiaries(
+    ward_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Return isolated maternal beneficiaries + child count for a ward (never mixed into child WHO scoring)."""
+    from app.models.core import MaternalBeneficiary
+    from app.schemas.risk import MaternalBeneficiaryRead
+
+    scoped_ward = enforce_ward_scope(current_user, ward_id) or ward_id
+    maternal_rows = (
+        db.query(MaternalBeneficiary)
+        .filter(MaternalBeneficiary.ward_id == scoped_ward)
+        .order_by(MaternalBeneficiary.id.asc())
+        .all()
+    )
+    children_count = (
+        db.query(Child)
+        .filter(
+            Child.ward_id == scoped_ward,
+            Child.deleted_at.is_(None),
+            Child.is_practice.is_(False),
+        )
+        .count()
+    )
+    return {
+        "ward_id": scoped_ward,
+        "maternal_beneficiaries": [
+            MaternalBeneficiaryRead.model_validate(m).model_dump() for m in maternal_rows
+        ],
+        "maternal_count": len(maternal_rows),
+        "children_count": children_count,
+        "total_count": len(maternal_rows) + children_count,
+    }

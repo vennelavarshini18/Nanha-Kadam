@@ -11,6 +11,7 @@ import FirstRunIntro from "./components/FirstRunIntro.jsx";
 import GrowingChildOverview from "./components/GrowingChildOverview.jsx";
 import LandingPage from "./components/LandingPage.jsx";
 import LoginView from "./components/LoginView.jsx";
+import MaternalProfile from "./components/MaternalProfile.jsx";
 import MeasurementForm from "./components/MeasurementForm.jsx";
 import ReferralSlip from "./components/ReferralSlip.jsx";
 import SettingsSheet from "./components/SettingsSheet.jsx";
@@ -107,6 +108,7 @@ function AppInner() {
   const [syncMessage, setSyncMessage] = useState("");
   const [wardInfo, setWardInfo] = useState(null);
   const [evaluatedChildren, setEvaluatedChildren] = useState([]);
+  const [maternalBeneficiaries, setMaternalBeneficiaries] = useState([]);
   const [detailsMap, setDetailsMap] = useState({});
   const [sectorMeta, setSectorMeta] = useState({ referrals: [], thrStock: [], users: [] });
   const [rawSnapshot, setRawSnapshot] = useState(null);
@@ -298,6 +300,7 @@ function AppInner() {
         users,
         centreDays,
         counsellingPlays,
+        maternalRows,
       ] = await Promise.all([
         db.ward.toArray(),
         db.households.toArray(),
@@ -315,7 +318,14 @@ function AppInner() {
         db.users.toArray(),
         db.centre_day.toArray(),
         db.counselling_plays.toArray(),
+        db.maternal_beneficiaries.toArray(),
       ]);
+
+      setMaternalBeneficiaries(
+        activeSession?.wardId
+          ? maternalRows.filter((m) => m.ward_id === activeSession.wardId)
+          : maternalRows,
+      );
 
       const maxRecordDate = [...measurements, ...attendance].reduce((mx, row) => {
         const dt = String(row.date || row.measured_at || "").slice(0, 10);
@@ -845,6 +855,12 @@ function AppInner() {
           onBack={() => navigateTo({ screen: "HOME", childId: null })}
           onRefresh={() => refreshAndSync(session)}
         />
+      ) : view.screen === "MATERNAL_PROFILE" && view.maternalId ? (
+        <MaternalProfile
+          beneficiary={maternalBeneficiaries.find((m) => m.id === view.maternalId) || null}
+          wardLabel={wardInfo ? (lang === "en" ? wardInfo.name : wardInfo.name_hi || wardInfo.name) : session?.wardId}
+          onBack={() => navigateTo({ screen: "HOME", childId: null })}
+        />
       ) : view.screen === "DETAIL" && selectedDetail ? (
         <ChildTimeline
           {...selectedDetail}
@@ -922,6 +938,7 @@ function AppInner() {
       ) : (
         <AwwHome
           evaluatedChildren={evaluatedChildren}
+          maternalBeneficiaries={maternalBeneficiaries}
           detailsMap={detailsMap}
           wardInfo={wardInfo}
           session={session}
@@ -930,6 +947,7 @@ function AppInner() {
           activeTab={awwTab}
           onTabChange={setAwwTab}
           onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
+          onSelectMaternal={(maternalId) => navigateTo({ screen: "MATERNAL_PROFILE", childId: null, maternalId })}
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
           onOpenReferral={(childId) => navigateTo({ screen: "REFERRAL", childId })}
           onStartVhsnd={isFeatureEnabled("vhsnd") && !isReplayActive ? () => navigateTo({ screen: "VHSND", childId: null }) : null}

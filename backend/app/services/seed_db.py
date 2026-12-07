@@ -481,5 +481,97 @@ def seed_database_from_village(
         )
 
     db.flush()
+    seed_maternal_beneficiaries(db)
     derived_counts = compute_derived_tables(db, asof)
     return {"children": db.query(Child).count(), **derived_counts}
+
+
+_MATERNAL_TEMPLATES: dict[str, list[dict[str, str]]] = {
+    "ward_1": [
+        {"category": "PREGNANT_WOMAN", "name": "Sunita Devi", "name_hi": "सुनीता देवी", "label_en": "7 mo pregnant · 3rd Trimester", "label_hi": "7 माह गर्भवती · तीसरी तिमाही", "tier": "RED", "reason_en": "High-risk anaemia check & THR due", "reason_hi": "उच्च जोखिम एनीमिया जांच व THR बाकी", "anc_pnc_status": "ANC-3 Pending", "thr_status": "Due this week"},
+        {"category": "PREGNANT_WOMAN", "name": "Rekha Verma", "name_hi": "रेखा वर्मा", "label_en": "5 mo pregnant · 2nd Trimester", "label_hi": "5 माह गर्भवती · दूसरी तिमाही", "tier": "YELLOW", "reason_en": "Missed IFA tablet refill & weight check", "reason_hi": "आयरन गोली और वजन जांच बाकी", "anc_pnc_status": "ANC-2 Due", "thr_status": "Collected"},
+        {"category": "PREGNANT_WOMAN", "name": "Kavita Yadav", "name_hi": "कविता यादव", "label_en": "8 mo pregnant · 3rd Trimester", "label_hi": "8 माह गर्भवती · तीसरी तिमाही", "tier": "GREEN", "reason_en": "ANC checkup & IFA tablets on track", "reason_hi": "ANC जांच और IFA गोलियां नियमित", "anc_pnc_status": "ANC-3 Completed", "thr_status": "Collected"},
+        {"category": "PREGNANT_WOMAN", "name": "Pooja Patel", "name_hi": "पूजा पटेल", "label_en": "4 mo pregnant · 2nd Trimester", "label_hi": "4 माह गर्भवती · दूसरी तिमाही", "tier": "GREEN", "reason_en": "Routine ANC & maternal nutrition counselled", "reason_hi": "नियमित ANC व पोषण परामर्श पूर्ण", "anc_pnc_status": "ANC-1 Completed", "thr_status": "Collected"},
+        {"category": "LACTATING_MOTHER", "name": "Anjali Sharma", "name_hi": "अंजली शर्मा", "label_en": "2 mo postpartum", "label_hi": "प्रसव के 2 माह बाद", "tier": "RED", "reason_en": "Missed postpartum THR pickup & PNC review", "reason_hi": "प्रसवोत्तर THR व PNC जांच बाकी", "anc_pnc_status": "PNC Review Due", "thr_status": "Missed 1 cycle"},
+        {"category": "LACTATING_MOTHER", "name": "Meera Gupta", "name_hi": "मीरा गुप्ता", "label_en": "4 mo postpartum", "label_hi": "प्रसव के 4 माह बाद", "tier": "YELLOW", "reason_en": "Low maternal dietary diversity — counselled", "reason_hi": "मातृ आहार विविधता कम — परामर्श आवश्यक", "anc_pnc_status": "PNC Completed", "thr_status": "Due"},
+        {"category": "LACTATING_MOTHER", "name": "Geeta Tiwari", "name_hi": "गीता तिवारी", "label_en": "1 mo postpartum", "label_hi": "प्रसव के 1 माह बाद", "tier": "GREEN", "reason_en": "Exclusive breastfeeding & PNC counselled", "reason_hi": "केवल स्तनपान व PNC परामर्श पूर्ण", "anc_pnc_status": "PNC Completed", "thr_status": "Collected"},
+        {"category": "LACTATING_MOTHER", "name": "Savita Singh", "name_hi": "सविता सिंह", "label_en": "5 mo postpartum", "label_hi": "प्रसव के 5 माह बाद", "tier": "GREEN", "reason_en": "THR collected & complementary feeding prep", "reason_hi": "THR प्राप्त व पूरक आहार तैयारी", "anc_pnc_status": "PNC Completed", "thr_status": "Collected"},
+    ],
+    "ward_2": [
+        {"category": "PREGNANT_WOMAN", "name": "Mamta Devi", "name_hi": "ममता देवी", "label_en": "8 mo pregnant · 3rd Trimester", "label_hi": "8 माह गर्भवती · तीसरी तिमाही", "tier": "RED", "reason_en": "High-risk blood pressure follow-up due", "reason_hi": "उच्च रक्तचाप फॉलो-अप जांच बाकी", "anc_pnc_status": "ANC-4 Urgent", "thr_status": "Collected"},
+        {"category": "PREGNANT_WOMAN", "name": "Neha Maurya", "name_hi": "नेहा मौर्या", "label_en": "6 mo pregnant · 2nd Trimester", "label_hi": "6 माह गर्भवती · दूसरी तिमाही", "tier": "YELLOW", "reason_en": "THR pickup pending & Hb check due", "reason_hi": "THR वितरण व हीमोग्लोबिन जांच बाकी", "anc_pnc_status": "ANC-2 Due", "thr_status": "Pending"},
+        {"category": "PREGNANT_WOMAN", "name": "Ritu Kumari", "name_hi": "रीतु कुमारी", "label_en": "3 mo pregnant · 1st Trimester", "label_hi": "3 माह गर्भवती · पहली तिमाही", "tier": "GREEN", "reason_en": "Early registration & folic acid active", "reason_hi": "प्रारंभिक पंजीकरण व फोलिक एसिड चालू", "anc_pnc_status": "ANC-1 Completed", "thr_status": "Collected"},
+        {"category": "PREGNANT_WOMAN", "name": "Shobha Devi", "name_hi": "शोभा देवी", "label_en": "7 mo pregnant · 3rd Trimester", "label_hi": "7 माह गर्भवती · तीसरी तिमाही", "tier": "GREEN", "reason_en": "ANC checkup & IFA tablets on track", "reason_hi": "ANC जांच व आयरन गोलियां नियमित", "anc_pnc_status": "ANC-3 Completed", "thr_status": "Collected"},
+        {"category": "LACTATING_MOTHER", "name": "Kiran Chauhan", "name_hi": "किरण चौहान", "label_en": "1 mo postpartum", "label_hi": "प्रसव के 1 माह बाद", "tier": "RED", "reason_en": "Postpartum fever check & home visit due", "reason_hi": "प्रसवोत्तर बुखार जांच व गृह भेंट बाकी", "anc_pnc_status": "PNC Urgent", "thr_status": "Pending"},
+        {"category": "LACTATING_MOTHER", "name": "Poonam Nishad", "name_hi": "पूनम निषाद", "label_en": "3 mo postpartum", "label_hi": "प्रसव के 3 माह बाद", "tier": "YELLOW", "reason_en": "Missed postpartum THR pickup", "reason_hi": "प्रसवोत्तर THR वितरण छूट गया", "anc_pnc_status": "PNC Completed", "thr_status": "Missed 1 cycle"},
+        {"category": "LACTATING_MOTHER", "name": "Suman Pal", "name_hi": "सुमन पाल", "label_en": "2 mo postpartum", "label_hi": "प्रसव के 2 माह बाद", "tier": "GREEN", "reason_en": "Exclusive breastfeeding & PNC counselled", "reason_hi": "केवल स्तनपान व PNC परामर्श पूर्ण", "anc_pnc_status": "PNC Completed", "thr_status": "Collected"},
+        {"category": "LACTATING_MOTHER", "name": "Asha Rawat", "name_hi": "आशा रावत", "label_en": "5 mo postpartum", "label_hi": "प्रसव के 5 माह बाद", "tier": "GREEN", "reason_en": "THR collected & maternal diet on track", "reason_hi": "THR प्राप्त व मातृ आहार नियमित", "anc_pnc_status": "PNC Completed", "thr_status": "Collected"},
+    ],
+    "ward_3": [
+        {"category": "PREGNANT_WOMAN", "name": "Sunita Devi", "name_hi": "सुनीता देवी", "label_en": "7 mo pregnant · 3rd Trimester", "label_hi": "7 माह गर्भवती · तीसरी तिमाही", "tier": "RED", "reason_en": "High-risk anaemia check & THR due", "reason_hi": "उच्च जोखिम एनीमिया जांच व THR बाकी", "anc_pnc_status": "ANC-3 Urgent", "thr_status": "Due"},
+        {"category": "PREGNANT_WOMAN", "name": "Rekha Verma", "name_hi": "रेखा वर्मा", "label_en": "6 mo pregnant · 2nd Trimester", "label_hi": "6 माह गर्भवती · दूसरी तिमाही", "tier": "YELLOW", "reason_en": "Low gestational weight gain — follow-up", "reason_hi": "गर्भावस्था में कम वजन वृद्धि — फॉलो-अप", "anc_pnc_status": "ANC-2 Due", "thr_status": "Collected"},
+        {"category": "PREGNANT_WOMAN", "name": "Kavita Yadav", "name_hi": "कविता यादव", "label_en": "5 mo pregnant · 2nd Trimester", "label_hi": "5 माह गर्भवती · दूसरी तिमाही", "tier": "GREEN", "reason_en": "ANC checkup & IFA tablets on track", "reason_hi": "ANC जांच और IFA गोलियां नियमित", "anc_pnc_status": "ANC-2 Completed", "thr_status": "Collected"},
+        {"category": "PREGNANT_WOMAN", "name": "Pooja Patel", "name_hi": "पूजा पटेल", "label_en": "8 mo pregnant · 3rd Trimester", "label_hi": "8 माह गर्भवती · तीसरी तिमाही", "tier": "GREEN", "reason_en": "Birth preparedness & THR on track", "reason_hi": "प्रसव तैयारी व THR नियमित", "anc_pnc_status": "ANC-3 Completed", "thr_status": "Collected"},
+        {"category": "LACTATING_MOTHER", "name": "Anjali Sharma", "name_hi": "अंजली शर्मा", "label_en": "2 mo postpartum", "label_hi": "प्रसव के 2 माह बाद", "tier": "RED", "reason_en": "Missed postpartum THR pickup", "reason_hi": "प्रसवोत्तर THR वितरण छूट गया", "anc_pnc_status": "PNC Review Due", "thr_status": "Missed 1 cycle"},
+        {"category": "LACTATING_MOTHER", "name": "Meera Gupta", "name_hi": "मीरा गुप्ता", "label_en": "4 mo postpartum", "label_hi": "प्रसव के 4 माह बाद", "tier": "YELLOW", "reason_en": "Breastfeeding latch support follow-up", "reason_hi": "स्तनपान सहायता फॉलो-अप बाकी", "anc_pnc_status": "PNC Follow-up", "thr_status": "Collected"},
+        {"category": "LACTATING_MOTHER", "name": "Radha Dubey", "name_hi": "राधा दुबे", "label_en": "1 mo postpartum", "label_hi": "प्रसव के 1 माह बाद", "tier": "GREEN", "reason_en": "Exclusive breastfeeding & PNC counselled", "reason_hi": "केवल स्तनपान व PNC परामर्श पूर्ण", "anc_pnc_status": "PNC Completed", "thr_status": "Collected"},
+        {"category": "LACTATING_MOTHER", "name": "Usha Verma", "name_hi": "उषा वर्मा", "label_en": "5 mo postpartum", "label_hi": "प्रसव के 5 माह बाद", "tier": "GREEN", "reason_en": "THR collected & complementary feeding prep", "reason_hi": "THR प्राप्त व पूरक आहार तैयारी", "anc_pnc_status": "PNC Completed", "thr_status": "Collected"},
+    ],
+    "ward_4": [
+        {"category": "PREGNANT_WOMAN", "name": "Babita Devi", "name_hi": "बबीता देवी", "label_en": "8 mo pregnant · 3rd Trimester", "label_hi": "8 माह गर्भवती · तीसरी तिमाही", "tier": "RED", "reason_en": "High-risk anaemia check & THR due", "reason_hi": "उच्च जोखिम एनीमिया जांच व THR बाकी", "anc_pnc_status": "ANC-3 Urgent", "thr_status": "Pending"},
+        {"category": "PREGNANT_WOMAN", "name": "Seema Prajapati", "name_hi": "सीमा प्रजापति", "label_en": "5 mo pregnant · 2nd Trimester", "label_hi": "5 माह गर्भवती · दूसरी तिमाही", "tier": "YELLOW", "reason_en": "ANC weight check & IFA refill due", "reason_hi": "ANC वजन जांच व आयरन गोली बाकी", "anc_pnc_status": "ANC-2 Due", "thr_status": "Collected"},
+        {"category": "PREGNANT_WOMAN", "name": "Lata Kumari", "name_hi": "लता कुमारी", "label_en": "4 mo pregnant · 2nd Trimester", "label_hi": "4 माह गर्भवती · दूसरी तिमाही", "tier": "GREEN", "reason_en": "ANC checkup & IFA tablets on track", "reason_hi": "ANC जांच और IFA गोलियां नियमित", "anc_pnc_status": "ANC-1 Completed", "thr_status": "Collected"},
+        {"category": "PREGNANT_WOMAN", "name": "Nisha Gautam", "name_hi": "निशा गौतम", "label_en": "6 mo pregnant · 2nd Trimester", "label_hi": "6 माह गर्भवती · दूसरी तिमाही", "tier": "GREEN", "reason_en": "Routine ANC & nutrition counselled", "reason_hi": "नियमित ANC व पोषण परामर्श पूर्ण", "anc_pnc_status": "ANC-2 Completed", "thr_status": "Collected"},
+        {"category": "LACTATING_MOTHER", "name": "Priyanka Bharti", "name_hi": "प्रियंका भारती", "label_en": "2 mo postpartum", "label_hi": "प्रसव के 2 माह बाद", "tier": "RED", "reason_en": "Missed postpartum THR pickup & PNC", "reason_hi": "प्रसवोत्तर THR व PNC जांच बाकी", "anc_pnc_status": "PNC Review Due", "thr_status": "Missed 1 cycle"},
+        {"category": "LACTATING_MOTHER", "name": "Archana Devi", "name_hi": "अर्चना देवी", "label_en": "3 mo postpartum", "label_hi": "प्रसव के 3 माह बाद", "tier": "YELLOW", "reason_en": "Maternal iron & calcium follow-up due", "reason_hi": "आयरन व कैल्शियम फॉलो-अप बाकी", "anc_pnc_status": "PNC Follow-up", "thr_status": "Collected"},
+        {"category": "LACTATING_MOTHER", "name": "Kajal Sonkar", "name_hi": "काजल सोनकर", "label_en": "1 mo postpartum", "label_hi": "प्रसव के 1 माह बाद", "tier": "GREEN", "reason_en": "Exclusive breastfeeding & PNC counselled", "reason_hi": "केवल स्तनपान व PNC परामर्श पूर्ण", "anc_pnc_status": "PNC Completed", "thr_status": "Collected"},
+        {"category": "LACTATING_MOTHER", "name": "Vandana Rai", "name_hi": "वंदना राय", "label_en": "5 mo postpartum", "label_hi": "प्रसव के 5 माह बाद", "tier": "GREEN", "reason_en": "THR collected & maternal diet on track", "reason_hi": "THR प्राप्त व मातृ आहार नियमित", "anc_pnc_status": "PNC Completed", "thr_status": "Collected"},
+    ],
+    "ward_5": [
+        {"category": "PREGNANT_WOMAN", "name": "Sangeeta Devi", "name_hi": "संगीता देवी", "label_en": "7 mo pregnant · 3rd Trimester", "label_hi": "7 माह गर्भवती · तीसरी तिमाही", "tier": "RED", "reason_en": "High-risk anaemia check & THR due", "reason_hi": "उच्च जोखिम एनीमिया जांच व THR बाकी", "anc_pnc_status": "ANC-3 Urgent", "thr_status": "Pending"},
+        {"category": "PREGNANT_WOMAN", "name": "Manju Kashyap", "name_hi": "मंजू कश्यप", "label_en": "6 mo pregnant · 2nd Trimester", "label_hi": "6 माह गर्भवती · दूसरी तिमाही", "tier": "YELLOW", "reason_en": "Missed ANC visit — reschedule needed", "reason_hi": "ANC जांच छूटी — पुनः भेंट आवश्यक", "anc_pnc_status": "ANC-2 Due", "thr_status": "Collected"},
+        {"category": "PREGNANT_WOMAN", "name": "Deepa Shukla", "name_hi": "दीपा शुक्ला", "label_en": "4 mo pregnant · 2nd Trimester", "label_hi": "4 माह गर्भवती · दूसरी तिमाही", "tier": "GREEN", "reason_en": "ANC checkup & IFA tablets on track", "reason_hi": "ANC जांच और IFA गोलियां नियमित", "anc_pnc_status": "ANC-1 Completed", "thr_status": "Collected"},
+        {"category": "PREGNANT_WOMAN", "name": "Rani Bind", "name_hi": "रानी बिंद", "label_en": "8 mo pregnant · 3rd Trimester", "label_hi": "8 माह गर्भवती · तीसरी तिमाही", "tier": "GREEN", "reason_en": "Birth preparedness & THR on track", "reason_hi": "प्रसव तैयारी व THR नियमित", "anc_pnc_status": "ANC-3 Completed", "thr_status": "Collected"},
+        {"category": "LACTATING_MOTHER", "name": "Pushpa Devi", "name_hi": "पुष्पा देवी", "label_en": "2 mo postpartum", "label_hi": "प्रसव के 2 माह बाद", "tier": "RED", "reason_en": "Missed postpartum THR pickup", "reason_hi": "प्रसवोत्तर THR वितरण छूट गया", "anc_pnc_status": "PNC Review Due", "thr_status": "Missed 1 cycle"},
+        {"category": "LACTATING_MOTHER", "name": "Sarita Mishra", "name_hi": "सरिता मिश्रा", "label_en": "4 mo postpartum", "label_hi": "प्रसव के 4 माह बाद", "tier": "YELLOW", "reason_en": "Maternal weight & nutrition check due", "reason_hi": "मातृ वजन व पोषण जांच बाकी", "anc_pnc_status": "PNC Follow-up", "thr_status": "Collected"},
+        {"category": "LACTATING_MOTHER", "name": "Nandini Patel", "name_hi": "नंदिनी पटेल", "label_en": "1 mo postpartum", "label_hi": "प्रसव के 1 माह बाद", "tier": "GREEN", "reason_en": "Exclusive breastfeeding & PNC counselled", "reason_hi": "केवल स्तनपान व PNC परामर्श पूर्ण", "anc_pnc_status": "PNC Completed", "thr_status": "Collected"},
+        {"category": "LACTATING_MOTHER", "name": "Kusum Devi", "name_hi": "कुसुम देवी", "label_en": "5 mo postpartum", "label_hi": "प्रसव के 5 माह बाद", "tier": "GREEN", "reason_en": "THR collected & maternal diet on track", "reason_hi": "THR प्राप्त व मातृ आहार नियमित", "anc_pnc_status": "PNC Completed", "thr_status": "Collected"},
+    ],
+}
+
+
+def build_maternal_beneficiaries_for_ward(ward_id: str) -> list[dict[str, str]]:
+    templates = _MATERNAL_TEMPLATES.get(ward_id, _MATERNAL_TEMPLATES["ward_1"])
+    rows: list[dict[str, str]] = []
+    for idx, item in enumerate(templates, start=1):
+        rows.append(
+            {
+                "id": f"mat_{ward_id}_{idx:02d}",
+                "ward_id": ward_id,
+                "beneficiary_type": "MATERNAL",
+                "category": item["category"],
+                "name": item["name"],
+                "name_hi": item["name_hi"],
+                "gestation_or_postpartum_label": item["label_en"],
+                "gestation_or_postpartum_label_hi": item["label_hi"],
+                "tier": item["tier"],
+                "reason_en": item["reason_en"],
+                "reason_hi": item["reason_hi"],
+                "anc_pnc_status": item["anc_pnc_status"],
+                "thr_status": item["thr_status"],
+            }
+        )
+    return rows
+
+
+def seed_maternal_beneficiaries(db: Session) -> int:
+    from app.models.core import MaternalBeneficiary
+
+    db.query(MaternalBeneficiary).delete()
+    total = 0
+    for ward_id in ("ward_1", "ward_2", "ward_3", "ward_4", "ward_5"):
+        for row in build_maternal_beneficiaries_for_ward(ward_id):
+            db.add(MaternalBeneficiary(**row))
+            total += 1
+    db.flush()
+    return total

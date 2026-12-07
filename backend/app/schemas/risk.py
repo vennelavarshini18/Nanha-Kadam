@@ -152,3 +152,29 @@ class WardQueueResponse(BaseModel):
     top_actions: list[QueueItemRead] = Field(default_factory=list)
     overdue_followups: list[QueueItemRead] = Field(default_factory=list)
     scheduled_weighings: list[ScheduledWeighingRead] = Field(default_factory=list)
+
+
+class MaternalBeneficiaryRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    ward_id: str
+    beneficiary_type: str = "MATERNAL"
+    category: str
+    name: str
+    name_hi: Optional[str] = None
+    gestation_or_postpartum_label: str
+    gestation_or_postpartum_label_hi: Optional[str] = None
+    tier: str
+    reason_en: str
+    reason_hi: str
+    anc_pnc_status: Optional[str] = None
+    thr_status: Optional[str] = None
+
+
+class WardBeneficiariesResponse(BaseModel):
+    ward_id: str
+    maternal_beneficiaries: list[MaternalBeneficiaryRead] = Field(default_factory=list)
+    maternal_count: int
+    children_count: int
+    total_count: int
