@@ -1,0 +1,202 @@
+[
+  {
+    "id": "boy_14m_normal_length",
+    "input": {
+      "sex": "M",
+      "age_days": 426,
+      "weight_kg": 9.8,
+      "len_ht_cm": 77.0,
+      "meas_type": "LENGTH",
+      "muac_cm": 13.6,
+      "muac_band": null,
+      "oedema": false,
+      "muac_band_enabled": false
+    },
+    "expected": {
+      "adjusted_cm": 77.0,
+      "canonical_type": "LENGTH",
+      "z_wfh": -0.1178,
+      "l1_class": "NORMAL"
+    }
+  },
+  {
+    "id": "girl_24m_exact_boundary_height",
+    "input": {
+      "sex": "F",
+      "age_days": 731,
+      "weight_kg": 9.1,
+      "len_ht_cm": 85.0,
+      "meas_type": "HEIGHT",
+      "muac_cm": 12.8,
+      "muac_band": null,
+      "oedema": false,
+      "muac_band_enabled": false
+    },
+    "expected": {
+      "adjusted_cm": 85.0,
+      "canonical_type": "HEIGHT",
+      "z_wfh": -2.6386,
+      "l1_class": "MAM"
+    }
+  },
+  {
+    "id": "length_height_0_7_swap_under_24m",
+    "input": {
+      "sex": "M",
+      "age_days": 540,
+      "weight_kg": 8.4,
+      "len_ht_cm": 80.0,
+      "meas_type": "HEIGHT",
+      "muac_cm": 12.9,
+      "muac_band": null,
+      "oedema": false,
+      "muac_band_enabled": false
+    },
+    "expected": {
+      "adjusted_cm": 80.7,
+      "canonical_type": "LENGTH",
+      "z_wfh": -2.8943,
+      "l1_class": "MAM"
+    }
+  },
+  {
+    "id": "height_length_0_7_swap_over_24m",
+    "input": {
+      "sex": "F",
+      "age_days": 900,
+      "weight_kg": 10.6,
+      "len_ht_cm": 89.0,
+      "meas_type": "LENGTH",
+      "muac_cm": 13.1,
+      "muac_band": null,
+      "oedema": false,
+      "muac_band_enabled": false
+    },
+    "expected": {
+      "adjusted_cm": 88.3,
+      "canonical_type": "HEIGHT",
+      "z_wfh": -1.6452,
+      "l1_class": "NORMAL"
+    }
+  },
+  {
+    "id": "sam_muac_under_11_5",
+    "input": {
+      "sex": "F",
+      "age_days": 300,
+      "weight_kg": 8.4,
+      "len_ht_cm": 71.0,
+      "meas_type": "LENGTH",
+      "muac_cm": 11.2,
+      "muac_band": null,
+      "oedema": false,
+      "muac_band_enabled": false
+    },
+    "expected": {
+      "adjusted_cm": 71.0,
+      "canonical_type": "LENGTH",
+      "z_wfh": 0.044,
+      "l1_class": "SAM"
+    }
+  },
+  {
+    "id": "mam_muac_12_1",
+    "input": {
+      "sex": "M",
+      "age_days": 450,
+      "weight_kg": 9.6,
+      "len_ht_cm": 78.0,
+      "meas_type": "LENGTH",
+      "muac_cm": 12.1,
+      "muac_band": null,
+      "oedema": false,
+      "muac_band_enabled": false
+    },
+    "expected": {
+      "adjusted_cm": 78.0,
+      "canonical_type": "LENGTH",
+      "z_wfh": -0.5949,
+      "l1_class": "MAM"
+    }
+  },
+  {
+    "id": "infant_under_6m_ignores_muac",
+    "input": {
+      "sex": "M",
+      "age_days": 120,
+      "weight_kg": 6.4,
+      "len_ht_cm": 62.0,
+      "meas_type": "LENGTH",
+      "muac_cm": 10.9,
+      "muac_band": null,
+      "oedema": false,
+      "muac_band_enabled": false
+    },
+    "expected": {
+      "adjusted_cm": 62.0,
+      "canonical_type": "LENGTH",
+      "z_wfh": -0.2346,
+      "l1_class": "NORMAL"
+    }
+  },
+  {
+    "id": "oedema_unconditional_sam",
+    "input": {
+      "sex": "M",
+      "age_days": 650,
+      "weight_kg": 10.5,
+      "len_ht_cm": 82.0,
+      "meas_type": "HEIGHT",
+      "muac_cm": 13.8,
+      "muac_band": null,
+      "oedema": true,
+      "muac_band_enabled": false
+    },
+    "expected": {
+      "adjusted_cm": 82.7,
+      "canonical_type": "LENGTH",
+      "z_wfh": -0.5426,
+      "l1_class": "SAM"
+    }
+  },
+  {
+    "id": "f17_muac_band_red_enabled",
+    "input": {
+      "sex": "F",
+      "age_days": 420,
+      "weight_kg": 9.0,
+      "len_ht_cm": 75.0,
+      "meas_type": "LENGTH",
+      "muac_cm": null,
+      "muac_band": "RED",
+      "oedema": false,
+      "muac_band_enabled": true
+    },
+    "expected": {
+      "adjusted_cm": 75.0,
+      "canonical_type": "LENGTH",
+      "z_wfh": -0.1829,
+      "l1_class": "SAM"
+    }
+  },
+  {
+    "id": "f17_muac_band_yellow_enabled",
+    "input": {
+      "sex": "M",
+      "age_days": 420,
+      "weight_kg": 9.4,
+      "len_ht_cm": 75.0,
+      "meas_type": "LENGTH",
+      "muac_cm": null,
+      "muac_band": "YELLOW",
+      "oedema": false,
+      "muac_band_enabled": true
+    },
+    "expected": {
+      "adjusted_cm": 75.0,
+      "canonical_type": "LENGTH",
+      "z_wfh": -0.1319,
+      "l1_class": "MAM"
+    }
+  }
+]

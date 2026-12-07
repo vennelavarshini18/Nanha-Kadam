@@ -111,6 +111,8 @@ from app.schemas import (
     VoiceMeasurementExtraction,
     WardMetricsWeeklyRead,
     WardQueueResponse,
+    WhatIfRequest,
+    WhatIfResponse,
     WorkerImpactRead,
     WorkerReadinessMeResponse,
 )
@@ -147,6 +149,7 @@ from app.services.thr_causes import compute_thr_causes
 from app.services.vaccines import evaluate_child_schedule, load_uip_schedule
 from app.services.vhsnd import build_vhsnd_due_list
 from app.services.voice_extractor import extract_voice_measurement
+from app.services.whatif import compute_whatif_simulation
 
 api_router = APIRouter()
 
@@ -2580,3 +2583,171 @@ def get_content_audio_manifest(
         "version": os.getenv("SCHEMA_VERSION", "0.1.0"),
         "assets": assets,
     }
+
+
+@api_router.get("/content/abhyas", tags=["content", "abhyas"])
+def get_content_abhyas(
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    require_feature("abhyas")
+    project_root = Path(__file__).resolve().parents[4]
+    abhyas_path = project_root / "content" / "abhyas_cases.json"
+    if not abhyas_path.exists():
+        return {"practice_cases": [], "spot_the_error_quiz": []}
+    return json.loads(abhyas_path.read_text(encoding="utf-8"))
+
+
+@api_router.get("/content/foods", tags=["content", "foods"])
+def get_content_foods(
+    age_months: Optional[float] = Query(default=None, ge=0, le=72),
+    tag: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    require_feature("foods")
+    project_root = Path(__file__).resolve().parents[4]
+    foods_path = project_root / "content" / "food_items.json"
+    if not foods_path.exists():
+        return {"items": []}
+    items = json.loads(foods_path.read_text(encoding="utf-8"))
+    if age_months is not None:
+        items = [
+            f
+            for f in items
+            if float(f.get("min_months", 0)) <= age_months <= float(f.get("max_months", 72))
+        ]
+    if tag:
+        t_up = tag.strip().upper()
+        items = [f for f in items if t_up in [str(x).upper() for x in f.get("tags", [])]]
+    return {"items": items}
+
+
+@api_router.get("/content/vaccines", tags=["content", "vaccines"])
+def get_content_vaccines(
+    current_user: User = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    require_feature("vaccines")
+    return load_uip_schedule()
+
+
+@api_router.post("/child/{child_id}/whatif", response_model=WhatIfResponse, tags=["risk", "whatif"])
+def simulate_child_whatif(
+    child_id: str,
+    payload: WhatIfRequest,
+    asof: date = Query(default=date(2026, 10, 15)),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> WhatIfResponse:
+    require_feature("whatif")
+    child = db.get(Child, child_id)
+    if child is None or child.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Child not found")
+    enforce_ward_scope(current_user, child.ward_id)
+
+    meas_rows = (
+        db.query(Measurement)
+        .filter(
+            Measurement.child_id == child_id,
+            Measurement.deleted_at.is_(None),
+            Measurement.date <= asof,
+        )
+        .order_by(Measurement.date.desc())
+        .all()
+    )
+    latest = meas_rows[0] if meas_rows else None
+    if latest is None:
+        res = compute_whatif_simulation(None, payload.model_dump())
+        return WhatIfResponse(**res)
+
+    prev = meas_rows[1] if len(meas_rows) > 1 else None
+    prev2 = meas_rows[2] if len(meas_rows) > 2 else None
+    wt_gain_1m = round(float(latest.weight_kg - prev.weight_kg), 3) if prev else None
+    wt_gain_2m = round(float(latest.weight_kg - prev2.weight_kg), 3) if prev2 else wt_gain_1m
+
+    thr_rows = (
+        db.query(Thr)
+        .filter(Thr.child_id == child_id, Thr.period <= asof.strftime("%Y-%m"))
+        .all()
+    )
+    thr_missed_family = sum(
+        1 for t in thr_rows if not t.collected and t.miss_reason and t.miss_reason != "STOCKOUT"
+    )
+    att_rows = (
+        db.query(Attendance)
+        .filter(
+            Attendance.child_id == child_id,
+            Attendance.deleted_at.is_(None),
+            Attendance.date <= asof,
+        )
+        .order_by(Attendance.date.desc())
+        .limit(10)
+        .all()
+    )
+    absent_cnt = sum(1 for a in att_rows if not a.present)
+    att_rate = (len(att_rows) - absent_cnt) / len(att_rows) if att_rows else 1.0
+
+    cutoff_60 = asof - timedelta(days=60)
+    ill_rows = (
+        db.query(Illness)
+        .filter(
+            Illness.child_id == child_id,
+            Illness.deleted_at.is_(None),
+            Illness.start <= asof,
+            Illness.start >= cutoff_60,
+        )
+        .all()
+    )
+    imm_rows = (
+        db.query(Immunisation)
+        .filter(Immunisation.child_id == child_id, Immunisation.deleted_at.is_(None))
+        .all()
+    )
+    overdue_cnt = sum(
+        1 for im in evaluate_child_schedule(child.dob, imm_rows, asof) if im["status"] == "OVERDUE"
+    )
+
+    from app.models.core import Household
+
+    hh = db.get(Household, child.household_id)
+    sanitation_imp = (
+        1
+        if (hh and str(hh.sanitation or "").upper() in {"IMPROVED", "FLUSH", "TOILET", "YES", "1", "TRUE"})
+        else (1 if (hh and hh.sanitation is None and hh.wealth_q >= 3) else 0)
+    )
+    water_safe = (
+        1
+        if (hh and str(hh.water_src or "").upper() in {"PIPED", "TAP", "SAFE", "HANDPUMP_COVERED", "YES", "1", "TRUE"})
+        else (1 if (hh and hh.water_src is None and hh.wealth_q >= 2) else 0)
+    )
+    base_features = {
+        "age_days": latest.age_days,
+        "sex": 1 if str(child.sex).upper() == "M" else 0,
+        "lbw": 1 if child.lbw else 0,
+        "migrant_flag": 1 if (child.migrant_flag or (hh and hh.migrant_flag)) else 0,
+        "wealth_quintile": hh.wealth_q if hh else 2,
+        "sanitation_improved": sanitation_imp,
+        "water_safe": water_safe,
+        "bpl_card": 1 if (hh and hh.bpl_card) else 0,
+        "weight_kg": latest.weight_kg,
+        "len_ht_cm": latest.len_ht_cm,
+        "muac_cm": latest.muac_cm,
+        "oedema": 1 if latest.oedema else 0,
+        "z_wfh": latest.z_wfh,
+        "z_wfa": latest.z_wfa,
+        "z_hfa": latest.z_hfa,
+        "wt_gain_1m": wt_gain_1m,
+        "wt_gain_2m": wt_gain_2m,
+        "z_wfh_delta_1m": round(float(latest.z_wfh - prev.z_wfh), 3)
+        if prev and latest.z_wfh is not None and prev.z_wfh is not None
+        else None,
+        "flatline_2m": 1 if (wt_gain_1m is not None and wt_gain_1m <= 0.1 and (latest.age_days / 30.4375) < 24) else 0,
+        "thr_missed_streak_family": thr_missed_family,
+        "hcm_attendance_rate": att_rate,
+        "hcm_missed_streak": absent_cnt,
+        "diarrhoea_14d": 1 if any(i.type == "DIARRHOEA" for i in ill_rows) else 0,
+        "fever_14d": 1 if any(i.type == "FEVER" for i in ill_rows) else 0,
+        "illness_count_60d": len(ill_rows),
+        "vaccines_overdue_cnt": overdue_cnt,
+        "season": 2.0,
+    }
+    res = compute_whatif_simulation(base_features, payload.model_dump())
+    return WhatIfResponse(**res)

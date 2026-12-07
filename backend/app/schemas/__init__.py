@@ -26,6 +26,8 @@ from app.schemas.risk import (
     RiskReasonRead,
     ScheduledWeighingRead,
     WardQueueResponse,
+    WhatIfRequest,
+    WhatIfResponse,
 )
 from app.schemas.supervisor import (
     AwwReadinessItem,
@@ -160,6 +162,8 @@ __all__ = [
     "VoiceMeasurementExtraction",
     "WardMetricsWeeklyRead",
     "WardQueueResponse",
+    "WhatIfRequest",
+    "WhatIfResponse",
     "WorkerImpactRead",
     "WorkerReadinessMeResponse",
 ]

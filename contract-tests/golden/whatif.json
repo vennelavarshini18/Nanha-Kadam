@@ -1,0 +1,155 @@
+[
+  {
+    "id": "thr_only",
+    "input": {
+      "features": {
+        "age_days": 420,
+        "sex": 1,
+        "lbw": 0,
+        "migrant_flag": 0,
+        "wealth_quintile": 2,
+        "sanitation_improved": 1,
+        "water_safe": 1,
+        "bpl_card": 1,
+        "weight_kg": 8.4,
+        "len_ht_cm": 75.5,
+        "muac_cm": 12.9,
+        "oedema": 0,
+        "z_wfh": -1.6,
+        "z_wfa": -1.7,
+        "z_hfa": -1.1,
+        "wt_gain_1m": 0.0,
+        "wt_gain_2m": 0.1,
+        "z_wfh_delta_1m": -0.2,
+        "flatline_2m": 1,
+        "thr_missed_streak_family": 2,
+        "hcm_attendance_rate": 0.4,
+        "hcm_missed_streak": 4,
+        "diarrhoea_14d": 1,
+        "fever_14d": 0,
+        "illness_count_60d": 2,
+        "vaccines_overdue_cnt": 2,
+        "season": 2.0
+      },
+      "changes": {
+        "thrCollected": true,
+        "attendanceImproved": false,
+        "vaccinesUpToDate": false,
+        "illnessPrevented": false
+      }
+    },
+    "expected": {
+      "p30_before": 0.1232,
+      "p30_after": 0.1161,
+      "delta": 0.0071,
+      "band": "LOW_CHANGE",
+      "label_hi": "कम बदलाव",
+      "label_en": "Minimal change",
+      "disclaimer_hi": "अनुमान · असली नतीजा बदल सकता है",
+      "disclaimer_en": "Estimate · real outcome may vary",
+      "tier_unchanged": true
+    }
+  },
+  {
+    "id": "illness_monotone_clamp",
+    "input": {
+      "features": {
+        "age_days": 420,
+        "sex": 1,
+        "lbw": 0,
+        "migrant_flag": 0,
+        "wealth_quintile": 2,
+        "sanitation_improved": 1,
+        "water_safe": 1,
+        "bpl_card": 1,
+        "weight_kg": 8.4,
+        "len_ht_cm": 75.5,
+        "muac_cm": 12.9,
+        "oedema": 0,
+        "z_wfh": -1.6,
+        "z_wfa": -1.7,
+        "z_hfa": -1.1,
+        "wt_gain_1m": 0.0,
+        "wt_gain_2m": 0.1,
+        "z_wfh_delta_1m": -0.2,
+        "flatline_2m": 1,
+        "thr_missed_streak_family": 2,
+        "hcm_attendance_rate": 0.4,
+        "hcm_missed_streak": 4,
+        "diarrhoea_14d": 1,
+        "fever_14d": 0,
+        "illness_count_60d": 2,
+        "vaccines_overdue_cnt": 2,
+        "season": 2.0
+      },
+      "changes": {
+        "thrCollected": false,
+        "attendanceImproved": false,
+        "vaccinesUpToDate": false,
+        "illnessPrevented": true
+      }
+    },
+    "expected": {
+      "p30_before": 0.1232,
+      "p30_after": 0.1172,
+      "delta": 0.006,
+      "band": "LOW_CHANGE",
+      "label_hi": "कम बदलाव",
+      "label_en": "Minimal change",
+      "disclaimer_hi": "अनुमान · असली नतीजा बदल सकता है",
+      "disclaimer_en": "Estimate · real outcome may vary",
+      "tier_unchanged": true
+    }
+  },
+  {
+    "id": "all_modifiable_protective",
+    "input": {
+      "features": {
+        "age_days": 420,
+        "sex": 1,
+        "lbw": 0,
+        "migrant_flag": 0,
+        "wealth_quintile": 2,
+        "sanitation_improved": 1,
+        "water_safe": 1,
+        "bpl_card": 1,
+        "weight_kg": 8.4,
+        "len_ht_cm": 75.5,
+        "muac_cm": 12.9,
+        "oedema": 0,
+        "z_wfh": -1.6,
+        "z_wfa": -1.7,
+        "z_hfa": -1.1,
+        "wt_gain_1m": 0.0,
+        "wt_gain_2m": 0.1,
+        "z_wfh_delta_1m": -0.2,
+        "flatline_2m": 1,
+        "thr_missed_streak_family": 2,
+        "hcm_attendance_rate": 0.4,
+        "hcm_missed_streak": 4,
+        "diarrhoea_14d": 1,
+        "fever_14d": 0,
+        "illness_count_60d": 2,
+        "vaccines_overdue_cnt": 2,
+        "season": 2.0
+      },
+      "changes": {
+        "thrCollected": true,
+        "attendanceImproved": true,
+        "vaccinesUpToDate": true,
+        "illnessPrevented": true
+      }
+    },
+    "expected": {
+      "p30_before": 0.1232,
+      "p30_after": 0.1103,
+      "delta": 0.0129,
+      "band": "SOME_DROP",
+      "label_hi": "कुछ घटेगा ↓",
+      "label_en": "Moderate drop ↓",
+      "disclaimer_hi": "अनुमान · असली नतीजा बदल सकता है",
+      "disclaimer_en": "Estimate · real outcome may vary",
+      "tier_unchanged": true
+    }
+  }
+]

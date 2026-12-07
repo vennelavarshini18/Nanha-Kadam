@@ -72,6 +72,25 @@ class PoochhiyeQaResponse(BaseModel):
     provider_used: Optional[str] = None
 
 
+class WhatIfRequest(BaseModel):
+    thrCollected: bool = False
+    attendanceImproved: bool = False
+    vaccinesUpToDate: bool = False
+    illnessPrevented: bool = False
+
+
+class WhatIfResponse(BaseModel):
+    p30_before: float
+    p30_after: float
+    delta: float
+    band: str
+    label_hi: str
+    label_en: str
+    disclaimer_hi: str
+    disclaimer_en: str
+    tier_unchanged: bool = True
+
+
 class RiskEvaluateResponse(BaseModel):
     risk: RiskRead
     reasons: list[RiskReasonRead] = Field(default_factory=list)

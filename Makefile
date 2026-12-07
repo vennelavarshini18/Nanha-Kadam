@@ -1,4 +1,5 @@
-.PHONY: setup run-api run-web seed test
+.PHONY: setup run-api run-web seed test golden parity coverage-content flags-check
+PYTHON ?= /opt/anaconda3/bin/python3
 
 setup:
 	python -m pip install -r backend/requirements.txt
@@ -18,4 +19,17 @@ seed:
 	python -m pytest backend/tests/test_db_seed.py
 
 test:
-	python -m pytest backend/tests
+	$(PYTHON) -m pytest backend/tests ml/tests
+
+golden:
+	$(PYTHON) ml/generate_golden.py
+
+parity:
+	npm --prefix frontend test
+	$(PYTHON) -m pytest ml/tests/test_kalman_conformal.py
+
+coverage-content:
+	$(PYTHON) content/validate_content.py
+
+flags-check:
+	$(PYTHON) -c 'import json; f=json.load(open("config/features.json")); stretch=["whatif","foods","route","muac_band"]; assert all(f.get(k) is False for k in stretch), f; print("Stretch flags safe (all false):", {k: f.get(k) for k in stretch})'

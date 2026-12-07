@@ -1,0 +1,223 @@
+[
+  {
+    "id": "stockout_excluded_from_silent_dropoff",
+    "input": {
+      "child": {
+        "child_id": "chd_g1",
+        "dob": "2023-06-01",
+        "sex": "M",
+        "lbw": false
+      },
+      "measurements": [
+        {
+          "date": "2026-10-15",
+          "weight_kg": 14.0,
+          "len_ht_cm": 96.0,
+          "muac_cm": 13.5,
+          "oedema": false,
+          "z_wfh": 0.0
+        }
+      ],
+      "thr": [
+        {
+          "period": "2026-09",
+          "collected": false,
+          "miss_reason": "STOCKOUT"
+        },
+        {
+          "period": "2026-10",
+          "collected": false,
+          "miss_reason": "STOCKOUT"
+        }
+      ],
+      "illness": [
+        {
+          "start": "2026-10-14",
+          "type": "DIARRHOEA"
+        }
+      ],
+      "asof": "2026-10-15"
+    },
+    "expected": {
+      "has_silent_dropoff": false,
+      "tier": "GREEN"
+    }
+  },
+  {
+    "id": "lethargic_2x_in_7d_fires_danger_sign",
+    "input": {
+      "child": {
+        "child_id": "chd_g1",
+        "dob": "2023-06-01",
+        "sex": "M",
+        "lbw": false
+      },
+      "measurements": [
+        {
+          "date": "2026-10-15",
+          "weight_kg": 14.0,
+          "len_ht_cm": 96.0,
+          "muac_cm": 13.5,
+          "oedema": false,
+          "z_wfh": 0.0
+        }
+      ],
+      "attendance": [
+        {
+          "date": "2026-10-12",
+          "present": true,
+          "lethargic": true
+        },
+        {
+          "date": "2026-10-15",
+          "present": true,
+          "lethargic": true
+        }
+      ],
+      "asof": "2026-10-15"
+    },
+    "expected": {
+      "l2_flags": [
+        "DANGER_SIGN"
+      ],
+      "tier": "YELLOW"
+    }
+  },
+  {
+    "id": "lethargic_1x_with_illness_fires_danger_sign",
+    "input": {
+      "child": {
+        "child_id": "chd_g1",
+        "dob": "2023-06-01",
+        "sex": "M",
+        "lbw": false
+      },
+      "measurements": [
+        {
+          "date": "2026-10-15",
+          "weight_kg": 14.0,
+          "len_ht_cm": 96.0,
+          "muac_cm": 13.5,
+          "oedema": false,
+          "z_wfh": 0.0
+        }
+      ],
+      "attendance": [
+        {
+          "date": "2026-10-15",
+          "present": true,
+          "lethargic": true
+        }
+      ],
+      "illness": [
+        {
+          "start": "2026-10-14",
+          "type": "FEVER"
+        }
+      ],
+      "asof": "2026-10-15"
+    },
+    "expected": {
+      "l2_flags": [
+        "DANGER_SIGN"
+      ],
+      "tier": "YELLOW"
+    }
+  },
+  {
+    "id": "lethargic_1x_healthy_stays_green",
+    "input": {
+      "child": {
+        "child_id": "chd_g1",
+        "dob": "2023-06-01",
+        "sex": "M",
+        "lbw": false
+      },
+      "measurements": [
+        {
+          "date": "2026-10-15",
+          "weight_kg": 14.0,
+          "len_ht_cm": 96.0,
+          "muac_cm": 13.5,
+          "oedema": false,
+          "z_wfh": 0.0
+        }
+      ],
+      "attendance": [
+        {
+          "date": "2026-10-15",
+          "present": true,
+          "lethargic": true
+        }
+      ],
+      "asof": "2026-10-15"
+    },
+    "expected": {
+      "l2_flags": [],
+      "tier": "GREEN"
+    }
+  },
+  {
+    "id": "closed_centre_days_prevent_false_hcm_dropoff",
+    "input": {
+      "child": {
+        "child_id": "chd_g1",
+        "dob": "2023-06-01",
+        "sex": "M",
+        "lbw": false
+      },
+      "measurements": [
+        {
+          "date": "2026-10-15",
+          "weight_kg": 14.0,
+          "len_ht_cm": 96.0,
+          "muac_cm": 13.5,
+          "oedema": false,
+          "z_wfh": 0.0
+        }
+      ],
+      "centreDays": [
+        {
+          "date": "2026-10-12",
+          "open": false
+        },
+        {
+          "date": "2026-10-13",
+          "open": false
+        }
+      ],
+      "attendance": [
+        {
+          "date": "2026-10-11",
+          "present": true,
+          "lethargic": false
+        },
+        {
+          "date": "2026-10-12",
+          "present": false,
+          "lethargic": false
+        },
+        {
+          "date": "2026-10-13",
+          "present": false,
+          "lethargic": false
+        },
+        {
+          "date": "2026-10-14",
+          "present": false,
+          "lethargic": false
+        },
+        {
+          "date": "2026-10-15",
+          "present": false,
+          "lethargic": false
+        }
+      ],
+      "asof": "2026-10-15"
+    },
+    "expected": {
+      "has_hcm_dropoff": false,
+      "tier": "GREEN"
+    }
+  }
+]

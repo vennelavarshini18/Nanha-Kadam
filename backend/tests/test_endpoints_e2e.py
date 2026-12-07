@@ -639,3 +639,165 @@ def test_impact_poochhiye_counselling_plays_and_audio_manifest(
         ).status_code
         == 404
     )
+
+
+def test_whatif_and_content_endpoints(
+    unit_client,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.models.core import Attendance, Household, Illness, Thr
+
+    client, SessionLocal = unit_client
+    with SessionLocal() as db:
+        db.add(Household(household_id="hh_4_1", ward_id="ward_4", wealth_q=2, migrant_flag=False))
+        db.add(
+            Child(
+                child_id="chd_ward4_wi",
+                household_id="hh_4_1",
+                ward_id="ward_4",
+                name="Ward4 Child",
+                name_hi="वार्ड4 बच्चा",
+                dob=date(2025, 1, 1),
+                sex="F",
+                lbw=False,
+                is_scripted=False,
+                is_practice=False,
+                client_uuid=str(uuid.uuid4()),
+                updated_at=datetime(2026, 10, 15, 9, 0, tzinfo=timezone.utc),
+                version=1,
+            )
+        )
+        db.add(
+            Measurement(
+                meas_id="meas_wi_1",
+                child_id="chd_e2e_1",
+                ward_id="ward_3",
+                date=date(2026, 9, 15),
+                measured_at=datetime(2026, 9, 15, 9, 0, tzinfo=timezone.utc),
+                age_days=622,
+                weight_kg=8.4,
+                len_ht_cm=75.5,
+                meas_type="LENGTH",
+                muac_cm=12.9,
+                oedema=False,
+                z_wfh=-1.6,
+                z_wfa=-1.7,
+                z_hfa=-1.1,
+                l1_class="NORMAL",
+                client_uuid=str(uuid.uuid4()),
+                updated_at=datetime(2026, 9, 15, 9, 0, tzinfo=timezone.utc),
+                version=1,
+            )
+        )
+        db.add(
+            Measurement(
+                meas_id="meas_wi_2",
+                child_id="chd_e2e_1",
+                ward_id="ward_3",
+                date=date(2026, 10, 15),
+                measured_at=datetime(2026, 10, 15, 9, 0, tzinfo=timezone.utc),
+                age_days=652,
+                weight_kg=8.4,
+                len_ht_cm=75.5,
+                meas_type="LENGTH",
+                muac_cm=12.9,
+                oedema=False,
+                z_wfh=-1.8,
+                z_wfa=-1.8,
+                z_hfa=-1.1,
+                l1_class="NORMAL",
+                client_uuid=str(uuid.uuid4()),
+                updated_at=datetime(2026, 10, 15, 9, 0, tzinfo=timezone.utc),
+                version=1,
+            )
+        )
+        db.add(
+            Thr(
+                child_id="chd_e2e_1",
+                period="2026-10",
+                ward_id="ward_3",
+                entitled=True,
+                collected=False,
+                miss_reason="MIGRATION",
+            )
+        )
+        db.add(
+            Attendance(
+                child_id="chd_e2e_1",
+                date=date(2026, 10, 14),
+                present=False,
+                hcm_taken=False,
+                lethargic=False,
+            )
+        )
+        db.add(
+            Illness(
+                ill_id="ill_wi_1",
+                child_id="chd_e2e_1",
+                ward_id="ward_3",
+                start=date(2026, 10, 12),
+                type="DIARRHOEA",
+                severity="MODERATE",
+            )
+        )
+        db.commit()
+
+    aww_headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+
+    # Stretch flags default to False -> /content/foods and /whatif return 404 until enabled
+    assert client.get("/api/v1/content/foods", headers=aww_headers).status_code == 404
+    assert (
+        client.post(
+            "/api/v1/child/chd_e2e_1/whatif",
+            headers=aww_headers,
+            json={"thrCollected": True},
+        ).status_code
+        == 404
+    )
+
+    monkeypatch.setenv("FEATURE_ABHYAS", "true")
+    monkeypatch.setenv("FEATURE_FOODS", "true")
+    monkeypatch.setenv("FEATURE_VACCINES", "true")
+    monkeypatch.setenv("FEATURE_WHATIF", "true")
+
+    r_abh = client.get("/api/v1/content/abhyas", headers=aww_headers)
+    assert r_abh.status_code == 200, r_abh.text
+    assert len(r_abh.json()["practice_cases"]) == 8
+    assert len(r_abh.json()["spot_the_error_quiz"]) == 6
+
+    r_foods = client.get("/api/v1/content/foods?age_months=10&tag=FLATLINE", headers=aww_headers)
+    assert r_foods.status_code == 200, r_foods.text
+    food_items = r_foods.json()["items"]
+    assert len(food_items) >= 3
+    assert all(float(it["min_months"]) <= 10.0 <= float(it["max_months"]) for it in food_items)
+
+    r_vacc = client.get("/api/v1/content/vaccines", headers=aww_headers)
+    assert r_vacc.status_code == 200, r_vacc.text
+    assert len(r_vacc.json()) >= 25
+
+    # Cross-ward access blocked
+    assert (
+        client.post(
+            "/api/v1/child/chd_ward4_wi/whatif",
+            headers=aww_headers,
+            json={"thrCollected": True},
+        ).status_code
+        == 403
+    )
+
+    r_wi = client.post(
+        "/api/v1/child/chd_e2e_1/whatif?asof=2026-10-15",
+        headers=aww_headers,
+        json={
+            "thrCollected": True,
+            "attendanceImproved": True,
+            "vaccinesUpToDate": True,
+            "illnessPrevented": True,
+        },
+    )
+    assert r_wi.status_code == 200, r_wi.text
+    wi = r_wi.json()
+    assert wi["p30_after"] <= wi["p30_before"]
+    assert wi["delta"] >= 0.0
+    assert wi["tier_unchanged"] is True
+    assert wi["disclaimer_hi"] == "अनुमान · असली नतीजा बदल सकता है"

@@ -144,13 +144,13 @@ def main() -> int:
     expected_pillars = {"0–6m", "6–12m", "12–24m", "36–72m"}
     all_case_actions = {code for c in pc for code in c["expected_action_codes"]}
     ok_abhyas = (
-        len(pc) == 4
+        len(pc) == 8
         and expected_pillars <= pillars
         and len(quiz) == 6
         and all(c.get("is_practice") is True for c in pc)
         and all_case_actions <= action_codes
     )
-    results.append(("abhyas_cases.json", ok_abhyas, f"{len(pc)} practice cases (all 4 pillars), {len(quiz)} quiz items"))
+    results.append(("abhyas_cases.json", ok_abhyas, f"{len(pc)} practice cases (all 4 pillars + stretch), {len(quiz)} quiz items"))
 
     # 7. Voice Test Set (~200 lines)
     voice_lines = (CONTENT_DIR / "voice_test_set.jsonl").read_text(encoding="utf-8").splitlines()
@@ -203,6 +203,51 @@ def main() -> int:
     asha = json.loads((CONTENT_DIR / "asha_note_templates.json").read_text(encoding="utf-8"))
     ok_asha = len(asha) >= 20 and all(bool(a.get("text_hi", "").strip()) for a in asha)
     results.append(("asha_note_templates.json", ok_asha, f"{len(asha)} Hindi ASHA note templates"))
+
+    # 10. Local Food Items (food_items.json)
+    kb_chunks = json.loads((CONTENT_DIR / "guideline_kb.json").read_text(encoding="utf-8"))
+    kb_ids = {k["chunk_id"] for k in kb_chunks}
+    foods = json.loads((CONTENT_DIR / "food_items.json").read_text(encoding="utf-8"))
+    food_ids = [f.get("food_id") for f in foods]
+    age_bands = {f.get("age_band") for f in foods}
+    under_12_ok = all(bool(f.get("safety_note_hi", "").strip()) for f in foods if f.get("min_months", 99) < 12)
+    trigger_counts = {
+        tag: sum(1 for f in foods if tag in f.get("tags", []))
+        for tag in ("EBF", "FLATLINE", "SILENT_DROPOFF", "HCM_DROPOFF")
+    }
+    ok_foods = (
+        len(foods) >= 25
+        and len(set(food_ids)) == len(foods)
+        and {"0_6M", "6_24M", "24_36M", "36_72M"} <= age_bands
+        and all(0 <= f.get("min_months", -1) <= f.get("max_months", -1) <= 72 for f in foods)
+        and all(bool(f.get("name_hi", "").strip()) and bool(f.get("tip_hi", "").strip()) for f in foods)
+        and all(f.get("kb_snippet_id") in kb_ids for f in foods)
+        and under_12_ok
+        and all(cnt >= 3 for cnt in trigger_counts.values())
+    )
+    results.append(("food_items.json", ok_foods, f"{len(foods)} local foods (triggers >= 3, under-12m safety checked)"))
+
+    # 11. Golden Parity Contract Files
+    golden_dir = CONTENT_DIR.parent / "contract-tests" / "golden"
+    expected_golden = [
+        "kalman.json",
+        "l1_classify.json",
+        "l2_flags.json",
+        "merge_tier.json",
+        "forecast.json",
+        "vaccine_status.json",
+        "whatif.json",
+    ]
+    golden_counts = {}
+    for gname in expected_golden:
+        gpath = golden_dir / gname
+        if gpath.exists():
+            data = json.loads(gpath.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                golden_counts[gname] = len(data)
+    ok_golden = len(golden_counts) == len(expected_golden) and all(c > 0 for c in golden_counts.values())
+    total_vectors = sum(golden_counts.values())
+    results.append(("contract-tests/golden/*", ok_golden, f"{len(golden_counts)}/{len(expected_golden)} suites, {total_vectors} vectors"))
 
     # Print summary table
     print("\n=== Nanha Kadam P4 Content Validation Summary ===")

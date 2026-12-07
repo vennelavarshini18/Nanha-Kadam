@@ -2797,6 +2797,211 @@
         ]
       }
     },
+    "/api/v1/content/abhyas": {
+      "get": {
+        "tags": [
+          "content",
+          "abhyas"
+        ],
+        "summary": "Get Content Abhyas",
+        "operationId": "get_content_abhyas_api_v1_content_abhyas_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Content Abhyas Api V1 Content Abhyas Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/content/foods": {
+      "get": {
+        "tags": [
+          "content",
+          "foods"
+        ],
+        "summary": "Get Content Foods",
+        "operationId": "get_content_foods_api_v1_content_foods_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "age_months",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 72,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Age Months"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Content Foods Api V1 Content Foods Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/content/vaccines": {
+      "get": {
+        "tags": [
+          "content",
+          "vaccines"
+        ],
+        "summary": "Get Content Vaccines",
+        "operationId": "get_content_vaccines_api_v1_content_vaccines_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "type": "array",
+                  "title": "Response Get Content Vaccines Api V1 Content Vaccines Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/child/{child_id}/whatif": {
+      "post": {
+        "tags": [
+          "risk",
+          "whatif"
+        ],
+        "summary": "Simulate Child Whatif",
+        "operationId": "simulate_child_whatif_api_v1_child__child_id__whatif_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "child_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Child Id"
+            }
+          },
+          {
+            "name": "asof",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "default": "2026-10-15",
+              "title": "Asof"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatIfRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatIfResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -7402,6 +7607,85 @@
           "asof"
         ],
         "title": "WardQueueResponse"
+      },
+      "WhatIfRequest": {
+        "properties": {
+          "thrCollected": {
+            "type": "boolean",
+            "title": "Thrcollected",
+            "default": false
+          },
+          "attendanceImproved": {
+            "type": "boolean",
+            "title": "Attendanceimproved",
+            "default": false
+          },
+          "vaccinesUpToDate": {
+            "type": "boolean",
+            "title": "Vaccinesuptodate",
+            "default": false
+          },
+          "illnessPrevented": {
+            "type": "boolean",
+            "title": "Illnessprevented",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "WhatIfRequest"
+      },
+      "WhatIfResponse": {
+        "properties": {
+          "p30_before": {
+            "type": "number",
+            "title": "P30 Before"
+          },
+          "p30_after": {
+            "type": "number",
+            "title": "P30 After"
+          },
+          "delta": {
+            "type": "number",
+            "title": "Delta"
+          },
+          "band": {
+            "type": "string",
+            "title": "Band"
+          },
+          "label_hi": {
+            "type": "string",
+            "title": "Label Hi"
+          },
+          "label_en": {
+            "type": "string",
+            "title": "Label En"
+          },
+          "disclaimer_hi": {
+            "type": "string",
+            "title": "Disclaimer Hi"
+          },
+          "disclaimer_en": {
+            "type": "string",
+            "title": "Disclaimer En"
+          },
+          "tier_unchanged": {
+            "type": "boolean",
+            "title": "Tier Unchanged",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "p30_before",
+          "p30_after",
+          "delta",
+          "band",
+          "label_hi",
+          "label_en",
+          "disclaimer_hi",
+          "disclaimer_en"
+        ],
+        "title": "WhatIfResponse"
       },
       "WorkerImpactRead": {
         "properties": {

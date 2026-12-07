@@ -1,0 +1,152 @@
+[
+  {
+    "id": "upcoming_before_window",
+    "input": {
+      "dob": "2026-01-01",
+      "dose": {
+        "dose_code": "PENTA-1",
+        "vaccine_name": "Pentavalent 1",
+        "name_hi": "पेंटावैलेंट-1 (पांच रोगों से बचाव)",
+        "due_days": 42,
+        "window_start_days": 42,
+        "window_end_days": 69,
+        "due_age_months": 1,
+        "due_label_hi": "6 सप्ताह (1.5 माह)",
+        "up_endemic_only": false,
+        "source": "National Immunization Schedule (NIS), MoHFW"
+      },
+      "givenOn": null,
+      "source": null,
+      "asof": "2026-02-07",
+      "graceDays": 14
+    },
+    "expected": {
+      "status": "UPCOMING"
+    }
+  },
+  {
+    "id": "due_on_start_day",
+    "input": {
+      "dob": "2026-01-01",
+      "dose": {
+        "dose_code": "PENTA-1",
+        "vaccine_name": "Pentavalent 1",
+        "name_hi": "पेंटावैलेंट-1 (पांच रोगों से बचाव)",
+        "due_days": 42,
+        "window_start_days": 42,
+        "window_end_days": 69,
+        "due_age_months": 1,
+        "due_label_hi": "6 सप्ताह (1.5 माह)",
+        "up_endemic_only": false,
+        "source": "National Immunization Schedule (NIS), MoHFW"
+      },
+      "givenOn": null,
+      "source": null,
+      "asof": "2026-02-12",
+      "graceDays": 14
+    },
+    "expected": {
+      "status": "DUE"
+    }
+  },
+  {
+    "id": "due_on_final_grace_day",
+    "input": {
+      "dob": "2026-01-01",
+      "dose": {
+        "dose_code": "PENTA-1",
+        "vaccine_name": "Pentavalent 1",
+        "name_hi": "पेंटावैलेंट-1 (पांच रोगों से बचाव)",
+        "due_days": 42,
+        "window_start_days": 42,
+        "window_end_days": 69,
+        "due_age_months": 1,
+        "due_label_hi": "6 सप्ताह (1.5 माह)",
+        "up_endemic_only": false,
+        "source": "National Immunization Schedule (NIS), MoHFW"
+      },
+      "givenOn": null,
+      "source": null,
+      "asof": "2026-03-25",
+      "graceDays": 14
+    },
+    "expected": {
+      "status": "DUE"
+    }
+  },
+  {
+    "id": "overdue_after_grace",
+    "input": {
+      "dob": "2026-01-01",
+      "dose": {
+        "dose_code": "PENTA-1",
+        "vaccine_name": "Pentavalent 1",
+        "name_hi": "पेंटावैलेंट-1 (पांच रोगों से बचाव)",
+        "due_days": 42,
+        "window_start_days": 42,
+        "window_end_days": 69,
+        "due_age_months": 1,
+        "due_label_hi": "6 सप्ताह (1.5 माह)",
+        "up_endemic_only": false,
+        "source": "National Immunization Schedule (NIS), MoHFW"
+      },
+      "givenOn": null,
+      "source": null,
+      "asof": "2026-03-26",
+      "graceDays": 14
+    },
+    "expected": {
+      "status": "OVERDUE"
+    }
+  },
+  {
+    "id": "unknown_lost_card",
+    "input": {
+      "dob": "2026-01-01",
+      "dose": {
+        "dose_code": "PENTA-1",
+        "vaccine_name": "Pentavalent 1",
+        "name_hi": "पेंटावैलेंट-1 (पांच रोगों से बचाव)",
+        "due_days": 42,
+        "window_start_days": 42,
+        "window_end_days": 69,
+        "due_age_months": 1,
+        "due_label_hi": "6 सप्ताह (1.5 माह)",
+        "up_endemic_only": false,
+        "source": "National Immunization Schedule (NIS), MoHFW"
+      },
+      "givenOn": null,
+      "source": "UNKNOWN",
+      "asof": "2026-04-04",
+      "graceDays": 14
+    },
+    "expected": {
+      "status": "UNKNOWN"
+    }
+  },
+  {
+    "id": "given_recorded_date",
+    "input": {
+      "dob": "2026-01-01",
+      "dose": {
+        "dose_code": "PENTA-1",
+        "vaccine_name": "Pentavalent 1",
+        "name_hi": "पेंटावैलेंट-1 (पांच रोगों से बचाव)",
+        "due_days": 42,
+        "window_start_days": 42,
+        "window_end_days": 69,
+        "due_age_months": 1,
+        "due_label_hi": "6 सप्ताह (1.5 माह)",
+        "up_endemic_only": false,
+        "source": "National Immunization Schedule (NIS), MoHFW"
+      },
+      "givenOn": "2026-02-15",
+      "source": "CARD",
+      "asof": "2026-04-04",
+      "graceDays": 14
+    },
+    "expected": {
+      "status": "GIVEN"
+    }
+  }
+]

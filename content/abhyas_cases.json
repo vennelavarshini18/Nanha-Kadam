@@ -121,6 +121,124 @@
       ],
       "recommended_script_id": "SUN_08_PRESCHOOL_HCM_3_6Y",
       "teaching_point_hi": "3–6 वर्ष के बच्चे का लगातार 5 दिन गर्म पके भोजन (HCM) से अनुपस्थित रहना ऑटोमेटिक गृह भेंट अलर्ट बनाता है।"
+    },
+    {
+      "case_id": "ABHYAS_CASE_05_MUAC_RED",
+      "is_practice": true,
+      "age_pillar": "6–12m",
+      "age_band": "6_24M",
+      "child": {
+        "child_id": "chd_prac_05_red",
+        "name": "Rani",
+        "name_hi": "रानी (अभ्यास)",
+        "sex": "F",
+        "age_months": 10,
+        "age_days": 304,
+        "birth_wt_kg": 2.6,
+        "lbw": false,
+        "weight_kg": 7.2,
+        "len_ht_cm": 70.0,
+        "meas_type": "LENGTH",
+        "muac_cm": 11.2,
+        "oedema": false
+      },
+      "title_hi": "अभ्यास केस 5 (गंभीर संकेत): MUAC 11.2 सेमी बिना सूजन",
+      "scenario_hi": "10 महीने की रानी का वजन 7.2 किलो है, लेकिन बांह की गोलाई (MUAC) 11.2 सेमी आई है। कोई भी एक SAM मानदंड पूरा होने पर श्रेणी RED होती है।",
+      "expected_tier": "RED",
+      "expected_action_codes": [
+        "ACT_6_24M_RED_SAM_MUAC"
+      ],
+      "recommended_script_id": "SUN_05_NRC_COUNSELLING",
+      "teaching_point_hi": "MUAC 11.5 सेमी से कम होने पर L1 सुरक्षा नियम के अनुसार बच्चा तुरंत RED (SAM) में आता है और NRC रेफर किया जाता है।"
+    },
+    {
+      "case_id": "ABHYAS_CASE_06_CLOSURE",
+      "is_practice": true,
+      "age_pillar": "12–24m",
+      "age_band": "6_24M",
+      "child": {
+        "child_id": "chd_prac_06_close",
+        "name": "Aarav Practice",
+        "name_hi": "आरव (अभ्यास — सुधार)",
+        "sex": "M",
+        "age_months": 16,
+        "age_days": 487,
+        "birth_wt_kg": 2.9,
+        "lbw": false,
+        "weight_kg": 9.2,
+        "prev_weight_kg": 8.0,
+        "len_ht_cm": 78.0,
+        "meas_type": "LENGTH",
+        "muac_cm": 13.4,
+        "oedema": false
+      },
+      "title_hi": "अभ्यास केस 6 (कार्रवाई पूर्ण): दोबारा माप में वजन सुधार",
+      "scenario_hi": "पिछले माह 8.0 किलो पर कार्रवाई 'DONE' थी। आज दोबारा माप में वजन बढ़कर 9.2 किलो और MUAC 13.4 सेमी हो गया है।",
+      "expected_tier": "GREEN",
+      "expected_action_codes": [
+        "ACT_6_24M_GREEN_ROUTINE_FOLLOWUP"
+      ],
+      "recommended_script_id": "SUN_06_FLATLINE_RECOVERY",
+      "teaching_point_hi": "कार्रवाई तभी पूर्ण (RE_MEASURED) मानी जाती है जब अगली तौल में स्पष्ट सुधार या स्थिर ग्रीन स्तर दर्ज हो।"
+    },
+    {
+      "case_id": "ABHYAS_CASE_07_OEDEMA",
+      "is_practice": true,
+      "age_pillar": "12–24m",
+      "age_band": "6_24M",
+      "child": {
+        "child_id": "chd_prac_07_oed",
+        "name": "Munna",
+        "name_hi": "मुन्ना (अभ्यास)",
+        "sex": "M",
+        "age_months": 22,
+        "age_days": 670,
+        "birth_wt_kg": 2.8,
+        "lbw": false,
+        "weight_kg": 10.5,
+        "len_ht_cm": 82.0,
+        "meas_type": "LENGTH",
+        "muac_cm": 13.6,
+        "oedema": true
+      },
+      "title_hi": "अभ्यास केस 7 (रेफरल): दोनों पैरों में पिटिंग ओडीमा",
+      "scenario_hi": "22 महीने के मुन्ना का वजन 10.5 किलो और MUAC 13.6 सेमी है, परंतु दोनों पैरों में अंगूठे से दबाने पर गड्ढा (पिटिंग सूजन) दिखता है।",
+      "expected_tier": "RED",
+      "expected_action_codes": [
+        "ACT_6_24M_RED_SAM_OEDEMA"
+      ],
+      "recommended_script_id": "SUN_05_NRC_COUNSELLING",
+      "teaching_point_hi": "दोनों पैरों में पिटिंग ओडीमा वजन को छिपा सकता है — यह अपने आप में गंभीर कुपोषण (SAM / RED) है।"
+    },
+    {
+      "case_id": "ABHYAS_CASE_08_SILENT_DROPOFF",
+      "is_practice": true,
+      "age_pillar": "36–72m",
+      "age_band": "24_36M",
+      "child": {
+        "child_id": "chd_prac_08_sd",
+        "name": "Meenu",
+        "name_hi": "मीनू (अभ्यास)",
+        "sex": "F",
+        "age_months": 30,
+        "age_days": 913,
+        "birth_wt_kg": 2.7,
+        "lbw": false,
+        "weight_kg": 11.4,
+        "len_ht_cm": 88.0,
+        "meas_type": "HEIGHT",
+        "muac_cm": 12.8,
+        "oedema": false,
+        "symptoms": ["DIARRHOEA"]
+      },
+      "title_hi": "अभ्यास केस 8 (साइलेंट ड्रॉपऑफ़): राशन नहीं लिया + दस्त",
+      "scenario_hi": "30 महीने की मीनू के परिवार ने स्टॉक होने के बावजूद लगातार 2 माह THR नहीं लिया और हाल में दस्त हुए हैं। सही श्रेणी और परामर्श चुनें।",
+      "expected_tier": "YELLOW",
+      "expected_action_codes": [
+        "ACT_24_36M_YELLOW_SILENT_DROPOFF"
+      ],
+      "recommended_script_id": "SUN_03_DIARRHOEA_FEEDING",
+      "teaching_point_hi": "स्टॉकआउट न होने पर लगातार THR छूटने के साथ बीमारी या टीका चूकने पर SILENT_DROPOFF अलर्ट बनता है।"
     }
   ],
   "spot_the_error_quiz": [

@@ -497,7 +497,11 @@ export function evaluateChildRisk({
   const prev2 = sortedMeas[2] || null;
 
   const ageDays = latest?.age_days ?? ageDaysFromDob(child.dob, asofStr);
-  const ageMonths = latest?.age_months ?? ageMonthsFromDob(child.dob, asofStr);
+  const ageMonths =
+    latest?.age_months ??
+    (typeof latest?.age_days === "number"
+      ? Number((latest.age_days / 30.4375).toFixed(1))
+      : ageMonthsFromDob(child.dob, asofStr));
   const ageBand = getAgeBand(ageMonths);
 
   // L1 Safety Floor
@@ -507,7 +511,7 @@ export function evaluateChildRisk({
   let reasonEn = "Weight and growth are within normal range.";
 
   if (latest) {
-    const muac = latest.muac_cm;
+    const muac = ageMonths >= 6 ? latest.muac_cm : null;
     const muacBand =
       isFeatureEnabled("muac_band", false) && (muac === null || muac === undefined) && ageMonths >= 6
         ? latest.muac_band

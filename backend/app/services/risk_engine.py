@@ -651,3 +651,39 @@ def escalate_overdue_red_actions(
             alert.escalated_to = supervisor.user_id
 
     return overdue_actions
+
+
+def merge_layered_tier(
+    l1_class: str,
+    l2_flags: Optional[list[str]] = None,
+    p30: float = 0.0,
+    p60: float = 0.0,
+) -> str:
+    """Layered Authority tier merge matching frontend riskEngine.js::mergeLayeredTier."""
+    from app.services.whatif import load_compact_model
+
+    flags = l2_flags or []
+    floor = "RED" if l1_class == "SAM" else ("YELLOW" if l1_class == "MAM" else "GREEN")
+    tier = floor
+
+    def _raise(candidate: str) -> None:
+        nonlocal tier
+        if _TIER_RANK[candidate] > _TIER_RANK[tier]:
+            tier = candidate
+
+    if any(f in flags for f in ("FLATLINE", "SILENT_DROPOFF", "HCM_DROPOFF", "MISSED_VACCINE")):
+        _raise("YELLOW")
+
+    th = load_compact_model().get("thresholds", {"p30_yellow": 0.2, "p30_red": 0.55, "p60_yellow": 0.25, "p60_red": 0.6})
+    if p30 >= float(th["p30_red"]) or p60 >= float(th["p60_red"]):
+        _raise("RED")
+    elif p30 >= float(th["p30_yellow"]) or p60 >= float(th["p60_yellow"]):
+        _raise("YELLOW")
+
+    if "DANGER_SIGN" in flags:
+        if tier == "GREEN":
+            tier = "YELLOW"
+        elif tier == "YELLOW":
+            tier = "RED"
+
+    return tier
