@@ -1,6 +1,8 @@
 import guidelineKb from "../../../content/guideline_kb.json" with { type: "json" };
 import { db, ensureDbReady, schemaVersion } from "./dexie.js";
 
+const SEED_DATA_REVISION = "2026-12-08-who-orig-v3";
+
 const KB_SEED_ROWS = (guidelineKb || []).map((row) => ({
   ...row,
   snippet_id: row.snippet_id || row.chunk_id,
@@ -101,6 +103,7 @@ export async function loadSeedBundle({ scope = "AWW", wardId = "ward_3", userId 
       { key: "active_scope", value: bundle.scope ?? scope },
       { key: "active_ward_id", value: bundle.ward_id ?? wardId ?? "" },
       { key: "active_user_id", value: userId || "" },
+      { key: "seed_revision", value: SEED_DATA_REVISION },
       { key: "seeded_at", value: new Date().toISOString() },
     ]);
   });
@@ -128,7 +131,8 @@ export async function seedIfEmpty(options = { scope: "AWW", wardId: "ward_3" }) 
   await ensureDbReady();
   const existingCount = await db.children.count();
   const activeScope = await db.meta.get("active_scope");
-  if (existingCount > 0 && activeScope?.value) {
+  const seedRev = await db.meta.get("seed_revision");
+  if (existingCount > 0 && activeScope?.value && seedRev?.value === SEED_DATA_REVISION) {
     await ensureKbSeeded();
     return {
       alreadySeeded: true,
@@ -137,7 +141,17 @@ export async function seedIfEmpty(options = { scope: "AWW", wardId: "ward_3" }) 
       childCount: existingCount,
     };
   }
-  const result = await loadSeedBundle(options);
+  const activeWard = (await db.meta.get("active_ward_id"))?.value;
+  const activeUser = (await db.meta.get("active_user_id"))?.value;
+  const target =
+    existingCount > 0 && activeScope?.value
+      ? {
+          scope: activeScope.value,
+          wardId: activeWard || options.wardId || "ward_3",
+          userId: activeUser || options.userId || null,
+        }
+      : options;
+  const result = await loadSeedBundle(target);
   return { alreadySeeded: false, ...result };
 }
 
