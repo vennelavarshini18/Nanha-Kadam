@@ -1,5 +1,5 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, CalendarCheck, ChevronLeft, ChevronRight, Cpu, History, Home, Lock, LogOut, Mic, Settings, Users } from "lucide-react";
+import { BookOpen, CalendarCheck, ChevronLeft, ChevronRight, Cpu, History, Home, Lock, LogOut, MessageCircle, Settings, Users } from "lucide-react";
 import AboutAiModal from "./components/AboutAiModal.jsx";
 import AbhyasView from "./components/AbhyasView.jsx";
 import ActionDetail from "./components/ActionDetail.jsx";
@@ -15,6 +15,7 @@ import LactatingMotherDetail from "./components/LactatingMotherDetail.jsx";
 import LoginView from "./components/LoginView.jsx";
 import MaternalProfile from "./components/MaternalProfile.jsx";
 import MeasurementForm from "./components/MeasurementForm.jsx";
+import PoochhiyeModal from "./components/PoochhiyeModal.jsx";
 import { indiaDate } from "./lib/calendarDate.js";
 import PregnantWomanDetail from "./components/PregnantWomanDetail.jsx";
 import ReferralSlip from "./components/ReferralSlip.jsx";
@@ -156,6 +157,7 @@ function AppInner() {
   const [navStack, setNavStack] = useState([]);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [poochhiyeOpen, setPoochhiyeOpen] = useState(false);
   const [aboutAiOpen, setAboutAiOpen] = useState(false);
   const [syncPanelOpen, setSyncPanelOpen] = useState(false);
   const [showIntro, setShowIntro] = useState(() => readStorage("nk_intro_seen", "0") !== "1");
@@ -175,6 +177,8 @@ function AppInner() {
   }, [highContrast]);
 
   const demoReplay = Boolean(session?.demoMode && demoMode);
+  const canOpenPoochhiye = session?.scope === "AWW" && view.screen === "HOME" && isFeatureEnabled("poochhiye");
+  const openPoochhiye = () => setPoochhiyeOpen(true);
   const replayEnabled = isFeatureEnabled("replay", true) && demoReplay;
   const today = indiaDate();
   const realAsof = demoReplay ? demoAsof : today;
@@ -190,6 +194,7 @@ function AppInner() {
       if (isReplayActive && ["MEASURE", "VHSND", "REGISTER_CHILD"].includes(nextView?.screen)) {
         return;
       }
+      setPoochhiyeOpen(false);
       const nextStack =
         replace ? navStack : nextView?.screen === "HOME"
           ? []
@@ -245,6 +250,7 @@ function AppInner() {
         setSyncPanelOpen(false);
         return;
       }
+      setPoochhiyeOpen(false);
       if (event.state?.view) {
         setView(event.state.view);
         if (event.state.awwTab !== undefined) setAwwTab(event.state.awwTab);
@@ -487,6 +493,7 @@ function AppInner() {
     setShowCredentialLogin(showLogin);
     setShowOverview(false);
     setSettingsOpen(false);
+    setPoochhiyeOpen(false);
     setSyncPanelOpen(false);
     setSyncAuthRequired(false);
     setPendingSyncCount(0);
@@ -853,14 +860,12 @@ function AppInner() {
             <span>{t("navAbhyas")}</span>
           </button>
 
-          <button
-            type="button"
-            className="desktop-nav-mic"
-            onClick={handleQuickVoiceMeasure}
-          >
-            <Mic size={17} aria-hidden="true" />
-            <span>{t("navSpeak")}</span>
-          </button>
+          {canOpenPoochhiye && (
+            <button type="button" className="desktop-nav-poochhiye" aria-haspopup="dialog" onClick={openPoochhiye}>
+              <MessageCircle size={17} aria-hidden="true" />
+              <span>{tr("पूछिए", "Poochhiye")}</span>
+            </button>
+          )}
         </nav>
       )}
 
@@ -1277,7 +1282,20 @@ function AppInner() {
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
           onOpenReferral={(childId) => navigateTo({ screen: "REFERRAL", childId })}
           onStartVhsnd={isFeatureEnabled("vhsnd") && !isReplayActive ? () => navigateTo({ screen: "VHSND", childId: null }) : null}
+          onOpenPoochhiye={canOpenPoochhiye ? openPoochhiye : null}
           onRefresh={(opts) => refreshAndSync(session, opts)}
+        />
+      )}
+      {canOpenPoochhiye && poochhiyeOpen && (
+        <PoochhiyeModal
+          session={session}
+          wardInfo={wardInfo}
+          asof={appAsof}
+          readOnly={isReplayActive}
+          evaluatedChildren={evaluatedChildren}
+          detailsMap={detailsMap}
+          onOpenChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
+          onClose={() => setPoochhiyeOpen(false)}
         />
       )}
       </RouteErrorBoundary>

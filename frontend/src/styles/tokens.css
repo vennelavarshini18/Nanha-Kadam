@@ -382,7 +382,7 @@ select:focus-visible {
     font-weight: 700;
   }
 
-  .desktop-nav-mic {
+  .desktop-nav-poochhiye {
     margin-left: auto;
     display: inline-flex;
     align-items: center;
@@ -397,7 +397,7 @@ select:focus-visible {
     box-shadow: 0 4px 12px rgba(34, 48, 48, 0.18);
   }
 
-  .desktop-nav-mic:hover {
+  .desktop-nav-poochhiye:hover {
     background: var(--brand-primary-dark);
     transform: translateY(-1px);
   }
