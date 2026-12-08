@@ -184,6 +184,38 @@ def test_offline_action_completion_preserves_override_and_awards_credit_once(db_
         assert db.get(WorkerImpactMonthly, ("usr_aww_3", "2026-10")).on_time_actions == 1
 
 
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("GET", "/api/v1/actions"), ("POST", "/api/v1/actions/escalate")],
+)
+def test_worker_escalation_only_writes_to_the_assigned_ward(db_client, method, path):
+    client, sessions = db_client
+    review_day = date(2026, 10, 15)
+    with sessions() as db:
+        db.add(Household(household_id="hh_4_escalate", ward_id="ward_4", wealth_q=2))
+        db.add(Child(
+            child_id="chd_4_escalate", household_id="hh_4_escalate", ward_id="ward_4",
+            dob=date(2025, 8, 15), sex="F",
+        ))
+        for index, child_id in enumerate(("chd_test_1", "chd_4_escalate"), 3):
+            db.add(Action(
+                action_id=f"act_ward_{index}", child_id=child_id, tier="RED", trigger="SAM_MUAC",
+                action_code="ACT_RED_NRC", created=datetime(2026, 10, 12, tzinfo=timezone.utc),
+                due=review_day - timedelta(days=1),
+            ))
+        db.commit()
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    result = client.request(method, path, headers=worker, params={"asof": review_day.isoformat()})
+    assert result.status_code == 200, result.text
+    with sessions() as db:
+        assert db.get(Action, "act_ward_3").status == "ESCALATED"
+        assert db.get(Action, "act_ward_4").status == "OPEN"
+    pull = client.get("/api/v1/sync/pull", headers=worker)
+    assert {"act_ward_3"} == {
+        row["payload"]["action_id"] for row in pull.json()["records"] if row["table"] == "actions"
+    }
+
+
 def test_sync_measurements_score_once_and_audit_idempotently(db_client, monkeypatch) -> None:
     from app.api.v1 import router
 

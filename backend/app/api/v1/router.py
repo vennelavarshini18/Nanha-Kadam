@@ -734,8 +734,12 @@ def _sync_pull_watermark(db: Session) -> datetime:
 
 def _scoped_sync_query(db, model_cls, current_user):
     q = db.query(model_cls)
-    if current_user.role == "AWW" and hasattr(model_cls, "ward_id"):
-        q = q.filter(model_cls.ward_id == current_user.ward_id)
+    if current_user.role == "AWW":
+        if model_cls is Action:
+            ward = enforce_ward_scope(current_user, None)
+            q = q.join(Child, Child.child_id == Action.child_id).filter(Child.ward_id == ward)
+        elif hasattr(model_cls, "ward_id"):
+            q = q.filter(model_cls.ward_id == current_user.ward_id)
     return q
 
 
@@ -1240,7 +1244,7 @@ def list_actions(
     db: Session = Depends(get_db),
 ) -> list[ActionRead]:
     scoped_ward = enforce_ward_scope(current_user, ward_id)
-    if escalate_overdue_red_actions(db, asof=asof):
+    if escalate_overdue_red_actions(db, asof=asof, ward_id=scoped_ward):
         db.commit()
 
     q = db.query(Action).join(Child, Action.child_id == Child.child_id).filter(Action.deleted_at.is_(None))
@@ -1270,12 +1274,13 @@ def complete_action(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Action not found")
 
     child = db.get(Child, action.child_id)
-    if child is not None:
-        enforce_ward_scope(current_user, child.ward_id)
+    if child is None or child.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Child not found")
+    enforce_ward_scope(current_user, child.ward_id)
 
     completion = payload or ActionDoneRequest()
     mark_action_done(
-        db, action, ward_id=child.ward_id if child else None, actor_id=current_user.user_id,
+        db, action, ward_id=child.ward_id, actor_id=current_user.user_id,
         override_reason=completion.override_reason, override_note=completion.override_note,
     )
     db.commit()
@@ -1290,18 +1295,14 @@ def complete_action(
 )
 def trigger_escalation(
     asof: Optional[date] = Query(default=None),
+    ward_id: Optional[str] = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ActionRead]:
-    escalated = escalate_overdue_red_actions(db, asof=asof)
+    scoped_ward = enforce_ward_scope(current_user, ward_id)
+    escalated = escalate_overdue_red_actions(db, asof=asof, ward_id=scoped_ward)
     if escalated:
         db.commit()
-    if current_user.role == "AWW":
-        ward_child_ids = {
-            c.child_id
-            for c in db.query(Child.child_id).filter(Child.ward_id == current_user.ward_id).all()
-        }
-        escalated = [a for a in escalated if a.child_id in ward_child_ids]
     return [ActionRead.model_validate(a) for a in escalated]
 
 

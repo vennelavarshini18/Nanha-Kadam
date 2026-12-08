@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -640,6 +641,8 @@ def escalate_overdue_red_actions(
     db: Session,
     asof: Optional[date] = None,
     child_id: Optional[str] = None,
+    *,
+    ward_id: Optional[str] = None,
 ) -> list[Action]:
     """Escalate overdue OPEN RED actions (due < today) to ESCALATED for MUKHYA_SEVIKA."""
     today = asof or datetime.now(timezone.utc).date()
@@ -653,6 +656,10 @@ def escalate_overdue_red_actions(
     )
     if child_id is not None:
         q = q.filter(Action.child_id == child_id)
+    if ward_id is not None:
+        q = q.filter(Action.child_id.in_(
+            select(Child.child_id).where(Child.ward_id == ward_id, Child.deleted_at.is_(None))
+        ))
 
     overdue_actions = q.all()
     if not overdue_actions:

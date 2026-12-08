@@ -161,6 +161,8 @@ def get_current_user(
 def enforce_ward_scope(user: User, requested_ward_id: Optional[str]) -> Optional[str]:
     """Restrict AWW users to their assigned ward; allow MUKHYA_SEVIKA/ADMIN sector-wide."""
     if user.role == "AWW":
+        if not user.ward_id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="AWW has no assigned ward")
         if requested_ward_id and requested_ward_id != user.ward_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
