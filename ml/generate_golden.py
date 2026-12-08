@@ -240,6 +240,57 @@ def generate_l2_flags_vectors() -> list[dict]:
             },
             "expected": {"has_hcm_dropoff": "HCM_DROPOFF" in rk_closed.l2_flags, "tier": rk_closed.tier},
         },
+        {
+            "id": "future_ration_misses_do_not_change_historical_risk",
+            "input": {
+                "child": {"child_id": "chd_g1", "dob": "2023-06-01", "sex": "M"},
+                "thr": [
+                    {"period": month, "collected": False, "miss_reason": "FAMILY_ABSENT"}
+                    for month in ("2026-10", "2026-11", "2026-12")
+                ],
+                "asof": "2026-10-15",
+            },
+            "expected": {"has_silent_dropoff": False, "tier": "GREEN"},
+        },
+        {
+            "id": "two_family_misses_with_an_intervening_stockout",
+            "input": {
+                "child": {"child_id": "chd_g1", "dob": "2023-06-01", "sex": "M"},
+                "thr": [
+                    {"period": "2026-08", "collected": False, "miss_reason": "FAMILY_ABSENT"},
+                    {"period": "2026-09", "collected": False, "miss_reason": "STOCKOUT"},
+                    {"period": "2026-10", "collected": False, "miss_reason": "FAMILY_ABSENT"},
+                ],
+                "asof": "2026-10-15",
+            },
+            "expected": {"has_silent_dropoff": True, "tier": "YELLOW"},
+        },
+        {
+            "id": "completed_pickup_resets_family_missed_pickups",
+            "input": {
+                "child": {"child_id": "chd_g1", "dob": "2023-06-01", "sex": "M"},
+                "thr": [
+                    {"period": "2026-08", "collected": False, "miss_reason": "FAMILY_ABSENT"},
+                    {"period": "2026-09", "collected": True, "collected_on": "2026-09-20"},
+                    {"period": "2026-10", "collected": False, "miss_reason": "FAMILY_ABSENT"},
+                ],
+                "asof": "2026-10-15",
+            },
+            "expected": {"has_silent_dropoff": False, "tier": "GREEN"},
+        },
+        {
+            "id": "three_absences_in_latest_five_open_records",
+            "input": {
+                "child": {"child_id": "chd_g1", "dob": "2023-06-01", "sex": "M"},
+                "attendance": [
+                    {"date": f"2026-10-{day:02d}", "present": day in (10, 14)}
+                    for day in (10, 11, 12, 13, 14, 15)
+                ],
+                "centreDays": [{"date": "2026-10-12", "open": False}],
+                "asof": "2026-10-15",
+            },
+            "expected": {"has_hcm_dropoff": True, "tier": "YELLOW"},
+        },
     ]
 
 

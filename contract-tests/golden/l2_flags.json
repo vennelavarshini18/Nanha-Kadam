@@ -219,5 +219,148 @@
       "has_hcm_dropoff": false,
       "tier": "GREEN"
     }
+  },
+  {
+    "id": "future_ration_misses_do_not_change_historical_risk",
+    "input": {
+      "child": {
+        "child_id": "chd_g1",
+        "dob": "2023-06-01",
+        "sex": "M"
+      },
+      "thr": [
+        {
+          "period": "2026-10",
+          "collected": false,
+          "miss_reason": "FAMILY_ABSENT"
+        },
+        {
+          "period": "2026-11",
+          "collected": false,
+          "miss_reason": "FAMILY_ABSENT"
+        },
+        {
+          "period": "2026-12",
+          "collected": false,
+          "miss_reason": "FAMILY_ABSENT"
+        }
+      ],
+      "asof": "2026-10-15"
+    },
+    "expected": {
+      "has_silent_dropoff": false,
+      "tier": "GREEN"
+    }
+  },
+  {
+    "id": "two_family_misses_with_an_intervening_stockout",
+    "input": {
+      "child": {
+        "child_id": "chd_g1",
+        "dob": "2023-06-01",
+        "sex": "M"
+      },
+      "thr": [
+        {
+          "period": "2026-08",
+          "collected": false,
+          "miss_reason": "FAMILY_ABSENT"
+        },
+        {
+          "period": "2026-09",
+          "collected": false,
+          "miss_reason": "STOCKOUT"
+        },
+        {
+          "period": "2026-10",
+          "collected": false,
+          "miss_reason": "FAMILY_ABSENT"
+        }
+      ],
+      "asof": "2026-10-15"
+    },
+    "expected": {
+      "has_silent_dropoff": true,
+      "tier": "YELLOW"
+    }
+  },
+  {
+    "id": "completed_pickup_resets_family_missed_pickups",
+    "input": {
+      "child": {
+        "child_id": "chd_g1",
+        "dob": "2023-06-01",
+        "sex": "M"
+      },
+      "thr": [
+        {
+          "period": "2026-08",
+          "collected": false,
+          "miss_reason": "FAMILY_ABSENT"
+        },
+        {
+          "period": "2026-09",
+          "collected": true,
+          "collected_on": "2026-09-20"
+        },
+        {
+          "period": "2026-10",
+          "collected": false,
+          "miss_reason": "FAMILY_ABSENT"
+        }
+      ],
+      "asof": "2026-10-15"
+    },
+    "expected": {
+      "has_silent_dropoff": false,
+      "tier": "GREEN"
+    }
+  },
+  {
+    "id": "three_absences_in_latest_five_open_records",
+    "input": {
+      "child": {
+        "child_id": "chd_g1",
+        "dob": "2023-06-01",
+        "sex": "M"
+      },
+      "attendance": [
+        {
+          "date": "2026-10-10",
+          "present": true
+        },
+        {
+          "date": "2026-10-11",
+          "present": false
+        },
+        {
+          "date": "2026-10-12",
+          "present": false
+        },
+        {
+          "date": "2026-10-13",
+          "present": false
+        },
+        {
+          "date": "2026-10-14",
+          "present": true
+        },
+        {
+          "date": "2026-10-15",
+          "present": false
+        }
+      ],
+      "centreDays": [
+        {
+          "date": "2026-10-12",
+          "open": false
+        }
+      ],
+      "asof": "2026-10-15"
+    },
+    "expected": {
+      "has_hcm_dropoff": true,
+      "tier": "YELLOW"
+    }
   }
 ]

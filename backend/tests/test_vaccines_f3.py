@@ -29,8 +29,9 @@ def test_vaccine_status_all_states_and_boundaries() -> None:
         "window_end_days": 69,
     }
 
-    # GIVEN always wins when given_on is present
+    # An administration counts on its date and in later snapshots.
     assert vaccine_status(dob, dose, given_on=date(2026, 2, 15), asof=date(2026, 10, 1)) == "GIVEN"
+    assert vaccine_status(dob, dose, given_on=date(2026, 2, 15), asof=date(2026, 2, 14)) == "DUE"
 
     # UNKNOWN for lost card or missing DOB
     assert vaccine_status(dob, dose, source="UNKNOWN", asof=date(2026, 3, 1)) == "UNKNOWN"

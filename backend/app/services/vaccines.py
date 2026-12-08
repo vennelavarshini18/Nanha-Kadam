@@ -33,8 +33,10 @@ def vaccine_status(
     grace_days: int = DEFAULT_GRACE_DAYS,
 ) -> str:
     """Pure, deterministic classification of a single UIP vaccine dose."""
-    if given_on is not None:
+    if given_on is not None and (asof is None or given_on <= asof):
         return ImmunisationStatus.GIVEN.value
+    if given_on is not None:
+        source = None
     if source == "UNKNOWN":
         return ImmunisationStatus.UNKNOWN.value
     if dob is None or asof is None:
@@ -63,9 +65,11 @@ def evaluate_child_schedule(
 ) -> list[dict[str, Any]]:
     """Evaluate full UIP schedule for a child, merging recorded immunisation events."""
     schedule = load_uip_schedule()
-    by_code: dict[str, Immunisation] = {
-        r.vaccine: r for r in records if r.deleted_at is None
-    }
+    by_code: dict[str, Immunisation] = {}
+    for record in records:
+        given_at = record.given or (record.due if record.status == ImmunisationStatus.GIVEN.value else None)
+        if record.deleted_at is None and (given_at is None or given_at <= asof):
+            by_code[record.vaccine] = record
     seen_codes: set[str] = set()
     items: list[dict[str, Any]] = []
 

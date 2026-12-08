@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 
+import json
 import math
 import sys
 import uuid
@@ -50,6 +51,10 @@ from app.services.features import is_feature_enabled
 from app.services.forecast import compute_z_forecast
 from app.services.thresholds import load_thresholds
 from app.services.vaccines import evaluate_child_schedule
+
+_ATTENDANCE_RATION_RULES = json.loads(
+    (PROJECT_ROOT / "config" / "attendance_ration_rules.json").read_text(encoding="utf-8")
+)
 
 _TIER_RANK: dict[str, int] = {
     Tier.GREEN.value: 0,
@@ -165,18 +170,26 @@ def compute_child_risk_objects(
 
     # Silent Drop-Off: consecutive non-STOCKOUT THR misses
     thr_streak = 0
-    for tr in thr_rows:
+    period_asof = asof.strftime("%Y-%m")
+    for tr in sorted(thr_rows, key=lambda row: row.period):
+        if tr.period > period_asof or (tr.collected_on is not None and tr.collected_on > asof):
+            continue
         if tr.collected:
             thr_streak = 0
-        elif tr.miss_reason != "STOCKOUT":
+        elif tr.miss_reason and tr.miss_reason != "STOCKOUT":
             thr_streak += 1
-    silent_dropoff = thr_streak >= 2
+    silent_dropoff = thr_streak >= _ATTENDANCE_RATION_RULES["thr_min_family_misses"]
 
     # HCM Drop-Off: only open centre days count!
-    open_att = [a for a in att_rows if a.date not in closed_dates]
+    open_att = [a for a in att_rows if a.date <= asof and a.date not in closed_dates]
     open_att.sort(key=lambda a: a.date, reverse=True)
-    hcm_absent_recent = sum(1 for a in open_att[:5] if not a.present)
-    hcm_dropoff = age_months >= 36 and len(open_att) >= 3 and hcm_absent_recent >= 3
+    hcm_absent_recent = sum(
+        1 for a in open_att[:_ATTENDANCE_RATION_RULES["hcm_open_record_window"]] if a.present is False
+    )
+    hcm_dropoff = (
+        age_months >= _ATTENDANCE_RATION_RULES["hcm_min_age_months"]
+        and hcm_absent_recent >= _ATTENDANCE_RATION_RULES["hcm_min_absences"]
+    )
 
     if vaccines_enabled is None:
         vaccines_enabled = is_feature_enabled("vaccines", default=True)
@@ -369,7 +382,7 @@ def evaluate_child_risk(
     )
     thr_rows = (
         db.query(Thr)
-        .filter(Thr.child_id == child_id)
+        .filter(Thr.child_id == child_id, Thr.period <= asof.strftime("%Y-%m"))
         .order_by(Thr.period.asc())
         .all()
     )
@@ -387,7 +400,6 @@ def evaluate_child_risk(
             Attendance.date <= asof,
         )
         .order_by(Attendance.date.desc())
-        .limit(10)
         .all()
     )
     vaccines_enabled = is_feature_enabled("vaccines", default=True)

@@ -154,6 +154,7 @@ def test_all_seven_golden_contracts_match_python() -> None:
                         ward_id="ward_3",
                         entitled=True,
                         collected=t.get("collected", False),
+                        collected_on=date.fromisoformat(t["collected_on"]) if t.get("collected_on") else None,
                         miss_reason=t.get("miss_reason"),
                     )
                     for t in inp.get("thr", [])

@@ -1,4 +1,5 @@
 import actionLibrary from "../../../content/action_library.json" with { type: "json" };
+import attendanceRationRules from "../../../config/attendance_ration_rules.json" with { type: "json" };
 import reasonTemplates from "../../../content/reason_templates.json" with { type: "json" };
 import voiceFindings from "../../../content/voice_findings.json" with { type: "json" };
 import compactModel from "../../../ml/compact_model.json" with { type: "json" };
@@ -606,9 +607,14 @@ export function evaluateChildRisk({
     if (t.period && String(t.period).slice(0, 7) > asofMonth) return false;
     return true;
   });
-  const familyThrMisses = thrFiltered.filter(
-    (t) => t.collected === false && t.miss_reason && t.miss_reason !== "STOCKOUT",
-  );
+  let familyThrMissStreak = 0;
+  for (const row of thrFiltered.sort((a, b) => String(a.period).localeCompare(String(b.period)))) {
+    if (row.collected) {
+      familyThrMissStreak = 0;
+    } else if (row.collected === false && row.miss_reason && row.miss_reason !== "STOCKOUT") {
+      familyThrMissStreak += 1;
+    }
+  }
 
   const illFiltered = (illness || []).filter((i) => {
     if (i.deleted_at) return false;
@@ -631,7 +637,7 @@ export function evaluateChildRisk({
         graceDays: THRESHOLDS.vaccine.grace_days,
       }).filter((im) => im.status === "OVERDUE").length
     : 0;
-  if (familyThrMisses.length >= 1 && (recentIllness || overdueVaccCount > 0)) {
+  if (familyThrMissStreak >= attendanceRationRules.thr_min_family_misses) {
     l2Flags.push("SILENT_DROPOFF");
   }
   if (vaccinesEnabled && overdueVaccCount > 0) {
@@ -657,7 +663,11 @@ export function evaluateChildRisk({
       : attFiltered;
   const recentAtt = openAtt.slice(0, 10);
   const absentCount = recentAtt.filter((a) => a.present === false).length;
-  if (ageMonths >= 36 && absentCount >= 4) {
+  const hcmAbsences = openAtt.slice(0, attendanceRationRules.hcm_open_record_window)
+    .filter((row) => row.present === false).length;
+  const ageAtReviewMonths = child.dob ? ageDaysFromDob(child.dob, asofStr) / 30.4375 : ageMonths;
+  if (ageAtReviewMonths >= attendanceRationRules.hcm_min_age_months
+    && hcmAbsences >= attendanceRationRules.hcm_min_absences) {
     l2Flags.push("HCM_DROPOFF");
   }
 
@@ -686,7 +696,7 @@ export function evaluateChildRisk({
             ? Number((latest.z_wfh - prev.z_wfh).toFixed(3))
             : null,
         flatline_2m: l2Flags.includes("FLATLINE") ? 1 : 0,
-        thr_missed_streak_family: familyThrMisses.length,
+        thr_missed_streak_family: familyThrMissStreak,
         hcm_attendance_rate: recentAtt.length > 0 ? (recentAtt.length - absentCount) / recentAtt.length : 1,
         hcm_missed_streak: absentCount,
         diarrhoea_14d: illFiltered.some((i) => i.type === "DIARRHOEA") ? 1 : 0,
@@ -758,12 +768,12 @@ export function evaluateChildRisk({
       reasonEn = `Weight has flatlined across the last 2 weighings (${prev.weight_kg} → ${latest.weight_kg} kg).`;
     } else if (l2Flags.includes("SILENT_DROPOFF")) {
       trigger = "SILENT_DROPOFF";
-      reasonHi = "परिवार ने पोषाहार (THR) नहीं लिया और हाल में बीमारी/टीका छूटा है।";
-      reasonEn = "Family missed THR along with recent illness or overdue vaccination.";
+      reasonHi = "परिवार ने पिछले दो पोषाहार (THR) वितरण नहीं लिए।";
+      reasonEn = "The family missed two take-home ration pickups.";
     } else if (l2Flags.includes("HCM_DROPOFF")) {
       trigger = "HCM_DROPOFF";
-      reasonHi = "बच्चा केंद्र से लगातार 4+ दिन अनुपस्थित रहा है (गर्म भोजन छूटा)।";
-      reasonEn = "Child has been absent from the centre for 4+ days (missed hot cooked meals).";
+      reasonHi = "पिछले पाँच खुले केंद्र दिनों में बच्चे की कम से कम तीन अनुपस्थितियाँ दर्ज हैं।";
+      reasonEn = "The child missed at least three of the last five recorded days the centre was open.";
     } else if (l2Flags.includes("MISSED_VACCINE")) {
       trigger = "MISSED_VACCINE";
       reasonHi = "टीकाकरण समय से बकाया है।";

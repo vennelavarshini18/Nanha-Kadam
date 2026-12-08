@@ -114,7 +114,11 @@ def compute_derived_tables(db: Session, asof: date) -> dict[str, int]:
         att_by.setdefault(a.child_id, []).append(a)
 
     overdue_by: dict[str, int] = {}
-    for imm in db.query(Immunisation).filter(Immunisation.deleted_at.is_(None), Immunisation.status == "OVERDUE").all():
+    for imm in db.query(Immunisation).filter(
+        Immunisation.deleted_at.is_(None), Immunisation.status == "OVERDUE",
+        (Immunisation.due <= asof) | Immunisation.due.is_(None),
+        (Immunisation.given <= asof) | Immunisation.given.is_(None),
+    ).all():
         overdue_by[imm.child_id] = overdue_by.get(imm.child_id, 0) + 1
 
     ill_by: dict[str, list[Illness]] = {}

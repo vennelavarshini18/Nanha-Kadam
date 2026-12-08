@@ -82,6 +82,7 @@ test("vaccineStatus classifies UPCOMING, DUE, OVERDUE, UNKNOWN, and GIVEN around
   assert.equal(vaccineStatus({ dob, dose, asof: "2026-03-26" }), "OVERDUE");
   assert.equal(vaccineStatus({ dob, dose, source: "UNKNOWN", asof: "2026-03-26" }), "UNKNOWN");
   assert.equal(vaccineStatus({ dob, dose, givenOn: "2026-02-15", asof: "2026-03-26" }), "GIVEN");
+  assert.equal(vaccineStatus({ dob, dose, givenOn: "2026-03-30", asof: "2026-03-26" }), "OVERDUE");
 });
 
 test("evaluateChildSchedule matches underscore and alias seed vaccine codes against UIP schedule", () => {

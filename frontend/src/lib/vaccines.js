@@ -46,8 +46,8 @@ export function vaccineStatus({
   asof = null,
   graceDays = DEFAULT_GRACE_DAYS,
 }) {
-  if (givenOn) return "GIVEN";
-  if (source === "UNKNOWN") return "UNKNOWN";
+  if (givenOn && (!asof || String(givenOn).slice(0, 10) <= String(asof).slice(0, 10))) return "GIVEN";
+  if (!givenOn && source === "UNKNOWN") return "UNKNOWN";
   if (!dob || !asof || !dose) return "UNKNOWN";
 
   const startDays = dose.window_start_days ?? dose.due_days;
@@ -71,8 +71,11 @@ export function evaluateChildSchedule({
   graceDays = DEFAULT_GRACE_DAYS,
 }) {
   const byCode = new Map();
+  const asofDate = String(asof).slice(0, 10);
   for (const r of records) {
     if (r.deleted_at) continue;
+    const givenAt = r.given || (r.status === "GIVEN" ? r.due : null);
+    if (givenAt && String(givenAt).slice(0, 10) > asofDate) continue;
     const norm = normalizeDoseCode(r.vaccine);
     if (!norm) continue;
     const prev = byCode.get(norm);

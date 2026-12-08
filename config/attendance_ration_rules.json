@@ -1,0 +1,6 @@
+{
+  "hcm_min_age_months": 36,
+  "hcm_open_record_window": 5,
+  "hcm_min_absences": 3,
+  "thr_min_family_misses": 2
+}
