@@ -73,6 +73,12 @@ test("Poochhiye offline KB retrieves grounded MoHFW snippets and refuses out-of-
   assert.equal(ors.refused, false);
   assert.ok(ors.citations.some((c) => /दस्त|ORS|जिंक/i.test(`${c.title_hi} ${c.content_hi}`)));
 
+  for (const question of ["What to feed at 3 months?", "व्हाट टू फीड एट 3 मंथ्स"]) {
+    const feeding = searchOfflineKb(question);
+    assert.equal(feeding.citations[0].chunk_id, "KB_15_IYCF_EBF");
+    assert.match(feeding.answer_en, /breast milk/);
+  }
+
   const outOfScope = searchOfflineKb("cricket match score today ind vs aus");
   assert.equal(outOfScope.refused, true);
   assert.equal(outOfScope.grounded, false);

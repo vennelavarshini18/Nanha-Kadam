@@ -3,9 +3,12 @@ import { apiUrl, getAuthToken } from "./syncClient.js";
 import { getThreshold, THRESHOLDS } from "./thresholds.js";
 
 export const POOCHHIYE_REFUSAL_HI =
-  "यह जानकारी मेरी गाइडबुक में नहीं है। कृपया ANM दीदी या नजदीकी PHC से सलाह लें।";
+  "गाइडबुक में जवाब नहीं मिला। सामान्य AI जवाब के लिए इंटरनेट से जुड़ें।";
 export const POOCHHIYE_REFUSAL_EN =
-  "This information is not in my guidebook. Please consult ANM Didi or your nearest PHC.";
+  "No guidebook match was found. Connect to the internet for general AI answers.";
+
+const EARLY_FEEDING_QUESTION =
+  /^(?:what to feed at|व्हाट टू फीड एट|व्हाट टु फीड एट)\s+[0-5०-५]\s+(?:months?|मंथ्स|मंथ|महीने)[?।.]*$/iu;
 
 const SYNONYM_GROUPS = [
   ["sam", "गंभीर", "कुपोषण", "severe", "wfh", "whz", "-3"],
@@ -37,7 +40,7 @@ function expandQueryTokens(tokens) {
 export function tokenizeHindiEnglish(text = "") {
   const cleaned = String(text)
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}._-]+/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}._-]+/gu, " ")
     .trim();
   if (!cleaned) return new Set();
   const stopWords = new Set(["क्या", "कैसे", "कब", "को", "में", "से", "है", "हैं", "और", "का", "की", "के", "what", "how", "when", "the", "is", "are", "for", "and", "to", "in"]);
@@ -52,6 +55,8 @@ export function tokenizeHindiEnglish(text = "") {
 export function searchOfflineKb(question = "", snippets = guidelineKb, opts = {}) {
   const gate = Number(opts.similarityGate ?? getThreshold("poochhiye", "similarity_gate", THRESHOLDS.poochhiye.similarity_gate));
   const maxSnippets = Number(opts.maxSnippets ?? getThreshold("poochhiye", "max_snippets", THRESHOLDS.poochhiye.max_snippets));
+  const earlyFeeding = EARLY_FEEDING_QUESTION.test(question.trim().replace(/\s+/g, " "));
+  const earlyFeedingSnippet = earlyFeeding && guidelineKb.find(({ chunk_id }) => chunk_id === "KB_15_IYCF_EBF");
   const rawTokens = tokenizeHindiEnglish(question);
   if (rawTokens.size === 0) {
     return {
@@ -65,9 +70,9 @@ export function searchOfflineKb(question = "", snippets = guidelineKb, opts = {}
   }
 
   const qExpanded = expandQueryTokens(rawTokens);
-  const scored = [];
+  const scored = earlyFeedingSnippet ? [{ ...earlyFeedingSnippet, score: 1 }] : [];
 
-  for (const row of snippets || []) {
+  for (const row of earlyFeedingSnippet ? [] : snippets || []) {
     const snippetText = `${row.topic || ""} ${row.title_hi || ""} ${row.content_hi || ""} ${row.age_band || ""}`;
     const docTokens = tokenizeHindiEnglish(snippetText);
     if (docTokens.size === 0) continue;
@@ -118,7 +123,7 @@ export function searchOfflineKb(question = "", snippets = guidelineKb, opts = {}
     refused: false,
     mode: "OFFLINE_KB",
     answer_hi: top[0].content_hi,
-    answer_en: top[0].content_hi,
+    answer_en: top[0].content_en || top[0].content_hi,
     citations: top,
   };
 }
@@ -150,9 +155,9 @@ export async function askPoochhiye({ question, session = null, snippets = guidel
       if (res.ok) {
         const data = await res.json();
         return {
-          grounded: !data.refused,
+          grounded: Boolean(data.grounded),
           refused: Boolean(data.refused),
-          mode: "ONLINE_RAG",
+          mode: data.mode,
           answer_hi: data.answer_hi || POOCHHIYE_REFUSAL_HI,
           answer_en: data.answer_en || data.answer_hi || POOCHHIYE_REFUSAL_EN,
           citations: data.citations || [],

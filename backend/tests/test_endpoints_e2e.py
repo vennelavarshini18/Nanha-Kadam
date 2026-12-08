@@ -630,6 +630,35 @@ def test_impact_poochhiye_counselling_plays_and_audio_manifest(
     assert qa_refuse["grounded"] is False
     assert qa_refuse["citations"] == []
 
+    question = "व्हाट टू फीड एट 3 मंथ्स"
+    qa_feeding = client.post(
+        "/api/v1/qa/poochhiye", headers=aww_headers, json={"question": question}
+    ).json()
+    assert qa_feeding["grounded"] is True
+    assert qa_feeding["citations"][0]["chunk_id"] == "KB_15_IYCF_EBF"
+    assert "breast milk" in qa_feeding["answer_en"]
+
+    from app.services.llm_gateway import LLMResult
+
+    def answer_general(task, prompt, schema, validate):
+        assert "What is photosynthesis?" in prompt
+        answer = validate({
+            "answer_hi": "पौधे सूर्य के प्रकाश से अपना भोजन बनाते हैं।",
+            "answer_en": "Plants use sunlight to make sugars.",
+        })
+        return LLMResult(out=answer, provider="test", fallback_depth=0, latency_ms=1)
+
+    monkeypatch.setattr("app.services.llm_gateway.llm_json", answer_general)
+    general = client.post(
+        "/api/v1/qa/poochhiye",
+        headers=aww_headers,
+        json={"question": "What is photosynthesis?"},
+    ).json()
+    assert general["mode"] == "GENERAL_AI"
+    assert general["refused"] is False
+    assert general["grounded"] is False
+    assert general["citations"] == []
+
     monkeypatch.setenv("FEATURE_POOCHHIYE", "false")
     assert (
         client.post(

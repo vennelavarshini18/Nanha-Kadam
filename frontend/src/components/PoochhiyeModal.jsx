@@ -13,7 +13,7 @@ const SAMPLE_QUESTIONS = [
 ];
 
 export default function PoochhiyeModal({ open, session = null, onClose }) {
-  const { tr } = useLang();
+  const { lang, tr } = useLang();
   const [question, setQuestion] = useState("");
   const [snippets, setSnippets] = useState(guidelineKb);
   const [listening, setListening] = useState(false);
@@ -55,7 +55,7 @@ export default function PoochhiyeModal({ open, session = null, onClose }) {
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) return;
     const rec = new SpeechRec();
-    rec.lang = "hi-IN";
+    rec.lang = lang === "en" ? "en-IN" : "hi-IN";
     rec.interimResults = false;
     rec.maxAlternatives = 1;
     setListening(true);
@@ -73,13 +73,14 @@ export default function PoochhiyeModal({ open, session = null, onClose }) {
     if (typeof window === "undefined" || !("speechSynthesis" in window) || !text) return;
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "hi-IN";
+    utter.lang = lang === "en" && result.answer_en !== result.answer_hi ? "en-IN" : "hi-IN";
     utter.rate = 0.95;
     window.speechSynthesis.speak(utter);
   }
 
   const hasSpeechRec =
     typeof window !== "undefined" && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+  const answerText = result && tr(result.answer_hi, result.answer_en);
 
   return (
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="poochhiye-title">
@@ -87,7 +88,7 @@ export default function PoochhiyeModal({ open, session = null, onClose }) {
         <div className="row-between">
           <h2 id="poochhiye-title" style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
             <BookOpen size={20} color="var(--brand-primary)" aria-hidden="true" />
-            <span>{tr("पूछिए — पोषण गाइडबुक", "Poochhiye — Grounded Q&A")}</span>
+            <span>{tr("पूछिए", "Poochhiye")}</span>
           </h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label={tr("बंद करें", "Close")}>
             <X size={20} aria-hidden="true" />
@@ -96,8 +97,8 @@ export default function PoochhiyeModal({ open, session = null, onClose }) {
 
         <p className="muted">
           {tr(
-            "MoHFW व पोषण 2.0 दिशानिर्देशों पर आधारित सटीक उत्तर — बाहर के सवालों पर अनुमान नहीं लगाता।",
-            "Grounded strictly in MoHFW/Poshan 2.0 guidelines — refuses ungrounded clinical queries safely.",
+            "पोषण के सवालों के लिए गाइडबुक उपलब्ध है। दूसरे सवालों के लिए ऑनलाइन AI जवाब दे सकता है।",
+            "Ask about nutrition or get a general AI answer online.",
           )}
         </p>
 
@@ -129,7 +130,7 @@ export default function PoochhiyeModal({ open, session = null, onClose }) {
             style={{ flex: 1 }}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
-            placeholder={tr("अपना सवाल लिखें या बोलें...", "Ask an IYCF / nutrition question...")}
+            placeholder={tr("अपना सवाल लिखें या बोलें...", "Type or speak your question...")}
           />
           {hasSpeechRec && (
             <button
@@ -167,16 +168,16 @@ export default function PoochhiyeModal({ open, session = null, onClose }) {
                 {result.refused && <AlertCircle size={16} color="var(--tier-yellow)" aria-hidden="true" />}
                 <span>
                   {result.refused
-                    ? tr("दिशानिर्देश से बाहर", "Outside Guidebook")
-                    : result.mode === "ONLINE_RAG"
-                      ? tr("सत्यापित उत्तर (AI + KB)", "Grounded AI Answer")
-                      : tr("ऑफ़लाइन गाइडबुक उत्तर", "Offline Guidebook Snippet")}
+                    ? tr("जवाब उपलब्ध नहीं", "Answer unavailable")
+                    : result.mode === "GENERAL_AI"
+                      ? tr("सामान्य AI जवाब", "General AI Answer")
+                      : tr("गाइडबुक का जवाब", "Guidebook Answer")}
                 </span>
               </strong>
               <button
                 type="button"
                 className="text-link-btn"
-                onClick={() => speakAnswer(result.answer_hi)}
+                onClick={() => speakAnswer(answerText)}
                 style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}
               >
                 <Volume2 size={15} aria-hidden="true" />
@@ -185,7 +186,7 @@ export default function PoochhiyeModal({ open, session = null, onClose }) {
             </div>
 
             <p className="reason-text" style={{ fontSize: "15px" }}>
-              {result.answer_hi}
+              {answerText}
             </p>
 
             {result.citations && result.citations.length > 0 && (

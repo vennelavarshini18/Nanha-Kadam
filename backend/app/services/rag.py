@@ -140,10 +140,16 @@ def get_grounded_action_advice(
 
 
 POOCHHIYE_REFUSAL_HI = (
-    "यह जानकारी मेरी गाइडबुक में नहीं है। कृपया ANM दीदी या नजदीकी PHC से सलाह लें।"
+    "गाइडबुक में जवाब नहीं मिला। सामान्य AI जवाब अभी उपलब्ध नहीं है।"
 )
 POOCHHIYE_REFUSAL_EN = (
-    "This information is not in my guidebook. Please consult ANM Didi or your nearest PHC."
+    "No guidebook match was found. General AI answers are currently unavailable."
+)
+
+_EARLY_FEEDING_QUESTION = re.compile(
+    r"(?:what to feed at|व्हाट टू फीड एट|व्हाट टु फीड एट)\s+[0-5०-५]\s+"
+    r"(?:months?|मंथ्स|मंथ|महीने)[?।.]*",
+    re.IGNORECASE,
 )
 
 _POOCHHIYE_SYNONYMS: tuple[tuple[str, ...], ...] = (
@@ -191,7 +197,7 @@ def answer_poochhiye(
     similarity_gate: Optional[float] = None,
     max_snippets: Optional[int] = None,
 ) -> dict[str, Any]:
-    """Answer AWW guidance questions from guideline_kb.json with strict refusal gate."""
+    """Prefer guideline citations and use general AI when retrieval finds no match."""
     from app.services.llm_gateway import llm_json
     from app.services.thresholds import load_thresholds
 
@@ -201,24 +207,16 @@ def answer_poochhiye(
 
     q_clean = (question or "").strip()
     raw_tokens = _poochhiye_tokens(q_clean)
-    if not raw_tokens:
-        return {
-            "refused": True,
-            "grounded": False,
-            "mode": "REFUSED",
-            "answer_hi": POOCHHIYE_REFUSAL_HI,
-            "answer_en": POOCHHIYE_REFUSAL_EN,
-            "similarity_score": 0.0,
-            "citations": [],
-            "provider_used": None,
-        }
+    early_feeding = bool(_EARLY_FEEDING_QUESTION.fullmatch(" ".join(q_clean.split())))
 
     q_expanded = _expand_poochhiye_tokens(raw_tokens)
     kb = _load_kb()
     scored: list[tuple[float, dict[str, Any]]] = []
     best_seen = 0.0
 
-    for chunk in kb:
+    for chunk in kb if raw_tokens else []:
+        if early_feeding and chunk["chunk_id"] != "KB_15_IYCF_EBF":
+            continue
         text_blob = " ".join(
             [
                 str(chunk.get("topic", "")),
@@ -240,13 +238,15 @@ def answer_poochhiye(
             for tok in q_expanded
             if tok in doc_tokens or any(dt in tok or tok in dt for dt in doc_tokens)
         )
-        if exact_hits == 0 and syn_hits == 0:
+        if not early_feeding and exact_hits == 0 and syn_hits == 0:
             continue
 
         direct_ratio = exact_hits / max(1, len(raw_tokens))
         syn_ratio = syn_hits / max(2.0, min(len(raw_tokens) * 2.5, 6.0))
         score = round(min(1.0, direct_ratio * 0.72 + syn_ratio * 0.48), 4)
         score = round(min(1.0, score + (0.04 if age_band and _age_band_matches(str(chunk.get("age_band", "")), age_band) >= 3.0 else 0.0)), 4)
+        if early_feeding:
+            score = 1.0
         best_seen = max(best_seen, score)
         if score >= gate:
             scored.append(
@@ -258,6 +258,7 @@ def answer_poochhiye(
                         "age_band": str(chunk.get("age_band", "")),
                         "title_hi": str(chunk.get("title_hi", "")),
                         "content_hi": str(chunk.get("content_hi", "")),
+                        "content_en": chunk.get("content_en"),
                         "source": str(chunk.get("source", "")),
                         "score": score,
                     },
@@ -266,19 +267,7 @@ def answer_poochhiye(
 
     scored.sort(key=lambda item: (-item[0], item[1]["chunk_id"]))
     citations = [item[1] for item in scored[: max(1, limit)]]
-    if not citations:
-        return {
-            "refused": True,
-            "grounded": False,
-            "mode": "REFUSED",
-            "answer_hi": POOCHHIYE_REFUSAL_HI,
-            "answer_en": POOCHHIYE_REFUSAL_EN,
-            "similarity_score": best_seen,
-            "citations": [],
-            "provider_used": None,
-        }
-
-    top_score = float(citations[0]["score"])
+    top_score = float(citations[0]["score"]) if citations else best_seen
     context_lines = "\n".join(
         f"[{c['chunk_id']}] {c['title_hi']}: {c['content_hi']} (Source: {c['source']})"
         for c in citations
@@ -291,6 +280,16 @@ def answer_poochhiye(
         f"KB Snippets:\n{context_lines}\n\n"
         'Return strict JSON: {"answer_hi": "...", "answer_en": "..."}'
     )
+    if not citations:
+        prompt = (
+            "Answer the question briefly in simple Hindi and English. "
+            "Interpret Hindi, English, Hinglish and English words transcribed in Devanagari. "
+            "Ask a focused clarifying question when needed. For health topics, give general education, "
+            "avoid individualized diagnosis, treatment or dosing, and direct urgent concerns to appropriate care. "
+            "If you are unsure, say so. Do not invent sources or claim to have consulted the app guidebook.\n"
+            f"Question: {json.dumps(q_clean, ensure_ascii=False)}\n"
+            'Return strict JSON: {"answer_hi": "...", "answer_en": "..."}'
+        )
     schema = {
         "type": "object",
         "required": ["answer_hi"],
@@ -306,12 +305,12 @@ def answer_poochhiye(
             "answer_en": str(raw.get("answer_en") or ans_hi).strip(),
         }
 
-    llm_res = llm_json("poochhiye_qa", prompt, schema, _validate)
+    llm_res = llm_json("poochhiye_qa", prompt, schema, _validate) if q_clean and not (early_feeding and citations) else None
     if llm_res is not None:
         return {
             "refused": False,
-            "grounded": True,
-            "mode": "ONLINE_LLM_RAG",
+            "grounded": bool(citations),
+            "mode": "ONLINE_LLM_RAG" if citations else "GENERAL_AI",
             "answer_hi": llm_res.out["answer_hi"],
             "answer_en": llm_res.out["answer_en"],
             "similarity_score": top_score,
@@ -319,12 +318,24 @@ def answer_poochhiye(
             "provider_used": llm_res.provider,
         }
 
+    if not citations:
+        return {
+            "refused": True,
+            "grounded": False,
+            "mode": "REFUSED",
+            "answer_hi": POOCHHIYE_REFUSAL_HI,
+            "answer_en": POOCHHIYE_REFUSAL_EN,
+            "similarity_score": top_score,
+            "citations": [],
+            "provider_used": None,
+        }
+
     return {
         "refused": False,
         "grounded": True,
         "mode": "DETERMINISTIC_KB",
         "answer_hi": citations[0]["content_hi"],
-        "answer_en": citations[0]["content_hi"],
+        "answer_en": citations[0]["content_en"] or citations[0]["content_hi"],
         "similarity_score": top_score,
         "citations": citations,
         "provider_used": "deterministic",
