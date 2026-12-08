@@ -15,7 +15,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base, SyncMixin
+from app.db.base import Base, SyncMixin, utc_now
 
 
 class Village(Base):
@@ -166,6 +166,9 @@ class Measurement(SyncMixin, Base):
     date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     measured_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    received_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, index=True,
     )
     age_days: Mapped[int] = mapped_column(Integer, nullable=False)
     age_months: Mapped[Optional[float]] = mapped_column(Float, nullable=True)

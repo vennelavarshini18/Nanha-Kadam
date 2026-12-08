@@ -13,6 +13,7 @@ from typing import Optional, Any
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.responses import HTMLResponse
 from pydantic import ValidationError
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -221,7 +222,7 @@ def sync_push(
     conflicts: list[str] = []
     risk_dates: dict[str, date] = {}
     audited_measurements: set[str] = set()
-    measurement_write_times: dict[str, datetime] = {}
+    measurement_writes: dict[str, tuple[Measurement, datetime]] = {}
     new_measurement_ids: dict[str, set[str]] = {}
     # Older clients paired each measurement with optimistic action closures at the same timestamp.
     measurement_attempts = {
@@ -459,6 +460,8 @@ def sync_push(
                 ))
                 audited_measurements.add(measurement.meas_id)
 
+        if rec.table == "measurements":
+            data.pop("received_at", None)
         if existing is not None:
             for col in model_cls.__table__.columns:
                 if rec.table == "visits" and col.name in {"lat", "lng"}:
@@ -479,9 +482,9 @@ def sync_push(
         row.version = rec.version
         row.updated_at = incoming_ts
         row.deleted_at = _to_utc(rec.deleted_at) if rec.deleted_at else None
-        if rec.table == "measurements" and rec.deleted_at is None:
-            measurement_write_times[row.meas_id] = incoming_ts
-            if existing is None:
+        if rec.table == "measurements":
+            measurement_writes[row.meas_id] = (row, incoming_ts)
+            if existing is None and rec.deleted_at is None:
                 new_measurement_ids.setdefault(row.child_id, set()).add(row.meas_id)
         accepted += 1
         # Later records in the same batch may update this row or refer to its child.
@@ -499,12 +502,14 @@ def sync_push(
         evaluate_child_risk(
             db, child_id, asof, persist=True, remeasurement_ids=new_measurement_ids.get(child_id, ()),
         )
-        for row in db.dirty:
-            if isinstance(row, Measurement) and row.meas_id in measurement_write_times:
-                # Updating the derived tier must not change the accepted mutation's LWW identity.
-                row.updated_at = measurement_write_times[row.meas_id]
-                flag_modified(row, "updated_at")
         db.flush()
+    if measurement_writes:
+        received_at = datetime.now(timezone.utc)
+        for row, client_timestamp in measurement_writes.values():
+            row.received_at = received_at
+            # Derived changes and the receipt timestamp must preserve the upload's conflict metadata.
+            row.updated_at = client_timestamp
+            flag_modified(row, "updated_at")
     db.commit()
     return SyncPushResponse(
         accepted=accepted,
@@ -571,6 +576,7 @@ def sync_pull(
 ) -> SyncPullResponse:
     records: list[SyncRecord] = []
     since_utc = _to_utc(since) if since else None
+    server_ts = _sync_pull_watermark(db)
     check_session_ids: list[str] = []
     for table_name, (model_cls, _) in _SYNC_MODEL_MAP.items():
         if table_name == "vhsnd_session":
@@ -578,7 +584,8 @@ def sync_pull(
         q = _scoped_sync_query(db, model_cls, current_user)
         if since_utc is not None:
             change_time = (
-                model_cls.received_at if model_cls in {VhsndWeightCheck, FollowupEvent} else model_cls.updated_at
+                model_cls.received_at if model_cls in {Measurement, VhsndWeightCheck, FollowupEvent}
+                else model_cls.updated_at
             )
             q = q.filter(change_time > since_utc)
         rows = q.all()
@@ -596,8 +603,21 @@ def sync_pull(
     return SyncPullResponse(
         since=since,
         records=records,
-        server_ts=datetime.now(timezone.utc),
+        server_ts=server_ts,
     )
+
+
+def _sync_pull_watermark(db: Session) -> datetime:
+    # Wait for measurement writers already holding a write lock before advancing the cursor.
+    # Subsequent uploads stamp their rows after their first flush, so they cannot fall behind it.
+    dialect = db.get_bind().dialect.name
+    if dialect == "postgresql":
+        db.execute(text("LOCK TABLE measurements IN SHARE MODE"))
+    elif dialect == "sqlite":
+        db.execute(text("UPDATE measurements SET received_at = received_at WHERE 0"))
+    server_ts = datetime.now(timezone.utc)
+    db.commit()
+    return server_ts
 
 
 def _scoped_sync_query(db, model_cls, current_user):
@@ -987,6 +1007,7 @@ def create_measurement(
         )
     )
     evaluate_child_risk(db, child.child_id, payload.date, persist=True, remeasurement_ids=(meas.meas_id,))
+    meas.received_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(meas)
 
