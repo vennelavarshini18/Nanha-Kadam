@@ -20,6 +20,7 @@ export default function SyncPanel({
   open,
   isOnline,
   pendingCount,
+  conflictCount = 0,
   lastSyncAt,
   syncing,
   syncMessage,
@@ -50,14 +51,24 @@ export default function SyncPanel({
                 ? `${pendingCount} ${t("statusPending")}`
                 : authRequired
                   ? tr("सिंक के लिए लॉगिन करें", "Sign in to sync")
-                  : t("statusSafe")}
+                  : conflictCount
+                    ? tr("समीक्षा ज़रूरी है", "Needs review")
+                    : t("statusSafe")}
           </p>
           <p className="muted">
             <strong>{tr("आखिरी सिंक:", "Last sync:")}</strong> {formatIst(lastSyncAt, lang)}
           </p>
-          <p className="muted">
-            {pendingCount > 0 ? t("syncPanelPending") : t("syncPanelEmpty")}
-          </p>
+          {conflictCount > 0 && (
+            <p className="muted" role="status">
+              {tr(
+                `${conflictCount} रिकॉर्ड इस डिवाइस पर सहेजे हैं। सर्वर ने इन्हें स्वीकार नहीं किया।`,
+                `${conflictCount} records are saved on this device and need review. You can retry them here.`,
+              )}
+            </p>
+          )}
+          {(pendingCount > 0 || !conflictCount) && (
+            <p className="muted">{pendingCount > 0 ? t("syncPanelPending") : t("syncPanelEmpty")}</p>
+          )}
           {syncMessage && (
             <p className="muted" style={{ color: "var(--brand-primary)", fontWeight: 600 }}>
               {syncMessage}
@@ -85,7 +96,9 @@ export default function SyncPanel({
               : isOnline
                 ? authRequired
                   ? tr("सिंक के लिए लॉगिन करें", "Sign in to sync")
-                  : tr("अभी सिंक करें", "Sync Now")
+                  : conflictCount
+                    ? tr("सिंक फिर से कोशिश करें", "Retry sync")
+                    : tr("अभी सिंक करें", "Sync Now")
                 : tr("इंटरनेट की प्रतीक्षा में", "Waiting for internet")}
           </span>
         </button>

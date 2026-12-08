@@ -254,7 +254,7 @@ def sync_push(
     db: Session = Depends(get_db),
 ) -> SyncPushResponse:
     accepted = 0
-    conflicts: list[str] = []
+    rejected_indices: list[int] = []
     risk_dates: dict[str, date] = {}
     audited_measurements: set[str] = set()
     measurement_writes: dict[str, tuple[Measurement, datetime]] = {}
@@ -268,25 +268,25 @@ def sync_push(
         and isinstance(record.payload.get("child_id"), str)
     }
 
-    for rec in payload.records:
+    for index, rec in enumerate(payload.records):
         if rec.table == "visit_followup_events":
             if accept_followup_event(db, current_user, rec):
                 accepted += 1
             else:
-                conflicts.append(rec.client_uuid)
+                rejected_indices.append(index)
             continue
 
         if rec.table == "followup_events":
             if accept_event(db, current_user, rec):
                 accepted += 1
             else:
-                conflicts.append(rec.client_uuid)
+                rejected_indices.append(index)
             continue
 
         if rec.table == "practice_case":
             case_id = str(rec.payload.get("case_id") or rec.payload.get("module") or "").strip()
             if case_id not in PRACTICE_CASE_IDS or current_user.role != Role.AWW.value:
-                conflicts.append(rec.client_uuid)
+                rejected_indices.append(index)
                 continue
             passed = bool(rec.payload.get("passed", False))
             target_uid = current_user.user_id
@@ -343,10 +343,10 @@ def sync_push(
             audio_id = str(rec.payload.get("audio_id") or rec.payload.get("script_id") or "").strip()
             child_row = db.get(Child, child_id) if child_id else None
             if not child_row or not audio_id:
-                conflicts.append(rec.client_uuid)
+                rejected_indices.append(index)
                 continue
             if current_user.role == Role.AWW.value and child_row.ward_id != current_user.ward_id:
-                conflicts.append(rec.client_uuid)
+                rejected_indices.append(index)
                 continue
             play_ts = _to_utc(rec.updated_at)
             raw_ts = rec.payload.get("ts")
@@ -378,7 +378,7 @@ def sync_push(
         # Enforce AWW ward boundary on pushed records if ward_id present
         rec_ward = rec.payload.get("ward_id")
         if current_user.role == "AWW" and rec_ward and rec_ward != current_user.ward_id:
-            conflicts.append(rec.client_uuid)
+            rejected_indices.append(index)
             continue
 
         existing = db.query(model_cls).filter(model_cls.client_uuid == rec.client_uuid).first()
@@ -401,13 +401,28 @@ def sync_push(
             ward_id and ward_id != current_user.ward_id
             for ward_id in (getattr(existing, "ward_id", None), getattr(child, "ward_id", None))
         ):
-            conflicts.append(rec.client_uuid)
+            rejected_indices.append(index)
             continue
         if child_id and rec.table != "children" and (child is None or child.deleted_at is not None):
-            conflicts.append(rec.client_uuid)
+            rejected_indices.append(index)
             continue
         if existing is not None and getattr(existing, "child_id", child_id) != child_id:
-            conflicts.append(rec.client_uuid)
+            rejected_indices.append(index)
+            continue
+        if (
+            rec.table == "supply_reports"
+            and rec.version == 1
+            and rec.deleted_at is None
+            and existing is not None
+            and existing.client_uuid == rec.client_uuid
+            and existing.deleted_at is None
+            and existing.reported_by == current_user.user_id
+            and all(getattr(existing, key) == data.get(key) for key in ("ward_id", "month", "kind", "note"))
+        ):
+            # Earlier clients submitted the report directly before uploading the same outbox entry.
+            if existing.report_id != data.get("report_id"):
+                existing.updated_at = datetime.now(timezone.utc)
+            accepted += 1
             continue
         if (
             rec.table == "actions"
@@ -421,7 +436,7 @@ def sync_push(
                     existing.updated_at = datetime.now(timezone.utc)
                 accepted += 1
             else:
-                conflicts.append(rec.client_uuid)
+                rejected_indices.append(index)
             continue
         if existing is not None:
             existing_ts = _to_utc(existing.updated_at)
@@ -437,13 +452,13 @@ def sync_push(
             if rec.version < existing.version or (
                 rec.version == existing.version and incoming_ts <= existing_ts
             ):
-                conflicts.append(rec.client_uuid)
+                rejected_indices.append(index)
                 continue
 
         if rec.table == "vhsnd_session" and "scale_label" in data:
             label = data["scale_label"]
             if label is not None and (not isinstance(label, str) or not label.strip() or len(label.strip()) > 32):
-                conflicts.append(rec.client_uuid)
+                rejected_indices.append(index)
                 continue
             data["scale_label"] = label.strip() if label is not None else None
             if existing is not None and data["scale_label"] != existing.scale_label:
@@ -451,25 +466,25 @@ def sync_push(
                     Measurement.session_id == existing.session_id,
                     Measurement.deleted_at.is_(None),
                 ).first():
-                    conflicts.append(rec.client_uuid)
+                    rejected_indices.append(index)
                     continue
 
         if rec.table == "vhsnd_weight_checks":
             data = _validated_weight_check(db, current_user, rec, existing)
             if data is None:
-                conflicts.append(rec.client_uuid)
+                rejected_indices.append(index)
                 continue
 
         if rec.table == "measurements" and rec.deleted_at is None:
             if child is None:
-                conflicts.append(rec.client_uuid)
+                rejected_indices.append(index)
                 continue
             if existing is not None:
                 data = {**{col.name: getattr(existing, col.name) for col in model_cls.__table__.columns}, **data}
             try:
                 measurement = MeasurementCreate.model_validate(data)
             except ValidationError:
-                conflicts.append(rec.client_uuid)
+                rejected_indices.append(index)
                 continue
             muac_band = measurement.muac_band.value if (
                 measurement.muac_band and is_feature_enabled("muac_band", default=False)
@@ -482,7 +497,7 @@ def sync_push(
                 weight, height, muac, incoming_ts, muac_band,
             )
             if l0.has_blocking:
-                conflicts.append(rec.client_uuid)
+                rejected_indices.append(index)
                 continue
             score = score_measurement_who(
                 weight, height, child.sex, measurement.age_days, measurement.meas_type.value,
@@ -508,6 +523,16 @@ def sync_push(
 
         if rec.table == "measurements":
             data.pop("received_at", None)
+        previous_referral_status = existing.status if rec.table == "referrals" and existing else None
+        if rec.table == "referrals" and rec.deleted_at is None:
+            next_status = data.get("status", previous_referral_status or ReferralStatus.GENERATED.value)
+            if not isinstance(next_status, str) or next_status not in {item.value for item in ReferralStatus} or (
+                next_status == ReferralStatus.SENT.value
+                and previous_referral_status != next_status
+                and data.get("sent_confirmed") is not True
+            ):
+                rejected_indices.append(index)
+                continue
         if existing is not None:
             for col in model_cls.__table__.columns:
                 if rec.table == "visits" and col.name in {"lat", "lng", "dist_m"}:
@@ -535,6 +560,8 @@ def sync_push(
         accepted += 1
         # Later records in the same batch may update this row or refer to its child.
         db.flush()
+        if rec.table == "referrals" and rec.deleted_at is None and row.status != previous_referral_status:
+            _record_referral_event(db, row, current_user, incoming_ts)
 
         if child is not None and rec.deleted_at is None and rec.table in {
             "measurements", "attendance", "illness", "immunisation",
@@ -559,7 +586,8 @@ def sync_push(
     db.commit()
     return SyncPushResponse(
         accepted=accepted,
-        conflicts=conflicts,
+        conflicts=[payload.records[index].client_uuid for index in rejected_indices],
+        rejected_indices=rejected_indices,
         server_ts=datetime.now(timezone.utc),
     )
 
@@ -1249,6 +1277,16 @@ def list_referrals(
     return [ReferralRead.model_validate(r) for r in rows]
 
 
+def _record_referral_event(db: Session, referral: Referral, actor: User, ts: datetime) -> None:
+    db.add(ReferralEvent(
+        event_id=f"rev_{uuid.uuid4().hex[:10]}",
+        ref_id=referral.ref_id,
+        ts=ts,
+        status=referral.status,
+        actor=actor.user_id,
+    ))
+
+
 @api_router.post(
     "/referral",
     response_model=ReferralRead,
@@ -1281,15 +1319,7 @@ def create_referral(
     )
     db.add(ref)
     db.flush()
-    db.add(
-        ReferralEvent(
-            event_id=f"rev_{uuid.uuid4().hex[:10]}",
-            ref_id=ref_id,
-            ts=now_utc,
-            status=payload.status.value,
-            actor=current_user.user_id,
-        )
-    )
+    _record_referral_event(db, ref, current_user, now_utc)
     db.commit()
     db.refresh(ref)
     return ReferralRead.model_validate(ref)
@@ -1325,15 +1355,7 @@ def update_referral_status(
 
     ref.version += 1
     ref.updated_at = now_utc
-    db.add(
-        ReferralEvent(
-            event_id=f"rev_{uuid.uuid4().hex[:10]}",
-            ref_id=ref.ref_id,
-            ts=now_utc,
-            status=payload.status.value,
-            actor=current_user.user_id,
-        )
-    )
+    _record_referral_event(db, ref, current_user, now_utc)
     db.commit()
     db.refresh(ref)
     return ReferralRead.model_validate(ref)

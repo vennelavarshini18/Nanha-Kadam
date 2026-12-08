@@ -674,25 +674,22 @@ export default function AwwHome({
 
   async function handleSubmitSupplyReport(e) {
     e.preventDefault();
-    if (readOnly) return;
+    if (readOnly || !session?.userId || !session.wardId) return;
     const nowIso = new Date().toISOString();
-    const monthStr = nowIso.slice(0, 7);
     const reportId = createId(ID_PREFIXES.supply_reports);
     const meta = buildSyncMeta({ updated_at: nowIso });
-    const wId = wardInfo?.ward_id || session?.wardId || "ward_3";
     const row = {
       report_id: reportId,
-      ward_id: wId,
-      month: monthStr,
+      ward_id: session.wardId,
+      month: asof.slice(0, 7),
       kind: supplyKind,
       note: supplyNote.trim() || null,
-      reported_by: session?.userId || `usr_aww_${String(wId).replace("ward_", "")}`,
+      reported_by: session.userId,
       reported_at: nowIso,
       status: "OPEN",
       ...meta,
     };
-    await db.supply_reports.put(row);
-    await db.sync_queue.put({
+    const outbox = {
       queue_id: createId(ID_PREFIXES.sync_queue),
       table: "supply_reports",
       record_id: reportId,
@@ -701,29 +698,21 @@ export default function AwwHome({
       created_at: nowIso,
       ...meta,
       payload: row,
-    });
-    if (typeof navigator !== "undefined" && navigator.onLine) {
-      try {
-        const token = await getAuthToken(session || { scope: "AWW", wardId: wId });
-        await fetch(apiUrl("/api/v1/supply/report"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({
-            ward_id: wId,
-            month: monthStr,
-            kind: supplyKind,
-            note: supplyNote.trim() || null,
-            client_uuid: row.client_uuid,
-          }),
-        });
-      } catch {
-        // Offline-first: queued in Dexie
-      }
+    };
+    try {
+      await db.transaction("rw", db.supply_reports, db.sync_queue, async () => {
+        await db.supply_reports.put(row);
+        await db.sync_queue.put(outbox);
+      });
+    } catch {
+      setSupplyStatusMsg(tr("राशन रिपोर्ट सहेजी नहीं जा सकी।", "Could not save the supply report."));
+      return;
     }
     setSupplyNote("");
     setSupplyOpen(false);
     setSupplyStatusMsg(tr("राशन रिपोर्ट सहेजी गई ✓", "Supply report saved ✓"));
     setTimeout(() => setSupplyStatusMsg(""), 3000);
+    await onRefresh();
   }
 
   // TODAY SCREEN ("आज")

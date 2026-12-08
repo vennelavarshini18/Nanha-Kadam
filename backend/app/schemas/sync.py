@@ -47,6 +47,7 @@ class SyncPushRequest(BaseModel):
 class SyncPushResponse(BaseModel):
     accepted: int = 0
     conflicts: list[str] = Field(default_factory=list)
+    rejected_indices: list[int] = Field(default_factory=list)
     server_ts: datetime
 
 

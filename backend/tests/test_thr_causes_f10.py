@@ -158,6 +158,30 @@ def test_supply_report_and_thr_causes_bottleneck(
     )
     assert r_rep2.json()["report_id"] == r_rep1.json()["report_id"]
 
+    # Older clients also queued the same report with a locally generated primary key.
+    cursor = thr_client.get("/api/v1/sync/pull", headers=sup_headers).json()["server_ts"]
+    legacy = thr_client.post(
+        "/api/v1/sync/push",
+        headers=aww3_headers,
+        json={
+            "device_id": "legacy-1",
+            "records": [{
+                "table": "supply_reports", "client_uuid": rep_uuid,
+                "updated_at": "2026-10-15T09:00:00Z",
+                "payload": {
+                    "report_id": "sup_local_legacy", "ward_id": "ward_3", "month": "2026-10",
+                    "kind": "STOCKOUT", "note": "Zero packets left",
+                },
+            }],
+        },
+    )
+    assert legacy.status_code == 200, legacy.text
+    assert legacy.json()["accepted"] == 1
+    assert legacy.json()["conflicts"] == []
+    delta = thr_client.get("/api/v1/sync/pull", headers=sup_headers, params={"since": cursor}).json()
+    reports = [record for record in delta["records"] if record["table"] == "supply_reports"]
+    assert [record["payload"]["report_id"] for record in reports] == [r_rep1.json()["report_id"]]
+
     # Supervisor causes & bottleneck check
     r_causes = thr_client.get("/api/v1/supervisor/thr/causes?period=2026-10", headers=sup_headers)
     assert r_causes.status_code == 200, r_causes.text

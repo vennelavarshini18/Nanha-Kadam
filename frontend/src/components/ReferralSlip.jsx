@@ -21,6 +21,7 @@ export default function ReferralSlip({
 
   const [status, setStatus] = useState(existingRef?.status || "GENERATED");
   const [copied, setCopied] = useState(false);
+  const [saveError, setSaveError] = useState(false);
 
   const today = new Date().toLocaleDateString(lang === "en" ? "en-IN" : "hi-IN", {
     day: "numeric",
@@ -63,43 +64,49 @@ export default function ReferralSlip({
 
   async function saveReferralStatus(nextStatus) {
     if (readOnly) return;
-    const nowIso = new Date().toISOString();
-    const meta = buildSyncMeta({
-      updated_at: nowIso,
-      version: (existingRef?.version ?? 0) + 1,
-      client_uuid: existingRef?.client_uuid,
-    });
+    setSaveError(false);
+    try {
+      const savedStatus = await db.transaction("rw", db.referrals, db.sync_queue, async () => {
+        const saved = await db.referrals.where("child_id").equals(child.child_id).filter((ref) => !ref.deleted_at).sortBy("created");
+        const current = saved.at(-1) || existingRef;
+        if (current && (nextStatus === "GENERATED" || current.status !== "GENERATED")) return current.status;
 
-    const refRow = {
-      ref_id: existingRef?.ref_id || createId(ID_PREFIXES.referrals),
-      child_id: child.child_id,
-      ward_id: child.ward_id,
-      facility_id: existingRef?.facility_id || "fac_nrc_01",
-      created: existingRef?.created || nowIso,
-      criteria: existingRef?.criteria || risk.trigger || "SAM_REFERRAL",
-      status: nextStatus,
-      admitted_on: existingRef?.admitted_on || null,
-      discharged_on: existingRef?.discharged_on || null,
-      ...meta,
-    };
-
-    const syncRow = {
-      queue_id: createId(ID_PREFIXES.sync_queue),
-      table: "referrals",
-      record_id: refRow.ref_id,
-      operation: "UPSERT",
-      status: "PENDING",
-      created_at: nowIso,
-      payload: refRow,
-      ...meta,
-    };
-
-    await db.transaction("rw", db.referrals, db.sync_queue, async () => {
-      await db.referrals.put(refRow);
-      await db.sync_queue.put(syncRow);
-    });
-    setStatus(nextStatus);
-    if (onSaved) await onSaved();
+        const nowIso = new Date().toISOString();
+        const meta = buildSyncMeta({
+          updated_at: nowIso,
+          version: (current?.version ?? 0) + 1,
+          client_uuid: current?.client_uuid,
+        });
+        const refRow = {
+          ref_id: current?.ref_id || createId(ID_PREFIXES.referrals),
+          child_id: child.child_id,
+          ward_id: child.ward_id,
+          facility_id: current?.facility_id || "fac_nrc_01",
+          created: current?.created || nowIso,
+          criteria: current?.criteria || risk.trigger || "SAM_REFERRAL",
+          status: nextStatus,
+          admitted_on: current?.admitted_on || null,
+          discharged_on: current?.discharged_on || null,
+          ...meta,
+        };
+        await db.referrals.put(refRow);
+        await db.sync_queue.put({
+          queue_id: createId(ID_PREFIXES.sync_queue),
+          table: "referrals",
+          record_id: refRow.ref_id,
+          operation: "UPSERT",
+          status: "PENDING",
+          created_at: nowIso,
+          payload: { ...refRow, sent_confirmed: nextStatus === "SENT" },
+          ...meta,
+        });
+        return nextStatus;
+      });
+      setStatus(savedStatus);
+      if (onSaved) await onSaved();
+    } catch {
+      setSaveError(true);
+    }
   }
 
   async function handleCopy() {
@@ -114,7 +121,7 @@ export default function ReferralSlip({
 
   function handlePrint() {
     if (!readOnly) {
-      saveReferralStatus(status === "GENERATED" ? "GENERATED" : status).catch(() => {});
+      saveReferralStatus("GENERATED");
     }
     window.print();
   }
@@ -189,7 +196,6 @@ export default function ReferralSlip({
           target="_blank"
           rel="noopener noreferrer"
           className="primary-btn"
-          onClick={() => saveReferralStatus("SENT")}
           style={{
             display: "flex",
             alignItems: "center",
@@ -201,6 +207,13 @@ export default function ReferralSlip({
           <MessageCircle size={18} aria-hidden="true" />
           <span>{tr("WhatsApp से भेजें (आशा / परिवार)", "Share via WhatsApp (ASHA / Family)")}</span>
         </a>
+
+        {!readOnly && status === "GENERATED" && (
+          <button type="button" className="secondary-btn" onClick={() => saveReferralStatus("SENT")}>
+            {tr("भेजने की पुष्टि करें", "Confirm referral was sent")}
+          </button>
+        )}
+        {saveError && <p role="alert">{tr("रेफरल सहेजा नहीं जा सका।", "Could not save the referral.")}</p>}
 
         <div className="row-between">
           <button

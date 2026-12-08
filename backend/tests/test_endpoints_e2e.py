@@ -15,6 +15,7 @@ from app.db.base import Base
 import app.models  # noqa: F401
 from app.main import app as fastapi_app
 from app.models.core import Action, Child, Facility, Household, Measurement, MeasurementAudit, User, Ward
+from app.models.hero import ReferralEvent
 from app.services.auth import get_db
 from app.services.seed_db import seed_database_from_village
 
@@ -333,6 +334,41 @@ def test_referral_lifecycle_and_hindi_slip(unit_client) -> None:
     assert "text/html" in r_slip.headers["content-type"]
     assert "पोषण पुनर्वास केंद्र (NRC)" in r_slip.text
     assert "SAM with oedema" in r_slip.text
+
+
+def test_referral_sync_requires_confirmation_and_records_history(unit_client) -> None:
+    client, sessions = unit_client
+    headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    generated = {
+        "table": "referrals", "client_uuid": str(uuid.uuid4()), "version": 1,
+        "updated_at": "2026-10-15T09:00:00Z",
+        "payload": {
+            "ref_id": "ref_sync_confirm", "child_id": "chd_e2e_2", "ward_id": "ward_3",
+            "facility_id": "fac_nrc_1", "created": "2026-10-15T09:00:00Z",
+            "criteria": "Test referral", "status": "GENERATED",
+        },
+    }
+    sent = {
+        **generated, "version": 2, "updated_at": "2026-10-15T10:00:00Z",
+        "payload": {**generated["payload"], "status": "SENT"},
+    }
+
+    def push(*records):
+        response = client.post(
+            "/api/v1/sync/push", headers=headers, json={"device_id": "test-device", "records": records},
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    assert push(generated, sent)["rejected_indices"] == [1]
+    sent["payload"]["sent_confirmed"] = True
+    assert push(sent)["accepted"] == 1
+    assert push(sent)["accepted"] == 1
+    with sessions() as db:
+        events = db.query(ReferralEvent).filter_by(ref_id="ref_sync_confirm").order_by(ReferralEvent.ts).all()
+        assert [(event.status, event.actor) for event in events] == [
+            ("GENERATED", "usr_aww_3"), ("SENT", "usr_aww_3"),
+        ]
 
 
 def test_demo_reset_endpoint_and_guard(monkeypatch: pytest.MonkeyPatch) -> None:

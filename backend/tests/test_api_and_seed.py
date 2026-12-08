@@ -267,6 +267,29 @@ def test_sync_push_lww_and_pull(test_client_and_session) -> None:
     )
     assert r2.status_code == 200
     assert cuuid in r2.json()["conflicts"]
+    assert r2.json()["rejected_indices"] == [0]
+
+    # Two changes for the same record can have different outcomes in one push.
+    mixed = client.post(
+        "/api/v1/sync/push",
+        headers=headers,
+        json={
+            "device_id": "dev_test_01",
+            "records": [
+                {
+                    "table": "asha_notes", "client_uuid": cuuid, "updated_at": t0, "version": 1,
+                    "payload": {"note_id": note_id, "child_id": cid},
+                },
+                {
+                    "table": "asha_notes", "client_uuid": cuuid, "updated_at": t1, "version": 3,
+                    "payload": {"note_id": note_id, "child_id": cid, "text_hi": "सुधारा गया नोट"},
+                },
+            ],
+        },
+    )
+    assert mixed.status_code == 200, mixed.text
+    assert mixed.json()["accepted"] == 1
+    assert mixed.json()["rejected_indices"] == [0]
 
     r_pull = client.get(
         "/api/v1/sync/pull",
