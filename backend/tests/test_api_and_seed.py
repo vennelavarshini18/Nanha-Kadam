@@ -17,6 +17,7 @@ from sqlalchemy.pool import StaticPool
 from app.db.base import Base
 import app.models  # noqa: F401
 from app.main import app as fastapi_app
+from app.models.hero import VoiceLog
 from app.services.auth import get_db
 from app.services.seed_db import seed_database_from_village
 
@@ -139,7 +140,8 @@ def test_voice_extract_hindi(test_client_and_session, monkeypatch) -> None:
     )
     assert r.status_code == 200, r.text
     data = r.json()
-    assert data["child_ref"] == "आरव"
+    assert data["child_ref"] == ""
+    assert data["notes_hi"] == ""
     assert data["weight_kg"] == 7.4
     assert data["len_ht_cm"] == 70.0
     assert data["muac_cm"] == 12.1
@@ -177,29 +179,51 @@ def test_voice_extract_negated_findings(
     assert ("oedema" in data["unclear_fields"]) is unclear_oedema
 
 
-def test_voice_extract_does_not_allow_model_to_override_explicit_negation(
+def test_voice_provider_receives_only_measurement_numbers_and_audit_omits_transcript(
     test_client_and_session, monkeypatch,
 ) -> None:
     model_output = json.dumps({
         "child_ref": "example", "weight_kg": 8.2, "oedema": True, "symptoms": ["FEVER", "COUGH"],
     })
-    messages = SimpleNamespace(create=lambda **_: SimpleNamespace(content=[SimpleNamespace(text=model_output)]))
+    prompts = []
+
+    def create(**kwargs):
+        prompts.append(kwargs["messages"][0]["content"])
+        return SimpleNamespace(content=[SimpleNamespace(text=model_output)])
+
+    messages = SimpleNamespace(create=create)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     monkeypatch.setitem(
         sys.modules, "anthropic", SimpleNamespace(Anthropic=lambda **_: SimpleNamespace(messages=messages)),
     )
-    client, _ = test_client_and_session
+    client, sessions = test_client_and_session
     token = _login(client, "usr_aww_3")
     response = client.post(
         "/api/v1/voice/extract",
         headers={"Authorization": f"Bearer {token}"},
-        json={"user_id": "usr_aww_3", "transcript_hi": "बुखार नहीं है, सूजन नहीं है, खांसी है"},
+        json={
+            "user_id": "usr_aww_3",
+            "transcript_hi": "आरव, फोन 9000000001, पता गाँव रामपुर। वजन आठ दशमलव दो किलो। बुखार नहीं है, सूजन नहीं है, खांसी है",
+        },
     )
     assert response.status_code == 200, response.text
     data = response.json()
     assert data["weight_kg"] == 8.2
     assert data["oedema"] is False
     assert data["symptoms"] == ["COUGH"]
+    assert len(prompts) == 1
+    assert json.loads(prompts[0].splitlines()[-1]) == {"weight_kg": "आठ दशमलव दो"}
+    assert data["child_ref"] == data["notes_hi"] == ""
+    with sessions() as db:
+        log = db.query(VoiceLog).order_by(VoiceLog.ts.desc()).first()
+        assert log.transcript_hi == ""
+        assert log.extracted_json == data
+
+    typed = client.post("/api/v1/voice/extract", headers={"Authorization": f"Bearer {token}"}, json={
+        "user_id": "usr_aww_3", "transcript_hi": "आरव का वजन 8.1 किलो",
+    })
+    assert typed.status_code == 200 and typed.json()["weight_kg"] == 8.1
+    assert len(prompts) == 1
 
 
 def test_sync_push_lww_and_pull(test_client_and_session) -> None:

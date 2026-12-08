@@ -34,6 +34,32 @@ _FINDING_GROUP = re.compile(
     re.IGNORECASE,
 )
 
+# Only bounded measurement-number phrases may leave the first-party API.
+_HINDI_NUMBER_WORDS = """
+शून्य एक दो तीन चार पांच पाँच छह छः सात आठ नौ दस ग्यारह बारह तेरह चौदह पंद्रह पन्द्रह सोलह
+सत्रह अठारह उन्नीस बीस इक्कीस बाईस तेईस चौबीस पच्चीस छब्बीस सत्ताईस अट्ठाईस उनतीस तीस
+इकतीस बत्तीस तैंतीस चौंतीस पैंतीस छत्तीस सैंतीस अड़तीस उनतालीस चालीस इकतालीस बयालीस तैंतालीस
+चवालीस पैंतालीस छियालीस सैंतालीस अड़तालीस उनचास पचास इक्यावन बावन तिरपन चौवन पचपन छप्पन
+सत्तावन अट्ठावन उनसठ साठ इकसठ बासठ तिरसठ चौंसठ पैंसठ छियासठ सड़सठ अड़सठ उनहत्तर सत्तर
+इकहत्तर बहत्तर तिहत्तर चौहत्तर पचहत्तर छिहत्तर सतहत्तर अठहत्तर उनासी अस्सी इक्यासी बयासी तिरासी
+चौरासी पचासी छियासी सत्तासी अट्ठासी नवासी नब्बे इक्यानवे बानवे तिरानवे चौरानवे पंचानवे
+छियानवे सत्तानवे अट्ठानवे निन्यानवे सौ सवा साढ़े साढ़े पौने डेढ़ ढाई आधा दशमलव पॉइंट प्वाइंट
+""".split()
+_NUMBER_TOKEN = "(?:" + "|".join(_HINDI_NUMBER_WORDS) + r"|\d{1,3}(?:\.\d{1,2})?)"
+_MEASUREMENT_LABELS = {
+    "weight_kg": (r"वज़न|वजन|weight|vajan", r"किलो|किग्रा|kg|kilo"),
+    "len_ht_cm": (r"लंबाई|लम्बाई|ऊंचाई|ऊँचाई|कद|length|height", r"सेमी|सेंटीमीटर|cm"),
+    "muac_cm": (r"muac|एमयूएसी|म्यूक|बांह|बाँह", r"सेमी|सेंटीमीटर|cm"),
+}
+_MEASUREMENT_SNIPPETS = {
+    field: re.compile(
+        rf"(?<!{_FINDING_BOUNDARY})(?:{label})(?:\s+की\s+नाप)?\s*[:=\-]?\s*"
+        rf"({_NUMBER_TOKEN}(?:\s+{_NUMBER_TOKEN}){{0,4}})\s*(?:{unit})(?!{_FINDING_BOUNDARY})",
+        re.IGNORECASE,
+    )
+    for field, (label, unit) in _MEASUREMENT_LABELS.items()
+}
+
 
 def _extract_findings(text: str) -> tuple[set[str], set[str]]:
     present: set[str] = set()
@@ -128,53 +154,51 @@ def extract_voice_measurement(
     transcript_hi: str,
     asr_conf: float = 1.0,
 ) -> VoiceMeasurementExtraction:
-    """Extract structured measurement JSON (Claude when provisioned, deterministic fallback otherwise)."""
+    """Parse the transcript in memory and optionally convert allowlisted number phrases."""
     api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
-    extraction: Optional[VoiceMeasurementExtraction] = None
-
+    local = deterministic_hindi_extract(transcript_hi)
+    extraction = local.model_copy(update={"child_ref": "", "notes_hi": ""})
+    snippets = {}
     if api_key:
+        normalized = _normalize_digits(transcript_hi).replace("।", " ").replace("॥", " ")
+        for field, pattern in _MEASUREMENT_SNIPPETS.items():
+            if getattr(extraction, field) is None and (match := pattern.search(normalized)):
+                snippets[field] = " ".join(match.group(1).split())
+
+    if snippets:
         try:
             import anthropic
 
             client = anthropic.Anthropic(api_key=api_key)
             prompt = (
-                "Extract child measurement fields from this Hindi AWW voice transcript as strict JSON with keys: "
-                "child_ref (string), weight_kg (float|null 1-35), len_ht_cm (float|null 40-130), "
-                "muac_cm (float|null 7-25), oedema (bool|null), "
-                "symptoms (list of FEVER|DIARRHOEA|COUGH|VOMITING|LETHARGY), notes_hi (string), unclear_fields (list[str]).\n"
-                "Include only affirmed symptoms. Return oedema=false when swelling is explicitly denied, "
-                "and null when it is unmentioned or unclear.\n"
-                f"Transcript: {transcript_hi}"
+                "Convert each supplied Hindi number phrase to a decimal number. "
+                "Return only a JSON object with the same keys and a number or null for each value.\n"
+                f"{json.dumps(snippets, ensure_ascii=False)}"
             )
             msg = client.messages.create(
                 model="claude-haiku-4-5-20251001",
-                max_tokens=300,
+                max_tokens=100,
                 messages=[{"role": "user", "content": prompt}],
             )
             raw_text = msg.content[0].text.strip()
             data = json.loads(raw_text)
-            extraction = VoiceMeasurementExtraction.model_validate(data)
+            numbers = VoiceMeasurementExtraction.model_validate({
+                "child_ref": "", **{field: data.get(field) for field in snippets},
+            })
+            for field in snippets:
+                if (value := getattr(numbers, field)) is not None:
+                    setattr(extraction, field, value)
+            extraction.unclear_fields = [field for field in extraction.unclear_fields if getattr(extraction, field) is None]
         except Exception:
-            extraction = None
+            pass
 
-    if extraction is None:
-        extraction = deterministic_hindi_extract(transcript_hi)
-    else:
-        # A model response must not turn a recognized denial into a positive finding.
-        present, absent = _extract_findings(transcript_hi)
-        extraction.symptoms = [symptom for symptom in extraction.symptoms if symptom not in absent]
-        if "OEDEMA" in absent:
-            extraction.oedema = _oedema_value(present, absent)
-            if extraction.oedema is None and "oedema" not in extraction.unclear_fields:
-                extraction.unclear_fields.append("oedema")
-
-    # Log utterance
+    # Keep the structured audit fields without retaining the utterance or child reference.
     db.add(
         VoiceLog(
             utt_id=f"utt_{uuid.uuid4().hex[:12]}",
             user_id=user_id,
             ts=datetime.now(timezone.utc),
-            transcript_hi=transcript_hi,
+            transcript_hi="",
             asr_conf=asr_conf,
             extracted_json=extraction.model_dump(),
             confirmed=False,

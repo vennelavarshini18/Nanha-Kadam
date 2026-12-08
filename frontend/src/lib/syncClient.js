@@ -499,7 +499,6 @@ export async function extractVoiceFields({ transcript, session, childRef = "", p
         user_id: resolveUserId(session),
         transcript_hi: transcript,
         asr_conf: 0.9,
-        prev_weight_kg: prevWeightKg,
       }),
     });
     if (!res.ok) throw new Error(`Voice extract ${res.status}`);
