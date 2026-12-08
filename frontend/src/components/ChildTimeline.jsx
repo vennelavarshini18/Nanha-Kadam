@@ -267,7 +267,7 @@ export default function ChildTimeline({
           </div>
         </div>
         {risk.ageMode === "HOME_VISIT" && session?.scope === "AWW" && !readOnly && !migrated && (
-          <NextVisit key={child.child_id} {...{ child, visits, measurements, actions, session, onRefresh }} />
+          <NextVisit key={child.child_id} {...{ child, visits, measurements, risk, actions, session, onRefresh }} />
         )}
         {risk.ageMode === "HOME_VISIT" && (
           <div className="row-between" style={{ marginTop: "4px", gap: "8px", flexWrap: "wrap" }}>

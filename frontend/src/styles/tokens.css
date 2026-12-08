@@ -620,6 +620,32 @@ select:focus-visible {
   align-self: center;
 }
 
+.primary-btn.visit-briefing-draft {
+  background: #0F4C45;
+  color: #FAF8F5;
+}
+
+.primary-btn.visit-briefing-draft:hover:not(:disabled) {
+  background: #0B3833;
+}
+
+.text-link-btn.visit-briefing-listen {
+  color: #0F4C45;
+  min-height: 44px;
+  align-self: flex-start;
+}
+
+.text-link-btn.visit-briefing-listen:hover {
+  color: #0B3833;
+  text-decoration: underline;
+}
+
+.info-pill.visit-briefing-source {
+  background: #E5EFEB;
+  color: #3C5853;
+  font-size: 12px;
+}
+
 .quiet-link-btn {
   background: transparent;
   color: var(--text-muted);

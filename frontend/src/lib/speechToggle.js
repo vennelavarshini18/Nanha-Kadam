@@ -23,7 +23,7 @@ export function createSpeechToggleController({
     onStateChange(null);
   }
 
-  function toggle(scriptId, text, { lang = "hi-IN", rate = 0.92 } = {}) {
+  function toggle(scriptId, text, { lang = "hi-IN", rate = 0.92, voice = null } = {}) {
     const synth = getSpeechSynthesis();
     if (!synth) return false;
 
@@ -39,6 +39,7 @@ export function createSpeechToggleController({
     const utter = createUtterance(text);
     utter.lang = lang;
     utter.rate = rate;
+    if (voice) utter.voice = voice;
 
     const handleFinish = () => {
       if (activeUtterance !== utter) return;
