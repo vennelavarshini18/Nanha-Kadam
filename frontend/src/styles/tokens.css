@@ -597,6 +597,14 @@ select:focus-visible {
   box-shadow: 0 8px 18px rgba(34, 48, 48, 0.22);
 }
 
+.primary-btn.register-child-btn {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
 .secondary-btn {
   background: var(--surface-card);
   color: var(--text-high-contrast);
@@ -679,6 +687,53 @@ select:focus-visible {
   background: var(--surface-card);
   color: var(--brand-primary);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.risk-filter [data-risk-tier="GREEN"],
+.abhyas [data-risk-tier="GREEN"] {
+  --risk-ink: #235a39;
+  --risk-fill: #ebf7ef;
+  --risk-stroke: #afd4bb;
+  --risk-accent: #358452;
+}
+
+.risk-filter [data-risk-tier="YELLOW"],
+.abhyas [data-risk-tier="YELLOW"] {
+  --risk-ink: #70500c;
+  --risk-fill: #fff5d7;
+  --risk-stroke: #e8cf80;
+  --risk-accent: #a27711;
+}
+
+.risk-filter [data-risk-tier="RED"],
+.abhyas [data-risk-tier="RED"] {
+  --risk-ink: #932f38;
+  --risk-fill: #fdeff0;
+  --risk-stroke: #efbdc2;
+  --risk-accent: #bc4953;
+}
+
+.risk-filter .seg-btn[data-risk-tier] {
+  color: var(--risk-ink);
+}
+
+.risk-filter .seg-btn[data-risk-tier]::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 5px;
+  border-radius: 50%;
+  background: var(--risk-accent);
+  vertical-align: 1px;
+}
+
+.risk-filter .seg-btn[data-risk-tier]:is(:hover, .active) {
+  background: var(--risk-fill);
+}
+
+.risk-filter .seg-btn[data-risk-tier].active {
+  box-shadow: inset 0 0 0 1px var(--risk-stroke);
 }
 
 .row-between {

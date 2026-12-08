@@ -2,7 +2,7 @@ import { fetchPracticeRecommendations, getPracticeHint } from "../lib/abhyasCoac
 import { syncNow } from "../lib/syncClient.js";
 import PracticeVoiceDrill from "./PracticeVoiceDrill.jsx";
 import { useEffect, useRef, useState } from "react";
-import { Award, BookOpen, CheckCircle2, HelpCircle, Play, RotateCcw, Square, Volume2 } from "lucide-react";
+import { AlertCircle, AlertTriangle, BookOpen, Check, CheckCircle2, HelpCircle, Play, RotateCcw, Square, Volume2 } from "lucide-react";
 import sunaiyeScripts from "../../../content/sunaiye_scripts.json";
 import {
   ABHYAS_CASES,
@@ -14,6 +14,7 @@ import {
 import { useLang } from "../lib/i18n.js";
 import { createSpeechToggleController } from "../lib/speechToggle.js";
 import MeraPrabhaavCard from "./MeraPrabhaavCard.jsx";
+import "../styles/abhyas.css";
 
 const SCRIPT_EN = {
   SUN_01_EBF_0_6M: {
@@ -120,7 +121,7 @@ export default function AbhyasView({
       );
       const hasL0Warn = (preview.l0Check?.warnings?.length || 0) > 0;
       setTypoCaught(hasL0Warn);
-      setEvalResult(hasL0Warn ? preview : null);
+      setEvalResult(hasL0Warn ? { ...preview, isPreview: true } : null);
     } else {
       setTypoCaught(Boolean(saved?.answers?.typoCaught));
       setEvalResult(null);
@@ -154,15 +155,8 @@ export default function AbhyasView({
   const activeHintLevel = hintLevelByCase[activeCase.case_id] || 0;
 
   function speakText(scriptId, text) {
-    if (!("speechSynthesis" in window)) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "hi-IN";
-    utter.rate = 0.92;
-    utter.onend = () => setSpeakingId(null);
-    utter.onerror = () => setSpeakingId(null);
-    setSpeakingId(scriptId);
-    window.speechSynthesis.speak(utter);
+    const english = lang === "en" ? SCRIPT_EN[scriptId]?.script_en : null;
+    return speechControllerRef.current.toggle(scriptId, english || text, { lang: english ? "en-IN" : "hi-IN" });
   }
 
   function buildAnswersPayload() {
@@ -183,7 +177,7 @@ export default function AbhyasView({
     if (preview.l0Check?.warnings?.length > 0 || preview.l0Check?.errors?.length > 0) {
       setTypoCaught(true);
     }
-    setEvalResult(preview);
+    setEvalResult({ ...preview, isPreview: true });
   }
 
   async function handleEvaluateCase() {
@@ -242,77 +236,55 @@ export default function AbhyasView({
     activeHintLevel > 0 && hintsList?.length
       ? hintsList[Math.min(hintsList.length - 1, activeHintLevel - 1)]
       : "";
+  const tierChoices = [
+    { code: "GREEN", label: tr("सामान्य", "Healthy"), Icon: CheckCircle2 },
+    { code: "YELLOW", label: tr("ध्यान दें", "Watch"), Icon: AlertCircle },
+    { code: "RED", label: tr("तुरंत रेफर", "Urgent"), Icon: AlertTriangle },
+  ];
+  const resultTier = tierChoices.find(({ code }) => code === evalResult?.actualRisk?.tier);
+  const latestMeasurement = activeCase.measurements?.at(-1);
+  const overdueVaccines = activeCase.immunisation?.filter((row) => row.status === "OVERDUE").length ?? 0;
+  const missedRations = activeCase.thr?.filter((row) => !row.collected).length ?? 0;
+  const lethargicDays = activeCase.attendance?.filter((row) => row.lethargic).length ?? 0;
+  const measurementMessages = [
+    ...(evalResult?.l0Check?.errors ?? []), ...(evalResult?.l0Check?.warnings ?? []),
+  ];
 
   return (
-    <section className="stack" style={{ paddingBottom: "84px" }} aria-labelledby="abhyas-title">
-      {/* Persistent mandatory orange Practice Sandbox banner */}
-      <div
-        className="warning-box row-between"
-        role="status"
-        style={{
-          background: "#FFF4E5",
-          border: "2px solid #EA580C",
-          color: "#9A3412",
-          padding: "10px 14px",
-        }}
-      >
-        <strong style={{ fontSize: "13px", letterSpacing: "0.03em" }}>
-          {tr("अभ्यास · Practice Sandbox (असली वार्ड डेटा पर कोई असर नहीं)", "अभ्यास · Practice Sandbox (Zero impact on real ward data)")}
-        </strong>
+    <section className="abhyas stack" aria-labelledby="abhyas-title">
+      <header className="abhyas-header row-between">
+        <div className="abhyas-heading">
+          <span className="abhyas-heading-icon"><BookOpen size={23} aria-hidden="true" /></span>
+          <div>
+            <h1 id="abhyas-title" className="page-title">{tr("अभ्यास प्रशिक्षण", "Abhyas Training")}</h1>
+            <p className="abhyas-sandbox">
+              {tr("अभ्यास सैंडबॉक्स · काल्पनिक वार्ड रिकॉर्ड", "Practice sandbox · Sample ward records")}
+            </p>
+          </div>
+        </div>
         <button
           type="button"
-          className="text-link-btn"
-          style={{ color: "#9A3412", fontSize: "12px", padding: "2px 6px", display: "inline-flex", alignItems: "center", gap: "4px" }}
+          className="text-link-btn abhyas-reset"
           disabled={readOnly || resetting}
           onClick={handleResetSandbox}
         >
           <RotateCcw size={13} aria-hidden="true" />
           <span>{tr("सैंडबॉक्स रीसेट", "Reset Practice")}</span>
         </button>
-      </div>
+      </header>
 
-      <div className="card stack">
+      <section className="abhyas-panel abhyas-catalog stack" aria-labelledby="abhyas-cases">
         <div className="row-between">
-          <h1 id="abhyas-title" className="page-title" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <BookOpen size={22} aria-hidden="true" /> {tr("अभ्यास प्रशिक्षण (8 केस)", "Abhyas Training (8 Cases)")}
-          </h1>
-          <span className={allComplete ? "tier-inline tier-inline-GREEN" : "info-pill"}>
-            {allComplete && <Award size={15} aria-hidden="true" />}
+          <h2 id="abhyas-cases">{tr("अभ्यास केस", "Practice cases")}</h2>
+          <div className="abhyas-progress" data-complete={allComplete}>
+            <progress value={passedCount} max={ABHYAS_CASES.length}
+              aria-label={tr("अभ्यास की प्रगति", "Practice progress")} />
             <span>
-              {allComplete
-                ? tr("अभ्यास पूरा ✓ (8/8)", "Training Complete ✓ (8/8)")
-                : tr(`${passedCount}/${ABHYAS_CASES.length} पूरे`, `${passedCount}/${ABHYAS_CASES.length} passed`)}
+              {tr(`${passedCount}/${ABHYAS_CASES.length} पूरे`, `${passedCount}/${ABHYAS_CASES.length} passed`)}
             </span>
-          </span>
-        </div>
-        <p className="muted">
-          {tr(
-            "सभी 8 अभ्यास केस असली नियम इंजन पर चलते हैं और अलग practice_* स्टोर में सहेजे जाते हैं।",
-            "All 8 cases run against the real evaluation engine in isolated practice_* storage with 0 outbox leaks.",
-          )}
-        </p>
-
-        {!readOnly && <PracticeVoiceDrill />}
-        {(recommended.length > 0 || practiceSuggestions.length > 0) && (
-          <div className="stack">
-            <strong>{tr("आपके लिए सुझाया गया अभ्यास", "Recommended practice")}</strong>
-            {practiceSuggestions.map((caseId) => {
-              const index = ABHYAS_CASES.findIndex((item) => item.case_id === caseId);
-              if (index < 0) return null;
-              return <button key={caseId} type="button" className="secondary-btn" onClick={() => setSelectedIdx(index)}>
-                {tr(ABHYAS_CASES[index].title_hi, ABHYAS_CASES[index].title_en)}
-              </button>;
-            })}
           </div>
-        )}
-        {/* 8-Tile Case Selector Grid */}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
-            gap: "8px",
-          }}
-        >
+        </div>
+        <div className="abhyas-case-grid">
           {ABHYAS_CASES.map((c, idx) => {
             const isPassed = Boolean(progressMap[c.case_id]?.passed);
             const isSelected = idx === selectedIdx;
@@ -320,285 +292,214 @@ export default function AbhyasView({
               <button
                 key={c.case_id}
                 type="button"
-                className={isSelected ? "primary-btn" : "secondary-btn"}
-                style={{
-                  padding: "10px",
-                  textAlign: "left",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "4px",
-                  borderColor: !isSelected && isPassed ? "#16A34A" : undefined,
-                }}
+                className="abhyas-case-select"
+                aria-pressed={isSelected}
                 onClick={() => setSelectedIdx(idx)}
               >
-                <span className="row-between" style={{ width: "100%", fontSize: "12px" }}>
+                <span className="abhyas-case-topic">
                   <span>{lang === "en" ? c.pillar_en : c.pillar_hi}</span>
-                  {isPassed && <CheckCircle2 size={14} aria-hidden="true" />}
+                  {isPassed && <CheckCircle2 className="abhyas-complete-icon" size={16} role="img"
+                    aria-label={tr("उत्तीर्ण", "Passed")} />}
                 </span>
-                <strong style={{ fontSize: "13px", lineHeight: 1.25 }}>
-                  {lang === "en" ? c.child.name : c.child.name_hi} ({c.age_pillar})
+                <strong>
+                  {(lang === "en" ? c.child.name : c.child.name_hi)
+                    .replace(/(?:\s*\((?:Practice|अभ्यास[^)]*)\)|\s+Practice)$/i, "")}
                 </strong>
+                <small>{c.age_pillar}{!isPassed && practiceSuggestions.includes(c.case_id)
+                  ? tr(" · सुझाया गया", " · Suggested") : ""}</small>
               </button>
             );
           })}
         </div>
-      </div>
+      </section>
 
-      {/* Active Case Runner */}
-      {activeCase && (
-        <article className="hero-card stack" style={{ borderColor: "#EA580C" }}>
-          <div className="row-between">
-            <span className="info-pill" style={{ background: "#FFF4E5", color: "#9A3412", borderColor: "#FDBA74" }}>
-              {tr("अभ्यास केस", "Practice Case")} · {lang === "en" ? activeCase.pillar_en : activeCase.pillar_hi}
+      <article className="abhyas-panel abhyas-exercise" aria-labelledby="abhyas-exercise-title">
+        <header className="abhyas-exercise-heading row-between">
+          <h2 id="abhyas-exercise-title">{tr(activeCase.title_hi, activeCase.title_en)}</h2>
+          {progressMap[activeCase.case_id]?.passed && (
+            <span className="tier-pill tier-GREEN">
+              <CheckCircle2 size={15} aria-hidden="true" /> {tr("उत्तीर्ण", "Passed")}
             </span>
-            {progressMap[activeCase.case_id]?.passed && (
-              <span className="tier-inline tier-inline-GREEN">
-                <CheckCircle2 size={15} aria-hidden="true" />
-                <span>{tr("उत्तीर्ण ✓", "Passed ✓")}</span>
-              </span>
-            )}
+          )}
+        </header>
+
+        <div className="abhyas-workspace">
+          <div className="abhyas-record stack">
+            <p className="abhyas-scenario">{tr(activeCase.scenario_hi, activeCase.scenario_en)}</p>
+            <div className="abhyas-context stack">
+              <h3>{tr("बच्चे का विवरण", "Child record")}</h3>
+              <div className="pill-row">
+                <span className="info-pill">
+                  {activeCase.age_pillar} · {activeCase.child.sex === "F" ? tr("बालिका", "Girl") : tr("बालक", "Boy")}
+                </span>
+                {latestMeasurement && (
+                  <span className="info-pill">
+                    {tr("वजन", "Wt")} {latestMeasurement.weight_kg} {tr("किग्रा", "kg")} · {tr("लंबाई", "Ht")} {latestMeasurement.len_ht_cm} {tr("सेमी", "cm")}
+                  </span>
+                )}
+                {latestMeasurement?.muac_cm != null && (
+                  <span className="info-pill">MUAC {latestMeasurement.muac_cm} {tr("सेमी", "cm")}</span>
+                )}
+                {latestMeasurement?.z_wfh != null && (
+                  <span className="info-pill">WHZ {latestMeasurement.z_wfh}</span>
+                )}
+                {latestMeasurement?.oedema && (
+                  <span className="tier-pill tier-RED">{tr("सूजन है", "Oedema recorded")}</span>
+                )}
+                {overdueVaccines > 0 && (
+                  <span className="tier-pill tier-YELLOW">{tr("टीका बकाया", "Overdue vaccines")} · {overdueVaccines}</span>
+                )}
+                {missedRations > 0 && (
+                  <span className="tier-pill tier-YELLOW">{tr("THR छूटा", "Missed THR")} · {missedRations}</span>
+                )}
+                {lethargicDays > 0 && (
+                  <span className="tier-pill tier-YELLOW">{tr("सुस्ती के दिन", "Lethargic days")} · {lethargicDays}</span>
+                )}
+              </div>
+            </div>
           </div>
 
-          <strong>{tr(activeCase.title_hi, activeCase.title_en)}</strong>
-          <p>{tr(activeCase.scenario_hi, activeCase.scenario_en)}</p>
-
-          {(() => {
-            const measList = activeCase.measurements || [];
-            const latestM = measList[measList.length - 1];
-            const overdueImm = (activeCase.immunisation || []).filter((im) => im.status === "OVERDUE").length;
-            const missedThrCnt = (activeCase.thr || []).filter((t) => !t.collected).length;
-            const lethargicCnt = (activeCase.attendance || []).filter((a) => a.lethargic).length;
-            return (
-              <div className="action-box stack" style={{ gap: "6px", background: "#FFFBF5", borderColor: "#FDBA74" }}>
-                <strong style={{ fontSize: "13px", color: "#9A3412" }}>
-                  {tr("बच्चे का क्लिनिकल विवरण (Embedded Child Record)", "Embedded Child Vitals & Context")}
-                </strong>
-                <div className="pill-row" style={{ gap: "6px", flexWrap: "wrap" }}>
-                  <span className="info-pill">
-                    {activeCase.age_pillar} · {activeCase.child.sex === "F" ? tr("बालिका", "Girl") : tr("बालक", "Boy")}
-                  </span>
-                  {latestM && (
-                    <span className="info-pill">
-                      {tr("वजन", "Wt")}: {latestM.weight_kg} {tr("किग्रा", "kg")} · {tr("लंबाई", "Ht")}: {latestM.len_ht_cm} {tr("सेमी", "cm")}
-                    </span>
-                  )}
-                  {latestM?.muac_cm != null && (
-                    <span className="info-pill">MUAC: {latestM.muac_cm} {tr("सेमी", "cm")}</span>
-                  )}
-                  {latestM?.z_wfh != null && (
-                    <span className="info-pill">WHZ: {latestM.z_wfh}</span>
-                  )}
-                  {latestM?.oedema && (
-                    <span className="tier-inline tier-inline-RED">{tr("सूजन (Oedema): हाँ", "Oedema: YES")}</span>
-                  )}
-                  {overdueImm > 0 && (
-                    <span className="info-pill">{tr(`टीका बकाया: ${overdueImm}`, `Overdue Vaccine: ${overdueImm}`)}</span>
-                  )}
-                  {missedThrCnt > 0 && (
-                    <span className="info-pill">{tr(`THR छूटा: ${missedThrCnt}`, `Missed THR: ${missedThrCnt}`)}</span>
-                  )}
-                  {lethargicCnt > 0 && (
-                    <span className="tier-inline tier-inline-YELLOW">{tr(`सुस्ती दिन: ${lethargicCnt}`, `Lethargic days: ${lethargicCnt}`)}</span>
-                  )}
+          <div className="abhyas-response stack">
+            {["MEASURE_TYPO", "CLOSURE_REMEASURE"].includes(activeCase.interactiveMode) && (
+              <div className="abhyas-input-panel stack">
+                <h3>{tr("अभ्यास माप", "Practice measurements")}</h3>
+                <div className="abhyas-fields">
+                  <label className="field">
+                    <span>{tr("वजन (किग्रा)", "Weight (kg)")}</span>
+                    <input
+                      type="number" step="0.1" inputMode="decimal" className="plain-input" value={weightInput}
+                      onChange={(event) => { setWeightInput(event.target.value); setEvalResult(null); }}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>{tr("लंबाई (सेमी)", "Length (cm)")}</span>
+                    <input
+                      type="number" step="0.1" inputMode="decimal" className="plain-input" value={lenInput}
+                      onChange={(event) => { setLenInput(event.target.value); setEvalResult(null); }}
+                    />
+                  </label>
                 </div>
+                <button type="button" className="secondary-btn abhyas-preview-btn" onClick={handleCheckL0Input}>
+                  {tr("माप की जाँच करें", "Check measurements")}
+                </button>
+                {measurementMessages.length > 0 && (
+                  <div className="abhyas-measurement-note stack" role="status"
+                    data-risk-tier={evalResult.l0Check.errors.length ? "RED" : "YELLOW"}>
+                    {measurementMessages.map((message) => <p key={message}>{message}</p>)}
+                  </div>
+                )}
+                {evalResult?.isPreview && measurementMessages.length === 0 && (
+                  <p className="abhyas-measurement-note" role="status" data-risk-tier="GREEN">
+                    {tr("माप जाँच में कोई समस्या नहीं मिली।", "Measurement check passed.")}
+                  </p>
+                )}
               </div>
-            );
-          })()}
+            )}
 
-          {(activeCase.interactiveMode === "MEASURE_TYPO" || activeCase.interactiveMode === "CLOSURE_REMEASURE") && (
-            <div className="action-box stack" style={{ gap: "8px" }}>
-              <strong>{tr("अभ्यास माप दर्ज करें (L0 + इंजन जाँच)", "Enter Practice Measurement (L0 + Real Engine)")}</strong>
-              <div className="row-between" style={{ gap: "8px" }}>
-                <label className="field" style={{ flex: 1 }}>
-                  <span>{tr("वजन (किग्रा)", "Weight (kg)")}</span>
-                  <input
-                    type="number"
-                    step="0.1"
-                    className="plain-input"
-                    value={weightInput}
-                    onChange={(e) => setWeightInput(e.target.value)}
-                  />
+            {activeCase.interactiveMode === "SUNAIYE" && (
+              <div className="abhyas-input-panel stack">
+                <label className="field">
+                  <span>{tr("सुनिए परामर्श ऑडियो", "Sunaiye counselling audio")}</span>
+                  <select className="plain-input" value={selectedScriptId} onChange={(event) => setSelectedScriptId(event.target.value)}>
+                    <option value="">{tr("स्क्रिप्ट चुनें", "Choose a script")}</option>
+                    {sunaiyeScripts.map((sc) => (
+                      <option key={sc.script_id} value={sc.script_id}>
+                        {lang === "en" ? SCRIPT_EN[sc.script_id]?.title_en || sc.title_hi : sc.title_hi}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-                <label className="field" style={{ flex: 1 }}>
-                  <span>{tr("लंबाई (सेमी)", "Length (cm)")}</span>
-                  <input
-                    type="number"
-                    step="0.1"
-                    className="plain-input"
-                    value={lenInput}
-                    onChange={(e) => setLenInput(e.target.value)}
-                  />
-                </label>
+                {selectedScriptId && (
+                  <button
+                    type="button"
+                    className="secondary-btn abhyas-preview-btn"
+                    aria-pressed={speakingId === selectedScriptId}
+                    onClick={() => {
+                      const sc = sunaiyeScripts.find((script) => script.script_id === selectedScriptId);
+                      if (sc && speakText(sc.script_id, sc.script_hi)) setAudioPlayed(true);
+                    }}
+                  >
+                    {speakingId === selectedScriptId ? <Square size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
+                    {speakingId === selectedScriptId ? tr("रोकें", "Stop")
+                      : audioPlayed ? tr("ऑडियो चलाया गया", "Audio played") : tr("ऑडियो सुनें", "Play audio")}
+                  </button>
+                )}
               </div>
-              <button type="button" className="secondary-btn" onClick={handleCheckL0Input}>
-                {tr("माप L0 जाँच देखें", "Preview L0 Check")}
-              </button>
-              {evalResult?.l0Check?.errors?.length > 0 && (
-                <div className="warning-box" role="alert" style={{ borderColor: "var(--tier-red)", background: "#FEF2F2", color: "#991B1B" }}>
-                  {evalResult.l0Check.errors.map((err, i) => (
-                    <p key={i} style={{ margin: 0, fontSize: "13px" }}>{err}</p>
-                  ))}
-                </div>
-              )}
-              {evalResult?.l0Check?.warnings?.length > 0 && (
-                <div className="warning-box" role="alert">
-                  {evalResult.l0Check.warnings.map((w, i) => (
-                    <p key={i} style={{ margin: 0, fontSize: "13px" }}>{w}</p>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+            )}
 
-          {activeCase.interactiveMode === "SUNAIYE" && (
-            <div className="action-box stack" style={{ gap: "8px" }}>
-              <strong>{tr("1. सही 'सुनिए' परामर्श ऑडियो चुनें व चलाएँ:", "1. Select & Play Matching Sunaiye Audio:")}</strong>
-              <select
-                className="plain-input"
-                value={selectedScriptId}
-                onChange={(e) => setSelectedScriptId(e.target.value)}
-              >
-                <option value="">{tr("-- स्क्रिप्ट चुनें --", "-- Choose Script --")}</option>
-                {sunaiyeScripts.map((sc) => (
-                  <option key={sc.script_id} value={sc.script_id}>
-                    {sc.script_id}: {sc.title_hi}
-                  </option>
+            <fieldset className="abhyas-tier-field">
+              <legend>{tr("जोखिम श्रेणी", "Risk tier")}</legend>
+              <div className="abhyas-tiers">
+                {tierChoices.map(({ code, label, Icon }) => (
+                  <button key={code} type="button" className="abhyas-tier" data-risk-tier={code}
+                    aria-pressed={chosenTier === code} onClick={() => setChosenTier(code)}>
+                    <Icon size={18} aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+
+            <label className="field">
+              <span>{tr("अगला कदम", "Follow-up action")}</span>
+              <select className="plain-input" value={chosenStep} onChange={(event) => setChosenStep(event.target.value)}>
+                <option value="">{tr("अगला कदम चुनें", "Choose an action")}</option>
+                {PRACTICE_STEP_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>{lang === "en" ? opt.en : opt.hi}</option>
                 ))}
               </select>
-              {selectedScriptId && (
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  aria-pressed={speakingId === selectedScriptId}
-                  style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
-                  onClick={() => {
-                    const sc = sunaiyeScripts.find((s) => s.script_id === selectedScriptId);
-                    if (sc) {
-                      const started = speakText(sc.script_id, sc.script_hi);
-                      if (started) setAudioPlayed(true);
-                    }
-                  }}
-                >
-                  {speakingId === selectedScriptId ? (
-                    <Square size={15} aria-hidden="true" />
-                  ) : (
-                    <Play size={15} aria-hidden="true" />
-                  )}
-                  <span>
-                    {speakingId === selectedScriptId
-                      ? tr("रोकें", "Stop")
-                      : audioPlayed
-                        ? tr("ऑडियो चलाया गया ✓", "Audio Played ✓")
-                        : tr("▶ ऑडियो सुनें", "▶ Play Audio")}
-                  </span>
-                </button>
-              )}
-            </div>
-          )}
+            </label>
 
-          <div className="stack" style={{ gap: "6px" }}>
-            <strong style={{ fontSize: "14px" }}>{tr("सही जोखिम श्रेणी चुनें:", "Select Expected Risk Tier:")}</strong>
-            <div className="pill-row">
-              {[
-                { code: "GREEN", label: tr("सामान्य (GREEN)", "Healthy (GREEN)") },
-                { code: "YELLOW", label: tr("ध्यान दें (YELLOW)", "Watch (YELLOW)") },
-                { code: "RED", label: tr("तुरंत रेफर (RED)", "Urgent Refer (RED)") },
-              ].map((opt) => (
-                <button
-                  key={opt.code}
-                  type="button"
-                  className={chosenTier === opt.code ? "primary-btn" : "secondary-btn"}
-                  style={{ width: "auto", padding: "8px 14px" }}
-                  onClick={() => setChosenTier(opt.code)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="stack" style={{ gap: "6px" }}>
-            <strong style={{ fontSize: "14px" }}>{tr("अगला कदम चुनें:", "Select Best Follow-Up Action:")}</strong>
-            <select
-              className="plain-input"
-              value={chosenStep}
-              onChange={(e) => setChosenStep(e.target.value)}
-            >
-              <option value="">{tr("-- सही कदम चुनें --", "-- Choose Action --")}</option>
-              {PRACTICE_STEP_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {lang === "en" ? opt.en : opt.hi}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="row-between" style={{ gap: "8px" }}>
-            <button
-              type="button"
-              className="primary-btn"
-              style={{ flex: 1 }}
-              disabled={readOnly}
-              onClick={handleEvaluateCase}
-            >
-              {readOnly ? tr("रीप्ले में बंद", "Read-Only in Replay") : tr("जांचें ✓", "Check Answer ✓")}
-            </button>
-            <button
-              type="button"
-              className="secondary-btn"
-              style={{ width: "auto", display: "inline-flex", alignItems: "center", gap: "6px" }}
-              onClick={() =>
-                setHintLevelByCase((prev) => ({
+            <div className="abhyas-actions">
+              <button type="button" className="primary-btn" disabled={readOnly} onClick={handleEvaluateCase}>
+                <Check size={18} aria-hidden="true" />
+                {readOnly ? tr("रीप्ले में बंद", "Read-Only in Replay") : tr("जांचें", "Check Answer")}
+              </button>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => setHintLevelByCase((prev) => ({
                   ...prev,
                   [activeCase.case_id]: Math.min(3, (prev[activeCase.case_id] || 0) + 1),
-                }))
-              }
-            >
-              <HelpCircle size={15} aria-hidden="true" />
-              <span>
-                {activeHintLevel >= 2
-                  ? tr("उत्तर देखें", "Show Answer")
-                  : tr(`संकेत (${activeHintLevel + 1}/3)`, `Hint (${activeHintLevel + 1}/3)`)}
-              </span>
-            </button>
-          </div>
+                }))}
+              >
+                <HelpCircle size={15} aria-hidden="true" />
+                {activeHintLevel >= 2 ? tr("उत्तर देखें", "Show Answer")
+                  : tr("संकेत (" + (activeHintLevel + 1) + "/3)", "Hint (" + (activeHintLevel + 1) + "/3)")}
+              </button>
+            </div>
 
-          {evalResult && (
-            <div
-              className="action-box stack"
-              style={{
-                borderColor: evalResult.passed ? "var(--tier-green)" : "var(--tier-yellow)",
-                gap: "4px",
-              }}
-            >
-              <strong style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                <CheckCircle2 size={16} aria-hidden="true" />
-                {evalResult.passed
-                  ? tr("शाबाश! बिल्कुल सही निर्णय", "Passed! Accurate clinical decision")
-                  : tr(
-                    `असली इंजन परिणाम: ${evalResult.actualRisk?.tier || "—"} (${evalResult.actualRisk?.trigger || "ROUTINE"})`,
-                    `Real engine output: ${evalResult.actualRisk?.tier || "—"} (${evalResult.actualRisk?.trigger || "ROUTINE"})`,
+            {evalResult && !evalResult.isPreview && (
+              <div className="abhyas-result stack" data-passed={evalResult.passed} aria-live="polite">
+                <div className="row-between">
+                  <strong>{evalResult.passed ? tr("उत्तीर्ण", "Passed") : tr("फिर कोशिश करें", "Try again")}</strong>
+                  {resultTier && (
+                    <span className="abhyas-result-tier" data-risk-tier={resultTier.code}>
+                      <resultTier.Icon size={15} aria-hidden="true" />
+                      {tr("इंजन का परिणाम", "Engine result")} · {resultTier.label}
+                    </span>
                   )}
-              </strong>
-              <p className="muted" style={{ color: "var(--text-high-contrast)" }}>
-                {evalResult.feedback}
-              </p>
-            </div>
-          )}
+                </div>
+                <p>{evalResult.feedback}</p>
+              </div>
+            )}
 
-          {shownHint && (
-            <div className="card" style={{ background: "#FFFBEB", borderColor: "#FCD34D", padding: "10px 12px" }}>
-              <p style={{ margin: 0, fontSize: "13px", color: "#78350F" }}>{shownHint}</p>
-              {!evalResult?.passed && coachHint?.caseId === activeCase.case_id && (
-                <p className="muted">
-                  {tr(coachHint.hint.answer_hi, coachHint.hint.answer_en || coachHint.hint.answer_hi)}
-                  {" · "}{coachHint.hint.citations?.[0]?.source}
-                </p>
-              )}
-            </div>
-          )}
-        </article>
-      )}
+            {shownHint && (
+              <div className="abhyas-hint stack">
+                <p>{shownHint}</p>
+                {!evalResult?.passed && coachHint?.caseId === activeCase.case_id && (
+                  <p className="muted">
+                    {tr(coachHint.hint.answer_hi, coachHint.hint.answer_en || coachHint.hint.answer_hi)}
+                    {" · "}{coachHint.hint.citations?.[0]?.source}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </article>
+
+      {!readOnly && <PracticeVoiceDrill />}
 
       <MeraPrabhaavCard
         evaluatedChildren={evaluatedChildren}
@@ -608,31 +509,30 @@ export default function AbhyasView({
         asof={asof}
       />
 
-      <div className="card stack">
-        <h3>{tr("सुनिए — परिवार परामर्श स्क्रिप्ट पुस्तकालय", "Sunaiye — Family Counselling Script Library")}</h3>
+      <details className="abhyas-panel abhyas-library">
+        <summary>{tr("सुनिए — परिवार परामर्श", "Sunaiye counselling library")}</summary>
         <div className="timeline-list">
           {sunaiyeScripts.slice(0, 5).map((sc) => (
             <div key={sc.script_id} className="timeline-row stack">
               <div className="row-between">
-                <strong>{sc.title_hi}</strong>
+                <strong>{lang === "en" ? SCRIPT_EN[sc.script_id]?.title_en || sc.title_hi : sc.title_hi}</strong>
                 <button
                   type="button"
-                  className="secondary-btn"
+                  className="secondary-btn abhyas-preview-btn"
                   aria-pressed={speakingId === sc.script_id}
-                  style={{ width: "auto", padding: "6px 10px", display: "inline-flex", alignItems: "center", gap: "4px" }}
                   onClick={() => speakText(sc.script_id, sc.script_hi)}
                 >
                   <Volume2 size={15} aria-hidden="true" />
-                  <span>{speakingId === sc.script_id ? tr("बोल रहा है...", "Speaking...") : tr("सुनें", "Listen")}</span>
+                  {speakingId === sc.script_id ? tr("बोल रहा है...", "Speaking...") : tr("सुनें", "Listen")}
                 </button>
               </div>
-              <p className="muted" style={{ color: "var(--text-high-contrast)" }}>
-                {sc.key_takeaway_hi}
+              <p className="muted">
+                {lang === "en" ? SCRIPT_EN[sc.script_id]?.key_takeaway_en || sc.key_takeaway_hi : sc.key_takeaway_hi}
               </p>
             </div>
           ))}
         </div>
-      </div>
+      </details>
     </section>
   );
 }

@@ -37,7 +37,7 @@ export default function PracticeVoiceDrill() {
   }
 
   return (
-    <details className="card">
+    <details className="card abhyas-voice">
       <summary>{tr("तीन मिनट का आवाज़ अभ्यास", "Three-minute voice practice")}</summary>
       <label className="stack">
         {tr("काल्पनिक माप बोलें या लिखें", "Speak or type a mock measurement")}

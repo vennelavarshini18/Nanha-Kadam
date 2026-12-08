@@ -1,0 +1,363 @@
+.abhyas {
+  width: 100%;
+  max-width: 1152px;
+  margin-inline: auto;
+  gap: clamp(12px, 2vw, 20px);
+}
+
+.abhyas-header {
+  padding: 4px 0;
+}
+
+.abhyas-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.abhyas-heading-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: var(--radius-control);
+  background: var(--brand-tint);
+  color: var(--brand-primary);
+}
+
+.abhyas-sandbox {
+  margin: 3px 0 0;
+  color: #865226;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.abhyas-reset,
+.abhyas-preview-btn,
+.abhyas-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.abhyas-reset {
+  align-self: auto;
+  min-height: var(--touch-target-min);
+}
+
+.abhyas-panel {
+  padding: clamp(14px, 2.2vw, 24px);
+  border: 1px solid var(--divider-soft);
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+  box-shadow: 0 3px 12px rgb(43 33 41 / 4%);
+}
+
+.abhyas h2,
+.abhyas h3,
+.abhyas p {
+  margin: 0;
+}
+
+.abhyas h2 {
+  font-size: clamp(1.1rem, 2vw, 1.4rem);
+  line-height: 1.35;
+}
+
+.abhyas h3 {
+  font-size: 0.94rem;
+  line-height: 1.4;
+}
+
+.abhyas .abhyas-sandbox {
+  margin-top: 3px;
+}
+
+.abhyas-progress {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--brand-primary);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.abhyas-progress[data-complete="true"] {
+  color: var(--tier-green);
+}
+
+.abhyas-progress progress {
+  width: clamp(52px, 9vw, 112px);
+  height: 7px;
+  appearance: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: var(--brand-tint);
+  accent-color: currentColor;
+}
+
+.abhyas-progress progress::-webkit-progress-bar {
+  background: var(--brand-tint);
+}
+
+.abhyas-progress progress::-webkit-progress-value {
+  background: currentColor;
+}
+
+.abhyas-progress progress::-moz-progress-bar {
+  background: currentColor;
+}
+
+.abhyas-case-grid,
+.abhyas-fields,
+.abhyas-tiers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.abhyas-case-select {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--divider-soft);
+  border-radius: 12px;
+  background: #fcfaf8;
+  text-align: start;
+}
+
+.abhyas-case-select:hover,
+.abhyas-case-select[aria-pressed="true"] {
+  border-color: #bb9ccb;
+  background: #f6edf9;
+}
+
+.abhyas-case-select[aria-pressed="true"] {
+  box-shadow: inset 0 -2px var(--brand-primary);
+}
+
+.abhyas-case-topic {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  color: var(--brand-primary);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.abhyas-case-select strong {
+  overflow-wrap: anywhere;
+  font-size: 0.94rem;
+  line-height: 1.3;
+}
+
+.abhyas-case-select small {
+  color: var(--text-muted);
+  font-size: 0.73rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.abhyas-complete-icon {
+  flex-shrink: 0;
+  color: var(--tier-green-badge);
+}
+
+.abhyas-exercise-heading {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--divider-soft);
+}
+
+.abhyas-workspace {
+  display: grid;
+  align-items: start;
+  gap: clamp(18px, 3vw, 32px);
+  padding-top: clamp(15px, 2vw, 22px);
+}
+
+.abhyas-record,
+.abhyas-response {
+  min-width: 0;
+}
+
+.abhyas-scenario {
+  max-width: 60ch;
+  line-height: 1.6;
+}
+
+.abhyas-context,
+.abhyas-input-panel {
+  padding: 12px;
+  border: 1px solid var(--divider-soft);
+  border-radius: 12px;
+  background: #fcfaf8;
+}
+
+.abhyas-context .info-pill {
+  background: #f2edf4;
+  font-size: 0.78rem;
+}
+
+.abhyas-fields .field {
+  min-width: 0;
+}
+
+.abhyas-fields input {
+  appearance: textfield;
+}
+
+.abhyas-fields input::-webkit-inner-spin-button,
+.abhyas-fields input::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+.abhyas-preview-btn {
+  width: fit-content;
+  min-height: var(--touch-target-min);
+  padding-inline: 12px;
+  box-shadow: none;
+}
+
+.abhyas-tier-field {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.abhyas-tier-field legend {
+  margin-bottom: 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.abhyas-tiers {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.abhyas-tier {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 8px 5px;
+  border: 1px solid var(--risk-stroke);
+  border-radius: 11px;
+  background: var(--risk-fill);
+  color: var(--risk-ink);
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.abhyas-tier svg {
+  flex-shrink: 0;
+}
+
+.abhyas-tier:hover,
+.abhyas-tier[aria-pressed="true"] {
+  border-color: var(--risk-accent);
+  box-shadow: inset 0 0 0 1px var(--risk-accent);
+}
+
+.abhyas-tier[aria-pressed="true"] {
+  background: var(--risk-ink);
+  color: #fff;
+}
+
+.abhyas-tier[data-risk-tier="YELLOW"][aria-pressed="true"] {
+  background: #f5cd65;
+  color: var(--risk-ink);
+}
+
+.abhyas-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.abhyas-result,
+.abhyas-hint,
+.abhyas-measurement-note {
+  padding: 10px 12px;
+  border: 1px solid var(--risk-stroke, var(--divider-soft));
+  border-radius: 12px;
+  background: var(--risk-fill, #fcfaf8);
+  color: var(--risk-ink, var(--text-high-contrast));
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.abhyas-result[data-passed="true"] {
+  border-color: var(--tier-green-border);
+  background: #f1f8f3;
+}
+
+.abhyas-result-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--risk-stroke);
+  border-radius: 999px;
+  background: var(--risk-fill);
+  color: var(--risk-ink);
+  font-weight: 600;
+}
+
+.abhyas-hint {
+  border-color: #e8cf80;
+  background: #fffae9;
+}
+
+.abhyas .abhyas-voice {
+  background: var(--surface-card);
+  box-shadow: 0 3px 12px rgb(43 33 41 / 4%);
+}
+
+.abhyas-voice summary,
+.abhyas-library summary {
+  padding-block: 5px;
+  color: var(--brand-primary);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.abhyas-voice[open] summary,
+.abhyas-library[open] summary {
+  margin-bottom: 12px;
+}
+
+@media (min-width: 700px) {
+  .abhyas-case-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 860px) {
+  .abhyas-workspace {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  }
+
+  .abhyas-record {
+    padding-inline-end: 20px;
+    border-inline-end: 1px solid var(--divider-soft);
+  }
+}
+
+@media (max-width: 479px) {
+  .abhyas-tier {
+    flex-direction: column;
+    min-height: 58px;
+  }
+}

@@ -152,7 +152,7 @@ export default function AwwHome({
   const [localSearchQuery, setLocalSearchQuery] = useState("");
   const registerChildButton = onRegisterChild && !readOnly && (
     <button type="button" onClick={onRegisterChild}
-      className="inline-flex w-fit items-center gap-2 rounded-xl bg-[#0F4C45] px-4 py-3 min-h-11 text-white font-semibold">
+      className="primary-btn register-child-btn">
       <UserPlus size={16} aria-hidden="true" /> {tr("नया बच्चा जोड़ें", "Add New Child")}
     </button>
   );
@@ -1221,7 +1221,7 @@ export default function AwwHome({
           </div>
         )}
 
-        <div className="segmented-bar" role="tablist" aria-label={tr("गृह भ्रमण स्थिति फ़िल्टर", "Home visit level filter")}>
+        <div className="segmented-bar risk-filter" role="tablist" aria-label={tr("गृह भ्रमण स्थिति फ़िल्टर", "Home visit level filter")}>
           {[
             { id: "ALL", label: tr(`सभी (${homeVisitCounts.ALL})`, `All (${homeVisitCounts.ALL})`) },
             { id: "RED", label: tr(`तुरंत (${homeVisitCounts.RED})`, `Urgent (${homeVisitCounts.RED})`) },
@@ -1233,6 +1233,7 @@ export default function AwwHome({
               type="button"
               role="tab"
               aria-selected={homeVisitFilter === f.id}
+              data-risk-tier={f.id === "ALL" ? undefined : f.id}
               className={`seg-btn ${homeVisitFilter === f.id ? "active" : ""}`}
               onClick={() => setHomeVisitFilter(f.id)}
             >
@@ -1468,7 +1469,7 @@ export default function AwwHome({
               : tr("लाभार्थी या बच्चे का नाम खोजें", "Search beneficiary or child name")
           }
         />
-        <div className="segmented-bar" role="tablist" aria-label={tr("स्थिति फ़िल्टर", "Status filter")}>
+        <div className="segmented-bar risk-filter" role="tablist" aria-label={tr("स्थिति फ़िल्टर", "Status filter")}>
           {[
             { id: "ALL", label: tr("सभी", "All") },
             { id: "RED", label: tr("तुरंत", "Urgent") },
@@ -1480,6 +1481,7 @@ export default function AwwHome({
               type="button"
               role="tab"
               aria-selected={allFilter === f.id}
+              data-risk-tier={f.id === "ALL" ? undefined : f.id}
               className={`seg-btn ${allFilter === f.id ? "active" : ""}`}
               onClick={() => setAllFilter(f.id)}
             >
