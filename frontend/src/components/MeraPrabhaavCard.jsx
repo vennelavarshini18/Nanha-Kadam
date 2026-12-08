@@ -1,11 +1,16 @@
-import { IMPACT_BADGES } from "../lib/impact.js";
 import { useEffect, useMemo, useState } from "react";
-import { Award, CheckCircle2, Clock, Share2, Sparkles, TrendingUp } from "lucide-react";
+import { Award, CheckCircle2, Clock, Share2, Sparkles, Square, Volume2 } from "lucide-react";
 import { isFeatureEnabled } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
-import { computeLocalWorkerImpact, renderImpactPngBlob } from "../lib/impact.js";
+import {
+  computeLocalImpactFeedback, computeLocalWorkerImpact, describeImpactFocus, IMPACT_BADGES, renderImpactPngBlob,
+} from "../lib/impact.js";
+import { createSpeechToggleController, selectLocalSpeechVoice } from "../lib/speechToggle.js";
 import { apiUrl, getAuthToken } from "../lib/syncClient.js";
 import { StatTile, TierBadge } from "../ui/Primitives.jsx";
+
+// The API can finish warming the daily cache for up to ten seconds after the first response.
+const COACH_REFRESH_MS = 10_500;
 
 export default function MeraPrabhaavCard({
   evaluatedChildren = [],
@@ -13,14 +18,25 @@ export default function MeraPrabhaavCard({
   wardInfo = null,
   session = null,
   asof = "2026-10-15",
+  readOnly = false,
+  isOnline = globalThis.navigator?.onLine ?? true,
 }) {
   const { lang, tr, pickName } = useLang();
   const impactEnabled = isFeatureEnabled("impact", true);
   const [serverImpact, setServerImpact] = useState(null);
   const [sharing, setSharing] = useState(false);
   const [shareMsg, setShareMsg] = useState("");
+  const [voices, setVoices] = useState([]);
+  const [playing, setPlaying] = useState(null);
+  const [audioFailed, setAudioFailed] = useState(false);
+  const [audio] = useState(() => createSpeechToggleController({
+    onStateChange: setPlaying,
+    onError: () => setAudioFailed(true),
+    startTimeoutMs: 3500,
+  }));
 
   const wardId = wardInfo?.ward_id || session?.wardId || "ward_3";
+  const impactKey = `${session?.userId || ""}:${wardId}:${asof}`;
 
   const localStats = useMemo(
     () => computeLocalWorkerImpact({ evaluatedChildren, detailsMap, asof }),
@@ -28,39 +44,72 @@ export default function MeraPrabhaavCard({
   );
 
   useEffect(() => {
-    if (!impactEnabled || typeof navigator === "undefined" || !navigator.onLine) return;
-    let cancelled = false;
-    (async () => {
+    if (!impactEnabled || !session || !isOnline || readOnly) return;
+    const controller = new AbortController();
+    let refreshTimer;
+    const month = localStats.month;
+    async function loadImpact(allowRefresh) {
       try {
-        const token = await getAuthToken(session || { scope: "AWW", wardId });
+        const token = await getAuthToken(session);
         const res = await fetch(
-          apiUrl(`/api/v1/impact/me?month=${encodeURIComponent(localStats.month)}`),
-          { headers: { Authorization: `Bearer ${token}` } },
+          apiUrl(`/api/v1/impact/me?month=${encodeURIComponent(month)}&ward_id=${encodeURIComponent(wardId)}`),
+          { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal, cache: "no-store" },
         );
-        if (res.ok && !cancelled) {
-          setServerImpact(await res.json());
+        if (!res.ok) return;
+        const data = await res.json();
+        if (controller.signal.aborted || data.ward_id !== wardId || data.month !== month) return;
+        setServerImpact({ key: impactKey, data });
+        if (allowRefresh && data.feedback_mode === "DETERMINISTIC_RAG") {
+          refreshTimer = setTimeout(() => loadImpact(false), COACH_REFRESH_MS);
         }
       } catch {
-        // Offline-first or endpoint unavailable
+        // Local coaching remains available during a failed or cancelled request.
       }
-    })();
+    }
+    loadImpact(true);
     return () => {
-      cancelled = true;
+      controller.abort();
+      clearTimeout(refreshTimer);
     };
-  }, [impactEnabled, session, wardId, localStats.month]);
+  }, [impactEnabled, impactKey, isOnline, readOnly, session, wardId, localStats.month]);
 
-  if (!impactEnabled) return null;
-
-  const stats = serverImpact
+  const savedImpact = !readOnly && serverImpact?.key === impactKey ? serverImpact.data : null;
+  const stats = savedImpact
     ? {
         ...localStats,
-        ...serverImpact,
-        improved: serverImpact.improved ?? localStats.improved,
-        children_followed: serverImpact.children_followed ?? localStats.children_followed,
-        flagged_early: serverImpact.flagged_early ?? localStats.flagged_early,
-        actions_closed: serverImpact.actions_closed ?? localStats.actions_closed,
+        ...savedImpact,
+        improved: savedImpact.improved ?? localStats.improved,
+        children_followed: savedImpact.children_followed ?? localStats.children_followed,
+        flagged_early: savedImpact.flagged_early ?? localStats.flagged_early,
+        actions_closed: savedImpact.actions_closed ?? localStats.actions_closed,
       }
     : localStats;
+  const coaching = isOnline && savedImpact?.feedback_hi && savedImpact.feedback_en &&
+    savedImpact.next_focus_hi && savedImpact.next_focus_en
+    ? savedImpact
+    : computeLocalImpactFeedback({ stats, evaluatedChildren, detailsMap, asof, wardId });
+  const hindiVoice = selectLocalSpeechVoice(voices, "hi-IN");
+  const englishVoice = lang === "en" ? selectLocalSpeechVoice(voices, "en-IN") : null;
+  const voice = englishVoice || hindiVoice;
+  const focusEvidence = describeImpactFocus(coaching);
+  const spokenText = englishVoice
+    ? [coaching.feedback_en, focusEvidence?.[1], coaching.next_focus_en].filter(Boolean).join(" ")
+    : [coaching.feedback_hi, focusEvidence?.[0], coaching.next_focus_hi].filter(Boolean).join(" ");
+
+  useEffect(() => {
+    const synth = globalThis.speechSynthesis;
+    if (!impactEnabled || !synth || typeof globalThis.SpeechSynthesisUtterance !== "function") return;
+    const update = () => setVoices(synth.getVoices());
+    update();
+    synth.addEventListener?.("voiceschanged", update);
+    return () => synth.removeEventListener?.("voiceschanged", update);
+  }, [impactEnabled]);
+
+  useEffect(() => () => {
+    if (audio.getActiveId()) audio.stop();
+  }, [audio, spokenText, voice]);
+
+  if (!impactEnabled) return null;
 
   const verifiedAt = stats.verified_at || null;
   const praiseNote = stats.praise_note || "";
@@ -193,13 +242,53 @@ export default function MeraPrabhaavCard({
         </div>
       )}
 
-      <p className="muted" style={{ color: "#2F483B" }}>
-        <TrendingUp size={14} style={{ verticalAlign: "middle", marginRight: "4px" }} aria-hidden="true" />
-        {tr(
-          `इस महीने ${stats.improved} बच्चों की स्थिति सुधरी है और ${stats.flagged_early} बच्चों में समय से पहले जोखिम की पहचान हुई।`,
-          `This month, ${stats.improved} child(ren) improved and ${stats.flagged_early} child(ren) were flagged early.`,
+      <section className="action-box stack" aria-label={tr("वार्ड के लिए सुझाव", "Ward coaching")}>
+        <div className="row-between" style={{ gap: "6px", flexWrap: "wrap" }}>
+          <span className="info-pill">
+            {coaching.feedback_mode === "ONLINE_LLM_RAG"
+              ? tr("AI + गाइडबुक सुझाव", "AI + Guidebook Coach")
+              : tr("वार्ड + गाइडबुक सुझाव", "Ward + Guidebook Coach")}
+          </span>
+          {hindiVoice && (
+            <button type="button" className="text-link-btn" aria-pressed={Boolean(playing)}
+              onClick={() => {
+                setAudioFailed(false);
+                audio.toggle("impact-coaching", spokenText, { lang: voice.lang, voice });
+              }}
+            >
+              {playing ? <Square size={15} aria-hidden="true" /> : <Volume2 size={15} aria-hidden="true" />}
+              {playing ? tr("आवाज़ रोकें", "Stop audio") : tr("सुनें", "Speak")}
+            </button>
+          )}
+        </div>
+        <p>{tr(coaching.feedback_hi, coaching.feedback_en)}</p>
+        {focusEvidence && (
+          <div className="stack" style={{ gap: "4px" }}>
+            <strong>{tr("इस पर ध्यान क्यों दें", "Why this focus")}</strong>
+            <p>{tr(...focusEvidence)}</p>
+          </div>
         )}
-      </p>
+        <div className="stack" style={{ gap: "4px" }}>
+          <strong>{tr("अगला कदम", "Next focus")}</strong>
+          <p>{tr(coaching.next_focus_hi, coaching.next_focus_en)}</p>
+        </div>
+        {(coaching.citations || []).length > 0 && (
+          <details>
+            <summary className="muted">{tr("गाइडबुक स्रोत देखें", "View guidebook sources")}</summary>
+            <ul className="stack m-0 list-none p-0" aria-label={tr("गाइडबुक स्रोत", "Guidebook sources")}>
+              {coaching.citations.map((row) => (
+                <li key={row.chunk_id} className="stack" style={{ gap: "2px", paddingTop: "6px" }}>
+                  <strong>{row.title_hi}</strong>
+                  <small className="muted">[{row.chunk_id}] · {row.source}</small>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {audioFailed && <p className="muted" role="status">
+          {tr("आवाज़ शुरू नहीं हुई। फिर कोशिश करें।", "Playback did not start. Try again.")}
+        </p>}
+      </section>
 
       <div className="row-between" style={{ flexWrap: "wrap", gap: "8px" }}>
         <button

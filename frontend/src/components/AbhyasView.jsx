@@ -60,6 +60,7 @@ export default function AbhyasView({
   session = null,
   asof = "2026-10-15",
   readOnly = false,
+  isOnline,
 }) {
   const { lang, tr } = useLang();
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -507,6 +508,8 @@ export default function AbhyasView({
         wardInfo={wardInfo}
         session={session}
         asof={asof}
+        readOnly={readOnly}
+        isOnline={isOnline}
       />
 
       <details className="abhyas-panel abhyas-library">

@@ -1,5 +1,4 @@
 import { isNrcReferral, referralReasonLabel } from "../lib/referrals.js";
-import { IMPACT_BADGES } from "../lib/impact.js";
 import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
@@ -25,7 +24,9 @@ import {
 } from "../lib/ewmaCluster.js";
 import { isFeatureEnabled } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
-import { computeLocalWorkerImpact } from "../lib/impact.js";
+import {
+  computeLocalImpactFeedback, computeLocalWorkerImpact, firstImpactSentence, IMPACT_BADGES, IMPACT_PRAISE_FALLBACK,
+} from "../lib/impact.js";
 import { apiUrl, getAuthToken } from "../lib/syncClient.js";
 import { getChildAvatarSrc } from "../lib/avatarHelper.js";
 import { WeightCheckEvidence } from "./VhsndWeightCheck.jsx";
@@ -65,6 +66,7 @@ export default function SupervisorDashboard({
   session = null,
   asof = "2026-10-15",
   readOnly = false,
+  isOnline = globalThis.navigator?.onLine ?? true,
   replayFrames = null,
   onSelectChild,
   onRefresh,
@@ -179,15 +181,16 @@ export default function SupervisorDashboard({
     }
   }
 
-  async function loadSupervisorImpact() {
-    if (!impactEnabled || typeof navigator === "undefined" || !navigator.onLine) return;
+  async function loadSupervisorImpact(signal) {
     try {
       const token = await getAuthToken(session || { scope: "MUKHYA_SEVIKA" });
       const res = await fetch(apiUrl(`/api/v1/supervisor/impact?month=${encodeURIComponent(asof.slice(0, 7))}`), {
         headers: { Authorization: `Bearer ${token}` },
+        signal,
       });
       if (res.ok) {
         const data = await res.json();
+        if (signal.aborted) return;
         const byWard = {};
         for (const row of data?.items || data || []) {
           if (row.ward_id) byWard[row.ward_id] = row;
@@ -213,9 +216,15 @@ export default function SupervisorDashboard({
       loadDqEvents();
       loadThrCauses();
       loadReadiness();
-      loadSupervisorImpact();
     }
-  }, [supTab, dqAuditEnabled, thrViewEnabled, readinessEnabled, impactEnabled, asof]);
+  }, [supTab, dqAuditEnabled, thrViewEnabled, readinessEnabled, asof]);
+
+  useEffect(() => {
+    if (supTab !== "DQ_THR" || !impactEnabled || !isOnline || readOnly) return;
+    const request = new AbortController();
+    loadSupervisorImpact(request.signal);
+    return () => request.abort();
+  }, [supTab, impactEnabled, isOnline, readOnly, asof, session]);
 
   function handleUpdateClusterState(wardId, statusVal) {
     if (readOnly) return;
@@ -232,10 +241,10 @@ export default function SupervisorDashboard({
     }
   }
 
-  async function handleDraftPraise(wardId, month) {
+  async function handleDraftPraise(wardId, month, localPraise) {
     if (readOnly || praiseBusy) return;
     setPraiseBusy(true);
-    let draft = "बच्चों की देखभाल और नियमित फॉलो-अप के लिए आपके प्रयासों की सराहना है।";
+    let draft = localPraise || IMPACT_PRAISE_FALLBACK;
     try {
       if (navigator.onLine) {
         const token = await getAuthToken(session);
@@ -256,7 +265,8 @@ export default function SupervisorDashboard({
   async function handleVerifyImpact(wardStat, localMetrics) {
     if (readOnly || praiseBusy) return;
     const wardId = wardStat.wardId;
-    const recordId = impactRows[wardId]?.id || wardId;
+    const saved = impactRows[wardId];
+    const recordId = saved?.month === localMetrics.month ? saved.id || wardId : wardId;
     const praise = (praiseDrafts[wardId] || "").trim();
     if (!praise) return;
     setPraiseBusy(true);
@@ -1492,8 +1502,14 @@ export default function SupervisorDashboard({
                     detailsMap,
                     asof,
                   });
-                  const srvImp = impactRows[w.wardId];
+                  const cached = impactRows[w.wardId];
+                  const srvImp = !readOnly && cached?.month === localImp.month ? cached : null;
                   const merged = srvImp ? { ...localImp, ...srvImp } : localImp;
+                  const coaching = isOnline && srvImp?.next_focus_hi && srvImp.next_focus_en
+                    ? srvImp
+                    : computeLocalImpactFeedback({
+                        stats: merged, evaluatedChildren: w.items, detailsMap, asof, worker: w.aww, wardId: w.wardId,
+                      });
                   const verifyEntry =
                     (merged.verified_at ? { verified_at: merged.verified_at, praise_note: merged.praise_note } : null);
                   const ratioStr =
@@ -1525,6 +1541,10 @@ export default function SupervisorDashboard({
                           `On-time follow-ups: ${merged.on_time_pct}%`,
                         )}</p>
                       )}
+                      <p className="muted">
+                        <strong>{tr("सहायता के सुझाव", "Support suggestions")}</strong>
+                        {" · "}{firstImpactSentence(tr(coaching.next_focus_hi, coaching.next_focus_en))}
+                      </p>
                       {praiseError[w.wardId] && <p role="alert">{praiseError[w.wardId]}</p>}
                       {verifyEntry?.praise_note ? (
                         <p className="muted" style={{ color: "#2F483B", fontSize: "12px" }}>
@@ -1548,7 +1568,7 @@ export default function SupervisorDashboard({
                             type="button"
                             className="secondary-btn"
                             disabled={readOnly || praiseBusy}
-                            onClick={() => handleDraftPraise(w.wardId, merged.month)}
+                            onClick={() => handleDraftPraise(w.wardId, merged.month, coaching.feedback_hi)}
                           >
                             {tr("शाबाशी का मसौदा", "Draft Hindi Praise")}
                           </button>

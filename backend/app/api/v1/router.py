@@ -10,7 +10,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional, Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Response, status
 from fastapi.responses import HTMLResponse
 from pydantic import ValidationError
 from sqlalchemy import text
@@ -143,6 +143,7 @@ from app.services.impact import (
     list_supervisor_impacts,
     verify_ward_impact,
 )
+from app.services.impact_story import IST as IMPACT_STORY_TZ, ward_impact_story
 from app.services.l0_guardian import check_measurement_l0
 from app.services.rag import answer_poochhiye, get_grounded_action_advice, retrieve_guidelines
 from app.services.readiness import (
@@ -3170,21 +3171,32 @@ def get_replay_frames(
 
 @api_router.get("/impact/me", response_model=WorkerImpactRead, tags=["impact"])
 def get_impact_me(
+    background_tasks: BackgroundTasks,
     month: Optional[str] = Query(default=None),
     ward_id: Optional[str] = Query(default=None),
+    include_story: bool = Query(default=False),
+    asof: Optional[date] = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> WorkerImpactRead:
     require_feature("impact")
     if current_user.role == Role.AWW.value:
-        if ward_id:
-            enforce_ward_scope(current_user, ward_id)
-        target_ward = current_user.ward_id or "ward_3"
+        target_ward = enforce_ward_scope(current_user, ward_id)
         target_uid = current_user.user_id
     else:
         target_ward = ward_id or "ward_3"
         target_uid = None
-    return WorkerImpactRead(**compute_ward_impact(db, target_ward, user_id=target_uid, month=month))
+    if include_story and month is None:
+        month = (asof or datetime.now(IMPACT_STORY_TZ).date()).strftime("%Y-%m")
+    metrics = compute_ward_impact(
+        db, target_ward, user_id=target_uid, month=month, include_feedback=not include_story, use_llm=not include_story,
+        schedule_feedback=background_tasks.add_task,
+    )
+    if include_story:
+        metrics["story"] = ward_impact_story(
+            db, target_ward, metrics["user_id"], asof, month=metrics["month"], schedule=background_tasks.add_task,
+        )
+    return WorkerImpactRead(**metrics)
 
 
 @api_router.get("/supervisor/impact", response_model=SupervisorImpactResponse, tags=["supervisor", "impact"])
@@ -3215,7 +3227,7 @@ def draft_supervisor_praise(
     _require_supervisor(current_user)
     if db.get(Ward, ward_id) is None:
         raise HTTPException(status_code=404, detail="Ward not found")
-    return {"praise_hi": draft_worker_praise(compute_ward_impact(db, ward_id, month=month))}
+    return {"praise_hi": draft_worker_praise(compute_ward_impact(db, ward_id, month=month, include_feedback=True))}
 
 
 @api_router.post(

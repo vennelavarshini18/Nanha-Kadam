@@ -1194,6 +1194,237 @@ def test_praise_draft_uses_aggregates_and_requires_supervisor_send(unit_client, 
     assert client.get(view, headers=worker).json()["praise_note"] == text
 
 
+def _choose_impact_coaching(prompt):
+    data = json.loads(prompt.split("\n", 1)[1])
+    feedback_hi, feedback_en = data["achievement_pairs"][-1]
+    next_focus_hi, next_focus_en = data["next_focus_pairs"][0]
+    return {
+        "feedback_hi": feedback_hi, "feedback_en": feedback_en,
+        "next_focus_hi": next_focus_hi, "next_focus_en": next_focus_en,
+        "citation_ids": data["citation_ids"],
+    }
+
+
+def test_impact_coaching_api_serves_fallback_then_reuses_validated_ward_feedback(unit_client, monkeypatch):
+    from types import SimpleNamespace
+    from app.models.core import Risk, Thr, Visit
+    from app.models.derived import DqEvent, ReadinessStatus
+    from app.models.hero import CounsellingPlay
+    from app.services import impact
+
+    client, sessions = unit_client
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    supervisor = {"Authorization": f"Bearer {_login(client, 'usr_sup_01')}"}
+    monkeypatch.setattr(impact, "_FEEDBACK_CACHE", {})
+    at = datetime(2026, 10, 15, 9, tzinfo=timezone.utc)
+    with sessions() as db:
+        db.add_all([
+            Child(child_id="chd_coaching_practice", ward_id="ward_3", household_id="hh_3_1",
+                  name="PRIVATE_PRACTICE_NAME", dob=date(2025, 1, 1), sex="F", is_practice=True),
+            Risk(child_id="chd_coaching_practice", asof=at.date(), tier="RED", l1_class="SAM",
+                 l2_flags=["DANGER_SIGN"], p30=0.5, p60=0.5, action_code="practice"),
+            Thr(child_id="chd_e2e_1", period="2026-10", entitled=True, collected=False, miss_reason="STOCKOUT"),
+            Thr(child_id="chd_e2e_2", period="2026-10", entitled=True, collected=False, miss_reason="FAMILY_ABSENT"),
+            CounsellingPlay(play_id="play_coaching", child_id="chd_e2e_1", audio_id="demo_audio", ts=at, completed=True),
+            CounsellingPlay(play_id="play_coaching_practice", child_id="chd_coaching_practice", audio_id="demo_audio",
+                            ts=at, completed=True),
+            Visit(visit_id="visit_coaching", child_id="chd_e2e_1", planned=at.date(), actual=at.date(),
+                  type="HOME_VISIT", gps_status="VERIFIED", lat=12.345678, lng=34.567891),
+            DqEvent(dq_id="dq_coaching", ward_id="ward_3", detected_at=at, type="HEAPING", resolved=False),
+            ReadinessStatus(user_id="usr_aww_3", asof=at.date(), status="FIELD_READY"),
+        ])
+        db.get(User, "usr_aww_3").abhyas_completed = True
+        db.commit()
+
+    calls = []
+
+    def gateway(task, prompt, schema, validate):
+        assert task == "impact_coach"
+        assert all(value not in prompt for value in (
+            "12.345678", "34.567891", "PRIVATE_PRACTICE_NAME", "chd_e2e", "usr_aww", "ward_3", "DANGER_SIGN",
+        ))
+        context = json.loads(prompt.split("\n", 1)[1])["ward_context"]
+        assert context["thr_stockout"] == context["thr_family_absent"] == 1
+        assert context["unresolved_dq"] == 1 and context["heaping_warning"]
+        assert context["abhyas_completed"] and context["readiness"] == "FIELD_READY"
+        assert context["counselling_plays"] == 1
+        calls.append(prompt)
+        return SimpleNamespace(out=validate(_choose_impact_coaching(prompt)))
+
+    monkeypatch.setattr(impact, "llm_json", gateway)
+    path = "/api/v1/impact/me?month=2026-10"
+    first = client.get(path, headers=worker).json()
+    assert first["feedback_mode"] == "DETERMINISTIC_RAG"
+    assert first["top_triggers"][0] == "SAM"
+    assert first["focus_signals"]["SAM"] == 2
+    assert first["citations"]
+    assert all(first[key] for key in impact._COACH_FIELDS)
+    assert "ranking_score" not in first
+    assert first["children_followed"] == first["counselling_plays"] == 1
+
+    second = client.get(path, headers=worker).json()
+    assert second["feedback_mode"] == "ONLINE_LLM_RAG"
+    assert second["feedback_en"] != first["feedback_en"]
+    assert client.get(path, headers=worker).json() == second
+    other_month = client.get("/api/v1/impact/me?month=2026-09", headers=worker).json()
+    assert other_month["feedback_mode"] == "DETERMINISTIC_RAG"
+
+    summary = client.get("/api/v1/supervisor/impact?month=2026-10", headers=supervisor).json()
+    empty = next(row for row in summary["items"] if row["ward_id"] == "ward_4")
+    assert summary["non_ranking"]
+    assert all(row["feedback_mode"] == "DETERMINISTIC_RAG" for row in summary["items"])
+    assert empty["top_triggers"] == []
+    assert empty["children_followed"] == 0
+    assert "Small steps count" in empty["feedback_en"]
+    assert not impact._REJECTED_LANGUAGE.search(empty["feedback_hi"] + empty["next_focus_en"])
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(("field", "invalid"), [
+    ("feedback_en", "You followed 99 children."),
+    ("feedback_hi", "आपने ९९ बच्चों की देखभाल की।"),
+    ("feedback_en", "You are the best worker at this rank."),
+    ("feedback_hi", "सबसे खराब वार्ड का रैंक।"),
+    ("next_focus_en", "There is an outbreak."),
+    ("next_focus_hi", "महामारी और प्रकोप की खबर।"),
+    ("next_focus_en", "Give ibuprofen."),
+    ("feedback_en", "You helped. Keep it up. Thanks."),
+    ("citation_ids", ["unretrieved"]),
+])
+def test_impact_coaching_rejects_unsafe_model_output(monkeypatch, field, invalid):
+    from types import SimpleNamespace
+    from app.services import impact
+
+    metrics = {"children_followed": 2}
+    context = {"top_triggers": ["DIARRHOEA"]}
+    citations = impact._coach_citations(context["top_triggers"])
+
+    def gateway(task, prompt, schema, validate):
+        raw = {**_choose_impact_coaching(prompt), field: invalid}
+        with pytest.raises(ValueError):
+            validate(raw)
+        return SimpleNamespace(out=raw)  # The service also checks a gateway return independently.
+
+    monkeypatch.setattr(impact, "llm_json", gateway)
+    data = impact.generate_impact_feedback(metrics, context, citations)
+    assert data == impact.generate_impact_feedback(metrics, context, citations, use_llm=False)
+    assert data["feedback_mode"] == "DETERMINISTIC_RAG"
+    assert "ORS and zinc" in data["next_focus_en"]
+    assert all(impact._valid_coach_text(data[key], metrics) for key in impact._COACH_FIELDS)
+
+
+def test_impact_coaching_schedules_only_once_and_discards_late_results(monkeypatch):
+    from types import SimpleNamespace
+    from app.services import impact
+
+    monkeypatch.setattr(impact, "_FEEDBACK_CACHE", {})
+    tasks = []
+    calls = []
+    clock = iter([0.0, 10.1])
+    monkeypatch.setattr(impact, "monotonic", lambda: next(clock))
+
+    def gateway(task, prompt, schema, validate):
+        calls.append(task)
+        return SimpleNamespace(out=validate(_choose_impact_coaching(prompt)))
+
+    monkeypatch.setattr(impact, "llm_json", gateway)
+    metrics = {"month": "2026-10", "children_followed": 2}
+    context = {"top_triggers": ["FLATLINE"]}
+    first = impact._feedback_for_request("ward_3", metrics, context, True, tasks.append)
+    assert impact._feedback_for_request("ward_3", metrics, context, True, tasks.append) == first
+    assert not calls and len(tasks) == 1
+    tasks.pop()()
+    assert impact._feedback_for_request("ward_3", metrics, context, True, tasks.append) == first
+    assert calls == ["impact_coach"] and not tasks
+
+
+def test_every_deterministic_impact_focus_uses_safe_text_and_real_citations():
+    from app.services import impact
+
+    for trigger in impact._coach_templates()["focus"]:
+        for count in (0, 1, 2):
+            metrics = {"children_followed": count}
+            citations = impact._coach_citations([trigger])
+            data = impact.generate_impact_feedback(metrics, {"top_triggers": [trigger]}, citations, use_llm=False)
+            assert data["citations"], trigger
+            assert all(impact._valid_coach_text(data[key], metrics) for key in impact._COACH_FIELDS), trigger
+
+
+def test_impact_feedback_explains_follow_up_and_early_signals_instead_of_repeating_the_roster():
+    from app.services import impact
+
+    metrics = {"children_followed": 54, "flagged_early": 19, "actions_closed": 5}
+    context = {"top_triggers": ["SAM"], "trigger_counts": {"SAM": 2}}
+    data = impact.generate_impact_feedback(metrics, context, impact._coach_citations(["SAM"]), use_llm=False)
+    assert "5 दर्ज फॉलो-अप" in data["feedback_hi"] and "19 बच्चों" in data["feedback_hi"]
+    assert "54" not in data["feedback_en"]
+    assert data["focus_signals"] == {"SAM": 2}
+    assert "Record the agreed date" in data["next_focus_en"]
+    assert all(impact._valid_coach_text(data[key], metrics) for key in impact._COACH_FIELDS)
+
+
+def test_impact_story_api_keeps_names_out_of_polish_and_resolves_them_afterward(unit_client, monkeypatch):
+    from types import SimpleNamespace
+    from app.models.core import AshaNote, Risk, Visit
+    from app.services import impact_story
+
+    client, sessions = unit_client
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    monkeypatch.setattr(impact_story, "_STORY_CACHE", {})
+    with sessions() as db:
+        child = db.get(Child, "chd_e2e_1")
+        child.name_hi, child.name = "आशा निजीउपनाम", "Asha SecretSurname"
+        next_child = db.get(Child, "chd_e2e_2")
+        next_child.name_hi, next_child.name = "रवि गुप्त", "Ravi OtherSurname"
+        db.add_all([
+            Risk(child_id=child.child_id, asof=date(2026, 10, 8), tier="YELLOW", l1_class="MAM",
+                 p30=0.4, p60=0.4, action_code="ACT_YELLOW_1"),
+            Risk(child_id=child.child_id, asof=date(2026, 10, 17), tier="GREEN", l1_class="NORMAL",
+                 p30=0.1, p60=0.1, action_code="ACT_GREEN_1"),
+            Visit(visit_id="impact_story_visit", child_id=child.child_id, user_id="usr_aww_3",
+                  planned=date(2026, 10, 13), actual=date(2026, 10, 13), type="HOME_VISIT",
+                  lat=12.345678, lng=34.567891),
+            AshaNote(note_id="impact_story_note", child_id=child.child_id, ward_id="ward_3",
+                     date=date(2026, 10, 13), text_hi="PRIVATE_HANDOFF", author="usr_aww_3"),
+        ])
+        db.commit()
+
+    calls = []
+
+    def gateway(task, prompt, schema, validate):
+        assert task == "impact_story"
+        assert all(value not in prompt for value in (
+            "आशा", "Asha", "रवि", "Ravi", "Surname", "PRIVATE_HANDOFF", "chd_e2e_1",
+            "12.345678", "34.567891", "usr_aww_3", "ward_3",
+        ))
+        payload = json.loads(prompt.split("\n", 1)[1])
+        assert payload["story"]["facts"]["child"] == "{child_1}"
+        assert payload["story"]["next_child"] == "{child_2}"
+        assert len(payload["style_examples"]) == 4
+        raw = dict(zip(impact_story._FIELDS, (*payload["praise_pairs"][0], *payload["next_step_pair"])))
+        calls.append(prompt)
+        return SimpleNamespace(out=validate(raw))
+
+    monkeypatch.setattr(impact_story, "llm_json", gateway)
+    path = "/api/v1/impact/me?include_story=true&asof=2026-10-20"
+    response = client.get(path, headers=worker)
+    assert response.status_code == 200, response.text
+    first = response.json()["story"]
+    assert first["story_type"] == "RECOVERY"
+    assert first["window_start"] == "2026-10-07" and first["window_end"] == "2026-10-20"
+    assert first["feedback_mode"] == "DETERMINISTIC_RAG"
+    assert "Asha" in first["praise_en"] and "आशा" in first["praise_hi"]
+    assert "Ravi" in first["next_step_en"] and "Surname" not in first["praise_en"]
+    assert "{" not in first["praise_hi"] + first["next_step_en"]
+    assert len(first["citations"]) == 1
+    assert client.get(path + "&ward_id=ward_4", headers=worker).status_code == 403
+
+    second = client.get(path, headers=worker).json()["story"]
+    assert second["feedback_mode"] == "ONLINE_LLM_RAG"
+    assert client.get(path, headers=worker).json()["story"] == second
+    assert len(calls) == 1
+
+
 def test_practice_completion_reaches_supervisor_readiness(unit_client):
     from app.services.readiness import PRACTICE_CASE_IDS
 
