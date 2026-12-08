@@ -57,6 +57,7 @@ export default function VhsndBatchView({
   const [weightKg, setWeightKg] = useState("");
   const [lenHtCm, setLenHtCm] = useState("");
   const [muacCm, setMuacCm] = useState("");
+  const [oedemaObservation, setOedemaObservation] = useState(null);
   const [errors, setErrors] = useState([]);
   const [warnings, setWarnings] = useState([]);
   const [pendingOverride, setPendingOverride] = useState(false);
@@ -218,6 +219,7 @@ export default function VhsndBatchView({
     setWeightKg("");
     setLenHtCm("");
     setMuacCm("");
+    setOedemaObservation(null);
     setErrors([]);
     setWarnings([]);
     setPendingOverride(false);
@@ -297,7 +299,7 @@ export default function VhsndBatchView({
         len_ht_cm: Number(ht.toFixed(1)),
         meas_type: measType,
         muac_cm: muac !== null ? Number(muac.toFixed(1)) : null,
-        oedema: false,
+        oedema: oedemaObservation?.childId === ch.child_id ? oedemaObservation.present : null,
         z_wfh: approxZ,
         session_id: vhsndSession?.session_id || null,
         entry_mode: "LIVE",
@@ -633,6 +635,26 @@ export default function VhsndBatchView({
               />
             </label>
           )}
+
+          <label className="stack" style={{ gap: "4px" }}>
+            <span>{tr("दोनों पैरों में सूजन (ओडीमा)", "Bilateral pitting oedema")}</span>
+            <select
+              value={oedemaObservation?.childId === currentSlot.child.child_id
+                ? String(oedemaObservation.present)
+                : "null"}
+              onChange={(event) => {
+                const value = event.target.value;
+                setOedemaObservation({
+                  childId: currentSlot.child.child_id,
+                  present: value === "null" ? null : value === "true",
+                });
+              }}
+            >
+              <option value="null">{tr("जाँच नहीं हुई", "Not assessed")}</option>
+              <option value="false">{tr("सूजन नहीं है", "Absent")}</option>
+              <option value="true">{tr("सूजन है", "Present")}</option>
+            </select>
+          </label>
 
           {errors.length > 0 && (
             <div className="action-box" role="alert" style={{ borderColor: "var(--tier-red)" }}>

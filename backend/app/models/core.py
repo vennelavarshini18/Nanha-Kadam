@@ -176,7 +176,7 @@ class Measurement(SyncMixin, Base):
     len_ht_cm: Mapped[float] = mapped_column(Float, nullable=False)
     meas_type: Mapped[str] = mapped_column(String(16), nullable=False)
     muac_cm: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    oedema: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    oedema: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     z_wfh: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     z_wfa: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     z_hfa: Mapped[Optional[float]] = mapped_column(Float, nullable=True)

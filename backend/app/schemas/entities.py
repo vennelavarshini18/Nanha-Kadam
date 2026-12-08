@@ -69,7 +69,7 @@ class MeasurementCreate(BaseModel):
     meas_type: MeasType
     muac_cm:Optional[float] = Field(default=None, ge=7.0, le=25.0)
     muac_band: Optional[MuacBand] = None
-    oedema: bool = False
+    oedema: Optional[bool] = False
     entry_method: EntryMethod = EntryMethod.TYPED
     device_id: Optional[str] = Field(default=None, max_length=64)
     edited_from: Optional[str] = None
@@ -90,7 +90,7 @@ class MeasurementRead(BaseModel):
     meas_type: MeasType
     muac_cm: Optional[float] = None
     muac_band: Optional[MuacBand] = None
-    oedema: bool = False
+    oedema: Optional[bool] = False
     z_wfh:Optional[float] = None
     z_wfa:Optional[float] = None
     z_hfa:Optional[float] = None

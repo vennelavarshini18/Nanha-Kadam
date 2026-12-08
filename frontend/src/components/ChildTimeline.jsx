@@ -499,6 +499,15 @@ export default function ChildTimeline({
                       {tr("वजन", "Weight")} {m.weight_kg} {tr("किग्रा", "kg")} · {tr("लंबाई", "Len/Ht")} {m.len_ht_cm} {tr("सेमी", "cm")}
                       {m.muac_cm != null ? ` · MUAC ${m.muac_cm} ${tr("सेमी", "cm")}` : ""}
                     </p>
+                    {m.entry_mode === "LIVE" && (
+                      <p className="muted">
+                        {m.oedema === true
+                          ? tr("दोनों पैरों में सूजन दर्ज है", "Bilateral pitting oedema recorded")
+                          : m.oedema === false
+                            ? tr("दोनों पैरों में सूजन नहीं है", "Bilateral pitting oedema absent")
+                            : tr("पैरों में सूजन की जाँच नहीं हुई", "Oedema not assessed")}
+                      </p>
+                    )}
                   </div>
                 ))}
               </div>

@@ -91,7 +91,7 @@ def score_measurement_who(
     age_days: int,
     meas_type: str,
     muac_cm: Optional[float],
-    oedema: bool,
+    oedema: Optional[bool],
     muac_band: Optional[str] = None,
     muac_band_enabled: Optional[bool] = None,
 ) -> dict[str, Any]:
@@ -107,7 +107,7 @@ def score_measurement_who(
     )
     if zmu is not None and math.isnan(zmu):
         zmu = None
-    l1 = classify_l1(zw, muac_cm, oedema, age_months)
+    l1 = classify_l1(zw, muac_cm, bool(oedema), age_months)
     l1 = apply_muac_band_fallback(l1, muac_cm, muac_band, age_months, muac_band_enabled)
     return {
         "z_wfh": round(zw, 4),
@@ -157,7 +157,7 @@ def compute_child_risk_objects(
 
     if latest is not None:
         zw = float(latest.z_wfh) if latest.z_wfh is not None else 0.0
-        l1 = latest.l1_class or classify_l1(zw, latest.muac_cm, latest.oedema, age_months)
+        l1 = latest.l1_class or classify_l1(zw, latest.muac_cm, bool(latest.oedema), age_months)
         l1 = apply_muac_band_fallback(l1, latest.muac_cm, latest.muac_band, age_months)
     else:
         zw = 0.0

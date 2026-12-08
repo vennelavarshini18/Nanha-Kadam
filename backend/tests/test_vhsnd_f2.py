@@ -129,6 +129,42 @@ def _login(client: TestClient, user_id: str) -> str:
     return resp.json()["access_token"]
 
 
+@pytest.mark.parametrize("oedema", [True, False, None])
+def test_batch_oedema_observation_survives_sync(vhsnd_client, oedema):
+    client, sessions = vhsnd_client
+    headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    asof = "2026-10-15"
+    session = client.post("/api/v1/vhsnd/session", headers=headers, json={
+        "ward_id": "ward_3", "session_date": asof, "client_uuid": str(uuid.uuid4()),
+    })
+    assert session.status_code == 201, session.text
+    response = client.post("/api/v1/sync/push", headers=headers, json={
+        "device_id": "vhsnd-worker",
+        "records": [{
+            "table": "measurements", "client_uuid": str(uuid.uuid4()), "version": 1,
+            "updated_at": f"{asof}T10:00:00Z",
+            "payload": {
+                "meas_id": "meas_batch_oedema", "child_id": "chd_vh_due", "ward_id": "ward_3",
+                "date": asof, "entry_mode": "LIVE", "session_id": session.json()["session_id"],
+                "age_days": 440, "weight_kg": 9.0, "len_ht_cm": 75.5, "meas_type": "LENGTH",
+                "muac_cm": 13.0, "oedema": oedema,
+            },
+        }],
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()["accepted"] == 1
+    with sessions() as db:
+        reading = db.get(Measurement, "meas_batch_oedema")
+        assert reading.oedema is oedema
+        if oedema:
+            assert reading.l1_class == "SAM"
+            assert reading.tier == "RED"
+    pull = client.get("/api/v1/sync/pull", headers=headers)
+    assert pull.status_code == 200, pull.text
+    reading = next(row["payload"] for row in pull.json()["records"] if row["payload"].get("meas_id") == "meas_batch_oedema")
+    assert reading["oedema"] is oedema
+
+
 def test_vhsnd_session_due_and_close_lifecycle(
     vhsnd_client,
     monkeypatch: pytest.MonkeyPatch,
