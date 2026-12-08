@@ -75,8 +75,20 @@ def test_shared_pins_require_explicit_demo_mode_and_a_matching_demo_account(auth
 
 def test_api_rejects_sign_in_without_a_signing_key(auth_client, monkeypatch):
     client, _ = auth_client
+    monkeypatch.setenv("DEMO_MODE", "false")
     monkeypatch.delenv("JWT_SECRET_KEY", raising=False)
-    assert _login(client, "usr_aww_3", "1234").status_code == 503
+    assert _login(client, "usr_provisioned", "5176").status_code == 503
+
+
+@pytest.mark.parametrize("signing_key", ["", "short-key"])
+def test_demo_login_works_with_a_temporary_key(auth_client, monkeypatch, signing_key):
+    client, _ = auth_client
+    monkeypatch.setenv("JWT_SECRET_KEY", signing_key)
+    login = _login(client, "usr_aww_3", "1234")
+    assert login.status_code == 200, login.text
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert client.get("/api/v1/auth/session", headers=headers).status_code == 200
+    assert _login(client, "usr_unprovisioned", "1234").status_code == 401
 
 
 def test_provisioned_pin_and_session_profile(auth_client, monkeypatch):

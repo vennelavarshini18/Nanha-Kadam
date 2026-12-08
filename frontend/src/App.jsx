@@ -492,12 +492,12 @@ function AppInner() {
   }, []);
 
   useEffect(() => {
-    if (!session?.offlineUntil) return undefined;
+    if (session?.demoMode || !session?.offlineUntil) return undefined;
     const timeout = setTimeout(() => {
       clearSessionAndReplay({ showLogin: true });
     }, Math.max(0, session.offlineUntil - Date.now()));
     return () => clearTimeout(timeout);
-  }, [session?.offlineUntil, clearSessionAndReplay]);
+  }, [session?.demoMode, session?.offlineUntil, clearSessionAndReplay]);
 
   function handleToggleReplay() {
     if (!replayEnabled || !session) return;
@@ -516,7 +516,9 @@ function AppInner() {
   const applySyncResult = useCallback(async (result, activeSession) => {
     setSyncMessage(result.message || "");
     if (result.authRequired) {
-      if (result.accessRevoked || !activeSession.offlineUntil || activeSession.offlineUntil <= Date.now()) {
+      const offlineAccessExpired = !activeSession.demoMode
+        && (!activeSession.offlineUntil || activeSession.offlineUntil <= Date.now());
+      if (result.accessRevoked || offlineAccessExpired) {
         await clearSessionAndReplay({ showLogin: true });
         return false;
       }

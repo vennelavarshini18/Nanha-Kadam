@@ -6,7 +6,7 @@ import hashlib
 from functools import lru_cache
 from hmac import compare_digest, digest
 import os
-from secrets import token_bytes
+from secrets import token_bytes, token_urlsafe
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Any
 
@@ -24,6 +24,7 @@ JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24
 OFFLINE_ACCESS_DAYS = 7
 _PIN_HASH_SCHEME = "pbkdf2-sha256-600000"
+_DEMO_SIGNING_KEY = token_urlsafe(32)
 
 _DEMO_ACCOUNTS = {
     **{f"usr_aww_{ward}": ("AWW", f"ward_{ward}") for ward in range(1, 6)},
@@ -47,12 +48,15 @@ def is_demo_mode_enabled() -> bool:
 
 def _jwt_signing_key() -> str:
     key = os.getenv("JWT_SECRET_KEY", "").strip()
-    if len(key.encode("utf-8")) < 32:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Authentication signing key is not configured",
-        )
-    return key
+    if len(key.encode("utf-8")) >= 32:
+        return key
+    if is_demo_mode_enabled():
+        # Single-process demos can start without a configured secret.
+        return _DEMO_SIGNING_KEY
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Authentication signing key is not configured",
+    )
 
 
 def create_access_token(data: dict[str, Any], expires_delta: Optional[timedelta] = None) -> str:

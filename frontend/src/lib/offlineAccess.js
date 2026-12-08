@@ -29,8 +29,8 @@ export async function verifyOfflineAccess(access, now = Date.now()) {
     );
     if (!valid) return null;
     const claims = JSON.parse(decoder.decode(decodeBase64Url(payload)));
-    if (claims.aud !== "nanha-kadam-offline" || !Number.isSafeInteger(claims.exp)
-      || claims.exp * 1000 <= now) return null;
+    if (claims.aud !== "nanha-kadam-offline" || !Number.isSafeInteger(claims.exp)) return null;
+    if (claims.demo_mode !== true && claims.exp * 1000 <= now) return null;
     return claims;
   } catch {
     return null;

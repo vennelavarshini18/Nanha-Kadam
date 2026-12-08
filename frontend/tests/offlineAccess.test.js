@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { importOfflineAccess, verifyOfflineAccess } from "../src/lib/offlineAccess.js";
 
-test("offline access only restores a signed profile within its validity window", async () => {
+test("signed offline access expires for regular accounts and stays open for demo accounts", async () => {
   const keys = await crypto.subtle.generateKey(
     { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"],
   );
@@ -33,4 +33,18 @@ test("offline access only restores a signed profile within its validity window",
   assert.equal(await verifyOfflineAccess({
     ...access, grant: `${header}.${changed}.${encodedSignature}`,
   }, expiry * 1000 - 1), null);
+
+  const demoClaims = { ...claims, demo_mode: true };
+  const demoPayload = base64(demoClaims);
+  assert.equal(await verifyOfflineAccess({
+    ...access, grant: `${header}.${demoPayload}.${encodedSignature}`,
+  }, expiry * 1000), null);
+  const demoSignature = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" }, keys.privateKey, new TextEncoder().encode(`${header}.${demoPayload}`),
+  );
+  const demoAccess = await importOfflineAccess({
+    grant: `${header}.${demoPayload}.${Buffer.from(demoSignature).toString("base64url")}`,
+    public_key: publicKey,
+  });
+  assert.deepEqual(await verifyOfflineAccess(demoAccess, expiry * 1000 + 1), demoClaims);
 });

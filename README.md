@@ -15,8 +15,8 @@ cd Nanha-Kadam
 cp .env.example .env
 ```
 - The example uses local SQLite (`DATABASE_URL=sqlite:///./nanha_kadam.db`) and deterministic Hindi voice parsing. Generate a signing key with `python -c "import secrets; print(secrets.token_urlsafe(32))"` and set it as `JWT_SECRET_KEY` in `.env`.
-- Set `DEMO_MODE=true` for a deployment using the synthetic demo data. The built-in accounts can sign in there with PIN `1234`. With Demo Mode off, each account needs its own server-provisioned PIN.
-- Sign in online once on the device. The worker can then reopen the app and record offline for up to seven days after the last online session verification. API access still expires after 24 hours. If it expires while the worker is offline, queued records stay on the device and sync after the worker signs in online again. Signing out removes offline access.
+- Set `DEMO_MODE=true` with synthetic demo data. The built-in accounts use PIN `1234`. A single-process demo with no valid signing key uses a temporary key and needs a new online sign-in after the API restarts. With Demo Mode off, each account needs its own server-provisioned PIN and the server needs a configured signing key.
+- Sign in online once on the device. A demo session can then reopen offline without a time limit. Other sessions can reopen offline for up to seven days after the last online verification. API access still expires after 24 hours. Queued records stay on the device and sync after the worker signs in online again. Signing out removes offline access.
 - Voice measurements are parsed on the first-party server. With `ANTHROPIC_API_KEY` set, the server can send allowlisted number phrases to convert spoken measurement values. The voice audit keeps structured fields and omits the transcript and child reference. Never commit `.env`.
 
 ### 2. Install Dependencies
