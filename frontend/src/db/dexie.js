@@ -153,6 +153,10 @@ db.version(8).stores({
   vhsnd_weight_checks: `session_id, ward_id, ${SYNC_INDEXES}`,
 });
 
+db.version(9).stores({
+  followup_events: `event_id, ward_id, case_id, ${SYNC_INDEXES}`,
+});
+
 /**
  * Ensure IndexedDB is opened and schema_version is recorded in meta.
  */

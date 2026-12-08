@@ -14,6 +14,7 @@ const SYNCABLE_TABLES = new Set([
   "referrals",
   "vhsnd_session",
   "vhsnd_weight_checks",
+  "followup_events",
   "supply_reports",
   "practice_case",
   "counselling_plays",
@@ -166,7 +167,7 @@ async function runSync(session) {
   try {
     let accepted = 0;
     if (validRows.length > 0) {
-      const order = { vhsnd_session: -1, vhsnd_weight_checks: 1 };
+      const order = { vhsnd_session: -1, vhsnd_weight_checks: 1, followup_events: 2 };
       // Batch sessions precede their measurements, and verification references those measurements.
       validRows.sort((a, b) =>
         (order[a.table] ?? 0) - (order[b.table] ?? 0) ||
