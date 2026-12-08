@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
+import { indiaDate } from "../lib/calendarDate.js";
 import { isFeatureEnabled } from "../lib/features.js";
 import {
   filterAndSortHomeVisits,
@@ -123,7 +124,7 @@ export default function AwwHome({
   detailsMap = {},
   wardInfo,
   session = null,
-  asof = "2026-10-15",
+  asof = indiaDate(),
   readOnly = false,
   activeTab,
   onTabChange,
@@ -223,7 +224,7 @@ export default function AwwHome({
     };
   }, [readinessEnabled, wardInfo?.ward_id, session]);
 
-  const todayIso = String(asof || "2026-10-15").slice(0, 10);
+  const todayIso = String(asof || indiaDate()).slice(0, 10);
   const todayDisplay = useMemo(
     () =>
       new Date(`${todayIso}T00:00:00Z`).toLocaleDateString(lang === "en" ? "en-IN" : "hi-IN", {

@@ -16,7 +16,7 @@ import LoginView from "./components/LoginView.jsx";
 import MaternalProfile from "./components/MaternalProfile.jsx";
 import MeasurementForm from "./components/MeasurementForm.jsx";
 import PoochhiyeModal from "./components/PoochhiyeModal.jsx";
-import { indiaDate } from "./lib/calendarDate.js";
+import { indiaDate, millisecondsUntilIndiaMidnight } from "./lib/calendarDate.js";
 import PregnantWomanDetail from "./components/PregnantWomanDetail.jsx";
 import ReferralSlip from "./components/ReferralSlip.jsx";
 import SettingsSheet from "./components/SettingsSheet.jsx";
@@ -124,8 +124,9 @@ function AppInner() {
   const [detailsMap, setDetailsMap] = useState({});
   const [sectorMeta, setSectorMeta] = useState({ referrals: [], thrStock: [], users: [] });
   const [rawSnapshot, setRawSnapshot] = useState(null);
-  const [demoAsof, setDemoAsof] = useState("2026-10-15");
-  const [appAsof, setAppAsof] = useState("2026-10-15");
+  const [today, setToday] = useState(indiaDate);
+  const [replayEndAsof, setReplayEndAsof] = useState("2026-10-15");
+  const [appAsof, setAppAsof] = useState(today);
   const [demoMode, setDemoMode] = useState(() => readStorage("nk_demo_mode", "1") === "1");
   const [replayWeekIdx, setReplayWeekIdx] = useState(null);
   const [replayServerFrames, setReplayServerFrames] = useState(null);
@@ -176,18 +177,36 @@ function AppInner() {
     writeStorage("nk_high_contrast", highContrast ? "1" : "0");
   }, [highContrast]);
 
+  useEffect(() => {
+    let timer;
+    function updateToday() {
+      window.clearTimeout(timer);
+      const now = new Date();
+      setToday(indiaDate(now));
+      timer = window.setTimeout(updateToday, millisecondsUntilIndiaMidnight(now));
+    }
+    updateToday();
+    window.addEventListener("focus", updateToday);
+    window.addEventListener("pageshow", updateToday);
+    document.addEventListener("visibilitychange", updateToday);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", updateToday);
+      window.removeEventListener("pageshow", updateToday);
+      document.removeEventListener("visibilitychange", updateToday);
+    };
+  }, []);
+
   const demoReplay = Boolean(session?.demoMode && demoMode);
   const canOpenPoochhiye = session?.scope === "AWW" && view.screen === "HOME" && isFeatureEnabled("poochhiye");
   const openPoochhiye = () => setPoochhiyeOpen(true);
   const replayEnabled = isFeatureEnabled("replay", true) && demoReplay;
-  const today = indiaDate();
-  const realAsof = demoReplay ? demoAsof : today;
   const replayDates = useMemo(
-    () => buildReplayDates(realAsof, REPLAY_FRAME_COUNT),
-    [realAsof],
+    () => buildReplayDates(replayEndAsof, REPLAY_FRAME_COUNT),
+    [replayEndAsof],
   );
   const isReplayActive = Boolean(session && replayEnabled && replayWeekIdx !== null);
-  const effectiveAsof = isReplayActive ? replayDates[replayWeekIdx] || realAsof : realAsof;
+  const effectiveAsof = isReplayActive ? replayDates[replayWeekIdx] || replayEndAsof : today;
 
   const navigateTo = useCallback(
     (nextView, meta = {}, replace = false) => {
@@ -433,7 +452,7 @@ function AppInner() {
         centreDays,
         counsellingPlays,
       };
-      setDemoAsof(maxRecordDate);
+      setReplayEndAsof(maxRecordDate);
       setRawSnapshot(nextSnapshot);
     },
     [],
