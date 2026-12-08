@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.core import Child, Household, User
-from app.models.followups import FollowupEvent
+from app.models.followups import VisitFollowupEvent
 from app.schemas.sync import SyncRecord
 
 
@@ -73,7 +73,7 @@ def accept_followup_event(db: Session, user: User, record: SyncRecord) -> bool:
 
     followup_id = str(event.followup_id)
     values = event.model_dump(exclude={"followup_id"})
-    retry = db.get(FollowupEvent, event_id)
+    retry = db.get(VisitFollowupEvent, event_id)
     if retry:
         return (
             retry.actor_id == user.user_id and retry.followup_id == followup_id
@@ -81,7 +81,7 @@ def accept_followup_event(db: Session, user: User, record: SyncRecord) -> bool:
         )
 
     previous = {row.stage: row for row in db.scalars(
-        select(FollowupEvent).where(FollowupEvent.followup_id == followup_id)
+        select(VisitFollowupEvent).where(VisitFollowupEvent.followup_id == followup_id)
     )}
     if event.stage == "REPORTED":
         valid = not previous and followup_id == event_id and event.task and event.due and event.owner is None
@@ -100,7 +100,7 @@ def accept_followup_event(db: Session, user: User, record: SyncRecord) -> bool:
 
     db.add(child)
     db.flush()
-    db.add(FollowupEvent(
+    db.add(VisitFollowupEvent(
         event_id=event_id, client_uuid=event_id, followup_id=followup_id,
         ward_id=child.ward_id, actor_id=user.user_id, **values,
     ))

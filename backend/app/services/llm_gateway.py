@@ -20,6 +20,7 @@ TIMEOUTS: dict[str, float] = {
     "cluster_agent": 10.0,
     "poochhiye_qa": 10.0,
     "field_assist": 8.0,
+    "followup_agent": 4.0,
 }
 
 

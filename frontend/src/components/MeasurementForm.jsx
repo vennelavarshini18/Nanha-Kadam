@@ -260,61 +260,27 @@ export default function MeasurementForm({
         ...meta,
       };
 
-      const syncRows = [
-        {
-          queue_id: createId(ID_PREFIXES.sync_queue),
-          table: "measurements",
-          record_id: measId,
-          operation: "UPSERT",
-          status: "PENDING",
-          created_at: nowIso,
-          payload: { ...provisionalMeas, entry_method: entryMethod, edited_from: auditRow.edited_from },
-          ...meta,
-        },
-      ];
+      const syncRow = {
+        queue_id: createId(ID_PREFIXES.sync_queue),
+        table: "measurements",
+        record_id: measId,
+        operation: "UPSERT",
+        status: "PENDING",
+        created_at: nowIso,
+        payload: { ...provisionalMeas, entry_method: entryMethod, edited_from: auditRow.edited_from },
+        ...meta,
+      };
 
-      const openOrDoneActions = (
-        await db.actions.where("child_id").equals(child.child_id).toArray()
-      ).filter((a) => a.status === "OPEN" || a.status === "DONE");
-
-      const updatedActions = openOrDoneActions.map((a) => {
-        const actMeta = buildSyncMeta({
-          updated_at: nowIso,
-          version: (a.version ?? 1) + 1,
-          client_uuid: a.client_uuid,
-        });
-        const updatedAction = {
-          ...a,
-          status: "RE_MEASURED",
-          resolved_at: nowIso,
-          ...actMeta,
-        };
-        syncRows.push({
-          queue_id: createId(ID_PREFIXES.sync_queue),
-          table: "actions",
-          record_id: updatedAction.action_id,
-          operation: "UPSERT",
-          status: "PENDING",
-          created_at: nowIso,
-          payload: updatedAction,
-          ...actMeta,
-        });
-        return updatedAction;
-      });
-
+      // The server reviews the confirmed risk tier before resolving follow-up actions.
       await db.transaction(
         "rw",
         db.measurements,
         db.measurement_audit,
-        db.actions,
         db.sync_queue,
         async () => {
           await db.measurements.put(provisionalMeas);
           await db.measurement_audit.put(auditRow);
-          if (updatedActions.length > 0) {
-            await db.actions.bulkPut(updatedActions);
-          }
-          await db.sync_queue.bulkPut(syncRows);
+          await db.sync_queue.put(syncRow);
         },
       );
 

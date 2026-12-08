@@ -1,5 +1,6 @@
 import actionLibrary from "../../../content/action_library.json" with { type: "json" };
 import reasonTemplates from "../../../content/reason_templates.json" with { type: "json" };
+import voiceFindings from "../../../content/voice_findings.json" with { type: "json" };
 import compactModel from "../../../ml/compact_model.json" with { type: "json" };
 import { isFeatureEnabled } from "./features.js";
 import {
@@ -775,18 +776,21 @@ export function evaluateChildRisk({
   }
 
   const action = selectAction(ageBand, tier, trigger);
+  const useEnglishActionCopy = tier !== "RED" || action.trigger === trigger;
   const actionEn = {
     ...action,
     action_title_en:
-      action.action_title_en ||
+      (useEnglishActionCopy && action.action_title_en) ||
       (tier === "RED"
-        ? "Refer to NRC immediately"
+        ? "Arrange urgent referral"
         : tier === "YELLOW"
           ? "Conduct home visit & nutrition counselling"
           : "Continue routine growth monitoring"),
     action_detail_en:
-      action.action_detail_en ||
-      "Continue regular monthly growth monitoring and family nutrition counselling.",
+      (useEnglishActionCopy && action.action_detail_en) ||
+      (tier === "RED"
+        ? "Arrange an urgent assessment and record the referral."
+        : "Continue regular monthly growth monitoring and family nutrition counselling."),
   };
 
   const kalmanEnabled = isFeatureEnabled("kalman_growth", false);
@@ -827,9 +831,22 @@ export function evaluateChildRisk({
   };
 }
 
-/**
- * Local Hindi/Hinglish voice utterance parser (offline fallback for /voice/extract).
- */
+const findingWords = Object.entries(voiceFindings.findings).map(([code, pattern]) => [
+  code,
+  new RegExp(`^(?:${pattern})$`, "i"),
+]);
+const findingBoundary = `[${voiceFindings.word_characters}]`;
+const findingAlternatives = Object.values(voiceFindings.findings).join("|");
+const findingWord = `(?<!${findingBoundary})(?:${findingAlternatives})(?!${findingBoundary})`;
+const findingToken = new RegExp(findingWord, "gi");
+const findingGroup = new RegExp(
+  `(?<!${findingBoundary})(${voiceFindings.negative_prefix})?` +
+    `(${findingWord}(?:${voiceFindings.conjunction}${findingWord})*)` +
+    `(${voiceFindings.negative_suffix}(?!${findingBoundary}))?`,
+  "gi",
+);
+
+/** Local Hindi/Hinglish voice utterance parser (offline fallback for /voice/extract). */
 export function parseHindiVoiceUtterance(transcript = "") {
   const text = String(transcript).trim();
   const weightMatch =
@@ -838,20 +855,27 @@ export function parseHindiVoiceUtterance(transcript = "") {
   const heightMatch = text.match(/(?:लंबाई|ऊंचाई|कद|lambai|height|ht)\s*[:\-]?\s*(\d+(?:\.\d+)?)/i);
   const muacMatch = text.match(/(?:muac|एमयूएसी|बाँह|बाह)\s*[:\-]?\s*(\d+(?:\.\d+)?)/i);
 
-  const symptoms = [];
-  if (/बुखार|bukhar|fever/i.test(text)) symptoms.push("FEVER");
-  if (/दस्त|dast|diarrhoea|loose/i.test(text)) symptoms.push("DIARRHOEA");
-  if (/खांसी|khansi|cough/i.test(text)) symptoms.push("COUGH");
-  if (/उल्टी|ulti|vomit/i.test(text)) symptoms.push("VOMITING");
-
-  const oedema = /सूजन|sujan|oedema|edema/i.test(text) ? true : false;
+  const present = new Set();
+  const absent = new Set();
+  for (const [, prefix, group, suffix] of text.matchAll(findingGroup)) {
+    const observations = prefix || suffix ? absent : present;
+    for (const [word] of group.matchAll(findingToken)) {
+      const [code] = findingWords.find(([, pattern]) => pattern.test(word));
+      observations.add(code);
+    }
+  }
+  const oedemaPresent = present.has("OEDEMA");
+  const oedemaAbsent = absent.has("OEDEMA");
 
   return {
     weight_kg: weightMatch ? Number(weightMatch[1]) : null,
     len_ht_cm: heightMatch ? Number(heightMatch[1]) : null,
     muac_cm: muacMatch ? Number(muacMatch[1]) : null,
-    oedema,
-    symptoms,
+    oedema: oedemaPresent === oedemaAbsent ? null : oedemaPresent,
+    symptoms: Object.keys(voiceFindings.findings).filter(
+      (code) => code !== "OEDEMA" && present.has(code) && !absent.has(code),
+    ),
+    ...(oedemaPresent && oedemaAbsent ? { unclear_fields: ["oedema"] } : {}),
     notes_hi: text,
   };
 }

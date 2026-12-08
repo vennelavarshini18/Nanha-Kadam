@@ -15,7 +15,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base, SyncMixin
+from app.db.base import Base, SyncMixin, utc_now
 
 
 class Village(Base):
@@ -166,6 +166,9 @@ class Measurement(SyncMixin, Base):
     date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     measured_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    received_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, index=True,
     )
     age_days: Mapped[int] = mapped_column(Integer, nullable=False)
     age_months: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
@@ -475,6 +478,20 @@ class VhsndSession(SyncMixin, Base):
     n_measured: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     n_absent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     mode: Mapped[str] = mapped_column(String(16), nullable=False, default="LIVE")
+    scale_label: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+
+
+class VhsndWeightCheck(SyncMixin, Base):
+    __tablename__ = "vhsnd_weight_checks"
+
+    session_id: Mapped[str] = mapped_column(ForeignKey("vhsnd_session.session_id"), primary_key=True)
+    ward_id: Mapped[str] = mapped_column(ForeignKey("ward.ward_id"), nullable=False, index=True)
+    eligible_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    shifted_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    direction: Mapped[str] = mapped_column(String(5), nullable=False)
+    samples: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    completed_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
 
 
 class SupplyReport(SyncMixin, Base):
@@ -492,6 +509,18 @@ class SupplyReport(SyncMixin, Base):
     )
     reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="OPEN")
+
+
+class FollowupEvent(SyncMixin, Base):
+    __tablename__ = "followup_events"
+
+    event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    ward_id: Mapped[str] = mapped_column(ForeignKey("ward.ward_id"), nullable=False, index=True)
+    case_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"), nullable=False)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
 
 
 class MaternalBeneficiary(Base):

@@ -168,7 +168,7 @@ def test_field_followup_sync_and_ai_evidence(unit_client, monkeypatch):
     def record(stage, followup_id=None, **fields):
         key = str(uuid.uuid4())
         return {
-            "table": "followup_events", "client_uuid": key, "updated_at": datetime.now(timezone.utc).isoformat(),
+            "table": "visit_followup_events", "client_uuid": key, "updated_at": datetime.now(timezone.utc).isoformat(),
             "payload": {
                 "followup_id": followup_id or key, "stage": stage, "child_id": "chd_e2e_1",
                 "note": "Field note", **fields,
@@ -220,7 +220,7 @@ def test_field_followup_sync_and_ai_evidence(unit_client, monkeypatch):
     assert push(worker, confirmation) == 1
     for headers, expected in [(worker, 3), (supervisor, 3), (outside, 0)]:
         records = client.get("/api/v1/sync/pull", headers=headers).json()["records"]
-        assert len([row for row in records if row["table"] == "followup_events"]) == expected
+        assert len([row for row in records if row["table"] == "visit_followup_events"]) == expected
 
 
 def test_l0_plausibility_and_measurement_audit(unit_client) -> None:

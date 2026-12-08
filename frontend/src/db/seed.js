@@ -33,6 +33,8 @@ const SEED_TABLES = [
   "risk_reasons",
   "training_progress",
   "vhsnd_session",
+  "vhsnd_weight_checks",
+  "followup_events",
   "supply_reports",
   "counselling_plays",
   "visit_plan",
@@ -86,7 +88,7 @@ export async function loadSeedBundle({
   const bundle = await response.json();
   const tables = bundle.tables || {};
 
-  const seedStores = [...SEED_TABLES, "followup_events"];
+  const seedStores = [...SEED_TABLES, "visit_followup_events"];
   const writeStores = [...seedStores, ...PRACTICE_TABLES, "kb_snippets", "sync_queue", "meta"];
   await db.transaction("rw", writeStores.map((name) => db.table(name)), async () => {
     const pending = clearPending ? [] : await db.sync_queue.where("status").equals("PENDING").toArray();

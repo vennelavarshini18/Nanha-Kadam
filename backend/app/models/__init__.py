@@ -21,6 +21,8 @@ from app.models.core import (
     TrainingProgress,
     User,
     VhsndSession,
+    VhsndWeightCheck,
+    FollowupEvent,
     Village,
     Visit,
     Ward,
@@ -42,7 +44,7 @@ from app.models.hero import (
     VoiceLog,
 )
 from app.models.schema_meta import SchemaMeta
-from app.models.followups import FollowupEvent
+from app.models.followups import VisitFollowupEvent
 
 __all__ = [
     "Action",
@@ -78,6 +80,8 @@ __all__ = [
     "TrainingProgress",
     "User",
     "VhsndSession",
+    "VhsndWeightCheck",
+    "VisitFollowupEvent",
     "Village",
     "Visit",
     "VoiceLog",

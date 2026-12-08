@@ -217,3 +217,88 @@ def test_vhsnd_session_due_and_close_lifecycle(
     assert closed["session"]["ended_at"] is not None
     assert closed["session"]["n_measured"] == 1
     assert closed["session"]["n_absent"] == 1
+
+
+def test_weight_check_sync_preserves_originals_and_urgent_action(vhsnd_client):
+    client, session_factory = vhsnd_client
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    other = {"Authorization": f"Bearer {_login(client, 'usr_aww_4')}"}
+    timestamp = "2026-10-15T09:30:00Z"
+    session_id = "ses_weight_test"
+    original_ids = [f"meas_weight_check_{i}" for i in range(5)]
+    child_ids = ["chd_vh_red", "chd_vh_due", "chd_vh_recent", "chd_check_3", "chd_check_4"]
+
+    with session_factory() as db:
+        db.add(User(user_id="usr_sup_01", role="MUKHYA_SEVIKA", name="Supervisor"))
+        for child_id in child_ids[3:]:
+            db.add(Child(child_id=child_id, ward_id="ward_3", household_id="hh_3_1",
+                         dob=date(2025, 8, 1), sex="M", is_practice=False, is_scripted=False, lbw=False))
+        db.commit()
+    supervisor = {"Authorization": f"Bearer {_login(client, 'usr_sup_01')}"}
+
+    def record(table, payload, version=1, client_uuid=None):
+        return {
+            "table": table, "payload": payload, "version": version,
+            "client_uuid": client_uuid or str(uuid.uuid4()), "updated_at": timestamp,
+        }
+
+    def push(headers, records):
+        result = client.post("/api/v1/sync/push", headers=headers, json={"device_id": "test", "records": records})
+        assert result.status_code == 200, result.text
+        return result.json()
+
+    session_record = record("vhsnd_session", {
+        "session_id": session_id, "ward_id": "ward_3", "session_date": "2026-10-15",
+        "started_at": timestamp, "mode": "LIVE", "scale_label": "AWC-1",
+    })
+    originals = [
+        record("measurements", {
+            "meas_id": meas_id, "child_id": child_id, "ward_id": "ward_3",
+            "session_id": session_id, "date": "2026-10-15", "measured_at": timestamp,
+            "age_days": 440, "weight_kg": 7.4, "len_ht_cm": 76.0, "meas_type": "LENGTH",
+            "muac_cm": 11.0 if index == 0 else 13.0,
+        })
+        for index, (meas_id, child_id) in enumerate(zip(original_ids, child_ids, strict=True))
+    ]
+    evidence = {
+        "session_id": session_id, "ward_id": "ward_3", "eligible_count": 5, "shifted_count": 4,
+        "direction": "LOWER", "samples": [
+            {"meas_id": meas_id, "expected_kg": 8.0, "original_kg": 7.4, "repeat_kg": None}
+            for meas_id in original_ids[:3]
+        ],
+    }
+    opened = record("vhsnd_weight_checks", evidence)
+    assert push(worker, [session_record, *originals, opened])["accepted"] == 7
+    cursor = client.get("/api/v1/sync/pull", headers=supervisor).json()["server_ts"]
+    completion = record("vhsnd_weight_checks", {
+        **evidence, "completed_by": "spoofed",
+        "samples": [{**sample, "repeat_kg": 7.4 if index == 0 else 8.0}
+                    for index, sample in enumerate(evidence["samples"])],
+    }, version=2, client_uuid=opened["client_uuid"])
+
+    assert push(other, [completion])["conflicts"] == [opened["client_uuid"]]
+    modified_sample = {**completion, "payload": {
+        **completion["payload"], "samples": [
+            {**completion["payload"]["samples"][0], "original_kg": 8.0},
+            *completion["payload"]["samples"][1:],
+        ],
+    }}
+    assert push(worker, [modified_sample])["conflicts"] == [opened["client_uuid"]]
+    assert push(worker, [completion])["accepted"] == 1
+    assert push(worker, [completion])["accepted"] == 1
+    # Completion arrives after the last pull, even though its offline timestamp predates it.
+    supervisor_records = client.get(
+        "/api/v1/sync/pull", headers=supervisor, params={"since": cursor},
+    ).json()["records"]
+    assert any(row["table"] == "vhsnd_session" and row["payload"]["session_id"] == session_id
+               for row in supervisor_records)
+    received = next(row["payload"] for row in supervisor_records if row["table"] == "vhsnd_weight_checks")
+    assert received["completed_by"] == "usr_aww_3"
+    assert received["samples"][0]["child_id"] == "chd_vh_red"
+    assert received["samples"][1]["repeat_kg"] == 8.0
+    assert push(worker, [opened])["accepted"] == 1
+    assert not any(row["table"] == "vhsnd_weight_checks"
+                   for row in client.get("/api/v1/sync/pull", headers=other).json()["records"])
+    with session_factory() as db:
+        assert db.get(Action, "act_vh_red").status == "OPEN"
+        assert [db.get(Measurement, meas_id).weight_kg for meas_id in original_ids] == [7.4] * 5

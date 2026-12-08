@@ -150,7 +150,22 @@ db.version(7).stores({
 });
 
 db.version(8).stores({
-  followup_events: `event_id, followup_id, child_id, ward_id, actor_id, ${SYNC_INDEXES}`,
+  vhsnd_weight_checks: `session_id, ward_id, ${SYNC_INDEXES}`,
+});
+
+db.version(9).stores({
+  followup_events: `event_id, ward_id, case_id, ${SYNC_INDEXES}`,
+});
+
+db.version(10).stores({
+  visit_followup_events: `event_id, followup_id, child_id, ward_id, actor_id, ${SYNC_INDEXES}`,
+}).upgrade(async (tx) => {
+  const previous = tx.table("followup_events");
+  const events = await previous.filter((row) => Boolean(row.followup_id && row.stage)).toArray();
+  await tx.table("visit_followup_events").bulkPut(events);
+  await previous.bulkDelete(events.map((row) => row.event_id));
+  await tx.table("sync_queue").filter((row) => row.table === "followup_events" && Boolean(row.payload?.stage))
+    .modify({ table: "visit_followup_events" });
 });
 
 /**

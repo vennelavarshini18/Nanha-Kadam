@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.core import Referral, Thr, User
-from app.models.followups import FollowupEvent
+from app.models.followups import VisitFollowupEvent
 from app.services.auth import get_current_user, get_db
 from app.services.llm_gateway import llm_json
 
@@ -116,8 +116,8 @@ def investigate_followup(
 ):
     if user.role != "MUKHYA_SEVIKA":
         raise HTTPException(403, "Supervisor access required")
-    report = db.scalar(select(FollowupEvent).where(
-        FollowupEvent.followup_id == followup_id, FollowupEvent.stage == "REPORTED",
+    report = db.scalar(select(VisitFollowupEvent).where(
+        VisitFollowupEvent.followup_id == followup_id, VisitFollowupEvent.stage == "REPORTED",
     ))
     if report is None:
         raise HTTPException(404, "Follow-up has not synced")
@@ -141,8 +141,8 @@ def investigate_followup(
         ).group_by(Referral.status)).tuples().all())
     else:
         reports, confirmed = (
-            db.scalar(select(func.count()).select_from(FollowupEvent).where(
-                FollowupEvent.ward_id == report.ward_id, FollowupEvent.stage == stage,
+            db.scalar(select(func.count()).select_from(VisitFollowupEvent).where(
+                VisitFollowupEvent.ward_id == report.ward_id, VisitFollowupEvent.stage == stage,
             ))
             for stage in ("REPORTED", "CONFIRMED")
         )

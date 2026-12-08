@@ -54,10 +54,10 @@ export function useFieldSpeech(lang, onTranscript, onError) {
 export function useFollowups(childId = null) {
   return useLiveQuery(async () => {
     const events = await (childId
-      ? db.followup_events.where("child_id").equals(childId).toArray()
-      : db.followup_events.toArray());
+      ? db.visit_followup_events.where("child_id").equals(childId).toArray()
+      : db.visit_followup_events.toArray());
     const unsynced = await db.sync_queue.where("status").anyOf("PENDING", "CONFLICT").toArray();
-    const states = new Map(unsynced.filter((row) => row.table === "followup_events")
+    const states = new Map(unsynced.filter((row) => row.table === "visit_followup_events")
       .map((row) => [row.record_id, row.status]));
     const grouped = new Map();
     const conflicts = events.filter((event) => states.get(event.event_id) === "CONFLICT");
@@ -89,17 +89,17 @@ export async function saveFollowupEvent({ child, followupId, stage, session, not
     owner,
     ...meta,
   };
-  await db.transaction("rw", db.followup_events, db.sync_queue, async () => {
-    const existing = await db.followup_events.where("followup_id").equals(event.followup_id).toArray();
+  await db.transaction("rw", db.visit_followup_events, db.sync_queue, async () => {
+    const existing = await db.visit_followup_events.where("followup_id").equals(event.followup_id).toArray();
     for (const prior of existing.filter((row) => row.stage === stage)) {
       const queueItem = await db.sync_queue.get(prior.event_id);
       if (queueItem?.status !== "CONFLICT") throw new Error("This step is already recorded.");
       await db.sync_queue.delete(prior.event_id);
-      await db.followup_events.delete(prior.event_id);
+      await db.visit_followup_events.delete(prior.event_id);
     }
-    await db.followup_events.add(event);
+    await db.visit_followup_events.add(event);
     await db.sync_queue.add({
-      queue_id: event.event_id, record_id: event.event_id, table: "followup_events",
+      queue_id: event.event_id, record_id: event.event_id, table: "visit_followup_events",
       operation: "UPSERT", payload: event, status: "PENDING", created_at: meta.updated_at, ...meta,
     });
   });

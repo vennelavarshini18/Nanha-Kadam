@@ -25,10 +25,12 @@ class SyncRecord(BaseModel):
         "actions",
         "referrals",
         "vhsnd_session",
+        "vhsnd_weight_checks",
+        "followup_events",
         "supply_reports",
         "practice_case",
         "counselling_plays",
-        "followup_events",
+        "visit_followup_events",
     ]
     client_uuid: str = Field(..., min_length=36, max_length=36)
     updated_at: datetime

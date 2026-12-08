@@ -8,8 +8,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, SyncMixin
 
 
-class FollowupEvent(SyncMixin, Base):
-    __tablename__ = "followup_events"
+class VisitFollowupEvent(SyncMixin, Base):
+    __tablename__ = "visit_followup_events"
     __table_args__ = (UniqueConstraint("followup_id", "stage", name="uq_followup_stage"),)
 
     event_id: Mapped[str] = mapped_column(String(36), primary_key=True)

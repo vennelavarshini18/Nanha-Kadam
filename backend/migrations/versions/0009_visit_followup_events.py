@@ -3,15 +3,15 @@
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0006_followup_events"
-down_revision = "0005_orm_schema_alignment"
+revision = "0009_visit_followup_events"
+down_revision = "0008_measurement_received_at"
 branch_labels = None
 depends_on = None
 
 
 def upgrade() -> None:
     op.create_table(
-        "followup_events",
+        "visit_followup_events",
         sa.Column("event_id", sa.String(36), primary_key=True),
         sa.Column("followup_id", sa.String(36), nullable=False),
         sa.Column("stage", sa.String(16), nullable=False),
@@ -28,10 +28,10 @@ def upgrade() -> None:
         sa.Column("deleted_at", sa.DateTime(timezone=True)),
         sa.UniqueConstraint("followup_id", "stage", name="uq_followup_stage"),
     )
-    op.create_index("ix_followup_events_client_uuid", "followup_events", ["client_uuid"], unique=True)
-    op.create_index("ix_followup_events_followup_id", "followup_events", ["followup_id"])
-    op.create_index("ix_followup_events_ward_id", "followup_events", ["ward_id"])
+    op.create_index("ix_visit_followup_events_client_uuid", "visit_followup_events", ["client_uuid"], unique=True)
+    op.create_index("ix_visit_followup_events_followup_id", "visit_followup_events", ["followup_id"])
+    op.create_index("ix_visit_followup_events_ward_id", "visit_followup_events", ["ward_id"])
 
 
 def downgrade() -> None:
-    op.drop_table("followup_events")
+    op.drop_table("visit_followup_events")

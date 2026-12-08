@@ -13,11 +13,13 @@ from typing import Optional, Any
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.responses import HTMLResponse
 from pydantic import ValidationError
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.models.core import (
     Action,
+    FollowupEvent,
     AshaNote,
     Attendance,
     Child,
@@ -34,6 +36,7 @@ from app.models.core import (
     TrainingProgress,
     User,
     VhsndSession,
+    VhsndWeightCheck,
     Visit,
     Ward,
 )
@@ -45,6 +48,8 @@ from app.schemas.supervisor import (
     ClusterInvestigateResponse,
     ClusterSignalStatusItem,
 )
+from app.schemas.vhsnd import VhsndWeightCheckWrite
+from app.services.followup_agent import accept_event, plan_case, review_cases
 from app.schemas import (
     ActionDoneRequest,
     ActionRead,
@@ -153,7 +158,7 @@ from app.services.vhsnd import build_vhsnd_due_list
 from app.services.voice_extractor import extract_voice_measurement
 from app.services.whatif import compute_whatif_simulation
 from app.api.v1.field_assist import field_router
-from app.models.followups import FollowupEvent
+from app.models.followups import VisitFollowupEvent
 from app.services.followups import accept_followup_event
 
 api_router = APIRouter()
@@ -170,8 +175,10 @@ _SYNC_MODEL_MAP: dict[str, tuple[Any, str]] = {
     "actions": (Action, "action_id"),
     "referrals": (Referral, "ref_id"),
     "vhsnd_session": (VhsndSession, "session_id"),
-    "supply_reports": (SupplyReport, "report_id"),
+    "vhsnd_weight_checks": (VhsndWeightCheck, "session_id"),
     "followup_events": (FollowupEvent, "event_id"),
+    "supply_reports": (SupplyReport, "report_id"),
+    "visit_followup_events": (VisitFollowupEvent, "event_id"),
 }
 
 
@@ -220,11 +227,27 @@ def sync_push(
     conflicts: list[str] = []
     risk_dates: dict[str, date] = {}
     audited_measurements: set[str] = set()
-    measurement_write_times: dict[str, datetime] = {}
+    measurement_writes: dict[str, tuple[Measurement, datetime]] = {}
+    new_measurement_ids: dict[str, set[str]] = {}
+    # Older clients paired each measurement with optimistic action closures at the same timestamp.
+    measurement_attempts = {
+        (record.payload["child_id"], _to_utc(record.updated_at))
+        for record in payload.records
+        if record.table == "measurements"
+        and record.deleted_at is None
+        and isinstance(record.payload.get("child_id"), str)
+    }
 
     for rec in payload.records:
-        if rec.table == "followup_events":
+        if rec.table == "visit_followup_events":
             if accept_followup_event(db, current_user, rec):
+                accepted += 1
+            else:
+                conflicts.append(rec.client_uuid)
+            continue
+
+        if rec.table == "followup_events":
+            if accept_event(db, current_user, rec):
                 accepted += 1
             else:
                 conflicts.append(rec.client_uuid)
@@ -352,15 +375,54 @@ def sync_push(
         if existing is not None and getattr(existing, "child_id", child_id) != child_id:
             conflicts.append(rec.client_uuid)
             continue
+        if (
+            rec.table == "actions"
+            and data.get("status") == ActionStatus.RE_MEASURED.value
+            and (child_id, incoming_ts) in measurement_attempts
+        ):
+            if existing is not None and existing.client_uuid == rec.client_uuid and rec.deleted_at is None:
+                # Republish the server state so it replaces the older client's optimistic copy.
+                if existing.version <= rec.version:
+                    existing.version = rec.version + 1
+                    existing.updated_at = datetime.now(timezone.utc)
+                accepted += 1
+            else:
+                conflicts.append(rec.client_uuid)
+            continue
         if existing is not None:
             existing_ts = _to_utc(existing.updated_at)
             if rec.client_uuid == existing.client_uuid and rec.version == existing.version and incoming_ts == existing_ts:
                 accepted += 1
                 continue
+            if rec.table in {"vhsnd_session", "vhsnd_weight_checks"} and (
+                rec.client_uuid == existing.client_uuid and rec.version < existing.version
+            ):
+                accepted += 1  # An older outbox retry is already superseded.
+                continue
             # LWW conflict resolution: higher version wins, tie-break on later UTC updated_at
             if rec.version < existing.version or (
                 rec.version == existing.version and incoming_ts <= existing_ts
             ):
+                conflicts.append(rec.client_uuid)
+                continue
+
+        if rec.table == "vhsnd_session" and "scale_label" in data:
+            label = data["scale_label"]
+            if label is not None and (not isinstance(label, str) or not label.strip() or len(label.strip()) > 32):
+                conflicts.append(rec.client_uuid)
+                continue
+            data["scale_label"] = label.strip() if label is not None else None
+            if existing is not None and data["scale_label"] != existing.scale_label:
+                if existing.ended_at or db.query(Measurement.meas_id).filter(
+                    Measurement.session_id == existing.session_id,
+                    Measurement.deleted_at.is_(None),
+                ).first():
+                    conflicts.append(rec.client_uuid)
+                    continue
+
+        if rec.table == "vhsnd_weight_checks":
+            data = _validated_weight_check(db, current_user, rec, existing)
+            if data is None:
                 conflicts.append(rec.client_uuid)
                 continue
 
@@ -410,6 +472,8 @@ def sync_push(
                 ))
                 audited_measurements.add(measurement.meas_id)
 
+        if rec.table == "measurements":
+            data.pop("received_at", None)
         if existing is not None:
             for col in model_cls.__table__.columns:
                 if rec.table == "visits" and col.name in {"lat", "lng"}:
@@ -430,8 +494,10 @@ def sync_push(
         row.version = rec.version
         row.updated_at = incoming_ts
         row.deleted_at = _to_utc(rec.deleted_at) if rec.deleted_at else None
-        if rec.table == "measurements" and rec.deleted_at is None:
-            measurement_write_times[row.meas_id] = incoming_ts
+        if rec.table == "measurements":
+            measurement_writes[row.meas_id] = (row, incoming_ts)
+            if existing is None and rec.deleted_at is None:
+                new_measurement_ids.setdefault(row.child_id, set()).add(row.meas_id)
         accepted += 1
         # Later records in the same batch may update this row or refer to its child.
         db.flush()
@@ -445,19 +511,73 @@ def sync_push(
 
     # A successful batch makes both the raw writes and their derived results visible.
     for child_id, asof in risk_dates.items():
-        evaluate_child_risk(db, child_id, asof, persist=True)
-        for row in db.dirty:
-            if isinstance(row, Measurement) and row.meas_id in measurement_write_times:
-                # Updating the derived tier must not change the accepted mutation's LWW identity.
-                row.updated_at = measurement_write_times[row.meas_id]
-                flag_modified(row, "updated_at")
+        evaluate_child_risk(
+            db, child_id, asof, persist=True, remeasurement_ids=new_measurement_ids.get(child_id, ()),
+        )
         db.flush()
+    if measurement_writes:
+        received_at = datetime.now(timezone.utc)
+        for row, client_timestamp in measurement_writes.values():
+            row.received_at = received_at
+            # Derived changes and the receipt timestamp must preserve the upload's conflict metadata.
+            row.updated_at = client_timestamp
+            flag_modified(row, "updated_at")
     db.commit()
     return SyncPushResponse(
         accepted=accepted,
         conflicts=conflicts,
         server_ts=datetime.now(timezone.utc),
     )
+
+
+def _validated_weight_check(
+    db: Session, user: User, rec: SyncRecord, existing: Optional[VhsndWeightCheck],
+) -> Optional[dict[str, Any]]:
+    if user.role != Role.AWW.value or rec.deleted_at or (existing and existing.client_uuid != rec.client_uuid):
+        return None
+    try:
+        check = VhsndWeightCheckWrite.model_validate(rec.payload)
+    except ValidationError:
+        return None
+    session = db.get(VhsndSession, check.session_id)
+    if (
+        not session or session.deleted_at or session.mode != "LIVE" or not session.scale_label
+        or session.ward_id != user.ward_id or (existing and existing.session_id != check.session_id)
+    ):
+        return None
+    originals = db.query(Measurement).filter(
+        Measurement.session_id == session.session_id,
+        Measurement.ward_id == session.ward_id,
+        Measurement.deleted_at.is_(None),
+        Measurement.is_practice.is_(False),
+    ).all()
+    by_id = {row.meas_id: row for row in originals}
+    if check.eligible_count > len({row.child_id for row in originals}):
+        return None
+    if any(
+        sample.meas_id not in by_id or sample.original_kg != by_id[sample.meas_id].weight_kg
+        for sample in check.samples
+    ) or len({by_id[sample.meas_id].child_id for sample in check.samples}) != len(check.samples):
+        return None
+    data = check.model_dump()
+    for sample in data["samples"]:
+        sample["child_id"] = by_id[sample["meas_id"]].child_id
+    complete = check.samples[0].repeat_kg is not None
+    if existing:
+        if existing.completed_by or not complete:
+            return None
+        if any(data[key] != getattr(existing, key) for key in ("eligible_count", "shifted_count", "direction")):
+            return None
+        original_fields = ("meas_id", "expected_kg", "original_kg")
+        if any(
+            any(old[key] != new[key] for key in original_fields)
+            for old, new in zip(existing.samples, data["samples"], strict=True)
+        ):
+            return None
+    return {
+        **data, "ward_id": session.ward_id, "completed_by": user.user_id if complete else None,
+        "received_at": datetime.now(timezone.utc),
+    }
 
 
 @api_router.get("/sync/pull", response_model=SyncPullResponse, tags=["sync"])
@@ -468,38 +588,98 @@ def sync_pull(
 ) -> SyncPullResponse:
     records: list[SyncRecord] = []
     since_utc = _to_utc(since) if since else None
-
+    server_ts = _sync_pull_watermark(db)
+    check_session_ids: list[str] = []
     for table_name, (model_cls, _) in _SYNC_MODEL_MAP.items():
-        q = db.query(model_cls)
+        if table_name == "vhsnd_session":
+            continue
+        q = _scoped_sync_query(db, model_cls, current_user)
         if since_utc is not None:
-            q = q.filter(model_cls.updated_at > since_utc)
-        if current_user.role == "AWW" and hasattr(model_cls, "ward_id"):
-            q = q.filter(model_cls.ward_id == current_user.ward_id)
-        for row in q.all():
-            row_payload: dict[str, Any] = {}
-            for col in model_cls.__table__.columns:
-                if col.name in {"client_uuid", "updated_at", "version", "deleted_at"}:
-                    continue
-                val = getattr(row, col.name)
-                if isinstance(val, (date, datetime)):
-                    val = val.isoformat()
-                row_payload[col.name] = val
-            records.append(
-                SyncRecord(
-                    table=table_name,  # type: ignore[arg-type]
-                    client_uuid=row.client_uuid,
-                    updated_at=_to_utc(row.updated_at),
-                    version=row.version,
-                    deleted_at=_to_utc(row.deleted_at) if row.deleted_at else None,
-                    payload=row_payload,
-                )
+            change_time = (
+                model_cls.received_at if model_cls in {Measurement, VhsndWeightCheck, FollowupEvent}
+                else model_cls.updated_at
             )
+            q = q.filter(change_time > since_utc)
+        rows = q.all()
+        if model_cls is VhsndWeightCheck:
+            check_session_ids.extend(row.session_id for row in rows)
+        records.extend(_to_sync_record(table_name, row) for row in rows)
+
+    sessions = _scoped_sync_query(db, VhsndSession, current_user)
+    if since_utc is not None:
+        sessions = sessions.filter(
+            (VhsndSession.updated_at > since_utc) | VhsndSession.session_id.in_(check_session_ids)
+        )
+    records.extend(_to_sync_record("vhsnd_session", row) for row in sessions.all())
 
     return SyncPullResponse(
         since=since,
         records=records,
-        server_ts=datetime.now(timezone.utc),
+        server_ts=server_ts,
     )
+
+
+def _sync_pull_watermark(db: Session) -> datetime:
+    # Wait for measurement writers already holding a write lock before advancing the cursor.
+    # Subsequent uploads stamp their rows after their first flush, so they cannot fall behind it.
+    dialect = db.get_bind().dialect.name
+    if dialect == "postgresql":
+        db.execute(text("LOCK TABLE measurements IN SHARE MODE"))
+    elif dialect == "sqlite":
+        db.execute(text("UPDATE measurements SET received_at = received_at WHERE 0"))
+    server_ts = datetime.now(timezone.utc)
+    db.commit()
+    return server_ts
+
+
+def _scoped_sync_query(db, model_cls, current_user):
+    q = db.query(model_cls)
+    if current_user.role == "AWW" and hasattr(model_cls, "ward_id"):
+        q = q.filter(model_cls.ward_id == current_user.ward_id)
+    return q
+
+
+def _to_sync_record(table_name, row):
+    payload = {}
+    for col in row.__table__.columns:
+        if col.name in {"client_uuid", "updated_at", "version", "deleted_at", "received_at"}:
+            continue
+        val = getattr(row, col.name)
+        payload[col.name] = val.isoformat() if isinstance(val, (date, datetime)) else val
+    return SyncRecord(
+        table=table_name, client_uuid=row.client_uuid, updated_at=_to_utc(row.updated_at),
+        version=row.version, deleted_at=_to_utc(row.deleted_at) if row.deleted_at else None,
+        payload=payload,
+    )
+
+
+def _followup_ward(user: User) -> str:
+    if user.role != Role.AWW.value or not user.ward_id:
+        raise HTTPException(status_code=403, detail="Follow-up Agent requires an Anganwadi worker")
+    return user.ward_id
+
+
+@api_router.get("/followups", tags=["followups"])
+def list_followups(
+    asof: date = Query(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    return {"cases": review_cases(db, _followup_ward(current_user), asof)}
+
+
+@api_router.get("/followups/plan", tags=["followups"])
+def get_followup_plan(
+    case_id: str = Query(..., max_length=80),
+    fingerprint: str = Query(..., pattern=r"^[a-f0-9]{64}$"),
+    asof: date = Query(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    case = next(iter(review_cases(db, _followup_ward(current_user), asof, case_id)), None)
+    if not case:
+        raise HTTPException(status_code=404, detail="Follow-up not found")
+    if case["fingerprint"] != fingerprint or case["status"] != "REVIEW":
+        raise HTTPException(status_code=409, detail="Follow-up changed. Review the latest evidence.")
+    return {"fingerprint": fingerprint, **plan_case(case)}
 
 
 @api_router.get("/children", response_model=list[ChildRead], tags=["children"])
@@ -838,7 +1018,8 @@ def create_measurement(
             accepted=True,
         )
     )
-    evaluate_child_risk(db, child.child_id, payload.date, persist=True)
+    evaluate_child_risk(db, child.child_id, payload.date, persist=True, remeasurement_ids=(meas.meas_id,))
+    meas.received_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(meas)
 

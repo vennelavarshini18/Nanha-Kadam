@@ -139,7 +139,7 @@ export default function VoiceConfirmModal({
           </label>
         )}
 
-        <label className="checkbox-row">
+        <label className="checkbox-row" style={highlightStyle("oedema")}>
           <input
             type="checkbox"
             checked={oedema}

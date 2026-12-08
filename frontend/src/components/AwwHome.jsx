@@ -29,6 +29,7 @@ import { evaluateChildRisk, TIER_ORDER } from "../lib/riskEngine.js";
 import { planHomeVisitRoute } from "../lib/stretchFeatures.js";
 import { apiUrl, getAuthToken } from "../lib/syncClient.js";
 import PoochhiyeModal from "./PoochhiyeModal.jsx";
+import FollowupAgent from "./FollowupAgent.jsx";
 import { getChildAvatarSrc } from "../lib/avatarHelper.js";
 import { TierBadge } from "../ui/Primitives.jsx";
 
@@ -182,6 +183,7 @@ export default function AwwHome({
   const routeEnabled = isFeatureEnabled("route", false);
   const [routeOpen, setRouteOpen] = useState(false);
   const [poochhiyeOpen, setPoochhiyeOpen] = useState(false);
+  const [followupOpen, setFollowupOpen] = useState(false);
   const [myReadiness, setMyReadiness] = useState(null);
   const [activityByChild, setActivityByChild] = useState({});
   const [dangerPromptMsg, setDangerPromptMsg] = useState("");
@@ -853,6 +855,16 @@ export default function AwwHome({
             </button>
           </div>
         </div>
+
+        {session?.wardId && !readOnly && (
+          <button type="button" className="secondary-btn" onClick={() => setFollowupOpen(true)}>
+            {tr("फॉलो-अप सहायक", "Follow-up Agent")}
+          </button>
+        )}
+        {followupOpen && session?.wardId && !readOnly && (
+          <FollowupAgent session={session} asof={asof} onClose={() => setFollowupOpen(false)}
+            onSelectChild={onSelectChild} onStartVhsnd={onStartVhsnd} />
+        )}
 
         <div className="row-between" style={{ marginTop: "2px" }}>
           <h1 id="today-title" className="page-title">

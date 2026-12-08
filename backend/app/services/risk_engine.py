@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 import math
 import sys
 import uuid
@@ -347,6 +349,8 @@ def evaluate_child_risk(
     child_id: str,
     asof: date,
     persist: bool = True,
+    *,
+    remeasurement_ids: Collection[str] = (),
 ) -> tuple[Risk, list[RiskReason]]:
     """Evaluate L1/L2/L3 risk and explainability reasons for a single child."""
     child = db.get(Child, child_id)
@@ -360,7 +364,7 @@ def evaluate_child_risk(
             Measurement.deleted_at.is_(None),
             Measurement.date <= asof,
         )
-        .order_by(Measurement.date.asc())
+        .order_by(Measurement.date.asc(), Measurement.measured_at.asc().nulls_first(), Measurement.meas_id.asc())
         .all()
     )
     thr_rows = (
@@ -465,12 +469,15 @@ def evaluate_child_risk(
             .first()
         )
 
-        # Auto-close open/escalated actions when the child's tier improves on re-measurement
+        # A completed intervention can leave follow-up pending until a new measurement improves the tier.
+        followup_statuses = [ActionStatus.OPEN.value, ActionStatus.ESCALATED.value]
+        if measurements and measurements[-1].meas_id in remeasurement_ids:
+            followup_statuses.append(ActionStatus.DONE.value)
         open_actions = (
             db.query(Action)
             .filter(
                 Action.child_id == child_id,
-                Action.status.in_([ActionStatus.OPEN.value, ActionStatus.ESCALATED.value]),
+                Action.status.in_(followup_statuses),
                 Action.deleted_at.is_(None),
             )
             .all()
