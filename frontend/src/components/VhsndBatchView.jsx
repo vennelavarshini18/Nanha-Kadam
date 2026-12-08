@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CheckCircle2, UserX } from "lucide-react";
+import { useLiveQuery } from "dexie-react-hooks";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { useLang } from "../lib/i18n.js";
 import {
@@ -9,8 +10,26 @@ import {
   evaluateChildRisk,
   validateMeasurementPlausibility,
 } from "../lib/riskEngine.js";
-import { apiUrl, getAuthToken } from "../lib/syncClient.js";
 import { buildLocalDueList } from "../lib/vhsnd.js";
+import { assessWeighingSession } from "../lib/vhsndWeightCheck.js";
+import VhsndWeightCheck, { saveWeightCheck } from "./VhsndWeightCheck.jsx";
+
+async function queueSession(record, operation) {
+  await db.transaction("rw", db.vhsnd_session, db.sync_queue, async () => {
+    await db.vhsnd_session.put(record);
+    await db.sync_queue.put({
+      queue_id: createId(ID_PREFIXES.sync_queue),
+      table: "vhsnd_session",
+      record_id: record.session_id,
+      ward_id: record.ward_id,
+      operation,
+      status: "PENDING",
+      created_at: record.updated_at,
+      ...buildSyncMeta(record),
+      payload: record,
+    });
+  });
+}
 
 export default function VhsndBatchView({
   wardId,
@@ -46,6 +65,25 @@ export default function VhsndBatchView({
   const [closedSummary, setClosedSummary] = useState(null);
   const [walkInQuery, setWalkInQuery] = useState("");
   const [pinnedChildId, setPinnedChildId] = useState(null);
+  const [scaleLabel, setScaleLabel] = useState("");
+  const [sessionError, setSessionError] = useState("");
+  const [resumedCheckId, setResumedCheckId] = useState(null);
+  const checkRecords = useLiveQuery(async () => {
+    const rows = await db.vhsnd_weight_checks.where("ward_id").equals(wardId).toArray();
+    return rows.filter((row) => !row.deleted_at);
+  }, [wardId], []);
+  const priorSessions = useLiveQuery(() => db.vhsnd_session.where("ward_id").equals(wardId).toArray(), [wardId], []);
+  const assessment = useMemo(() => assessWeighingSession(vhsndSession, measurements), [vhsndSession, measurements]);
+  const activeCheck = checkRecords.find((row) => row.session_id === vhsndSession?.session_id);
+  const pendingPrior = checkRecords.filter((row) => !row.completed_by && row.session_id !== vhsndSession?.session_id);
+  const resumedCheck = checkRecords.find((row) => row.session_id === resumedCheckId);
+  const resumedSession = priorSessions.find((row) => row.session_id === resumedCheckId);
+  const urgentChildren = new Set(measurements
+    .filter((row) => !row.deleted_at && row.session_id === vhsndSession?.session_id && row.tier === "RED")
+    .map((row) => row.child_id));
+  for (const row of actions) {
+    if (!row.deleted_at && row.tier === "RED" && ["OPEN", "ESCALATED"].includes(row.status)) urgentChildren.add(row.child_id);
+  }
 
   const dueList = useMemo(
     () =>
@@ -106,69 +144,69 @@ export default function VhsndBatchView({
     let cancelled = false;
     async function initSession() {
       if (readOnly) return;
-      const existing = await db.vhsnd_session
-        .where("ward_id")
-        .equals(wardId)
-        .filter((s) => !s.ended_at && !s.deleted_at)
-        .first();
+      const weighing = await db.transaction("rw", db.vhsnd_session, db.sync_queue, async () => {
+        const existing = await db.vhsnd_session.where("ward_id").equals(wardId)
+          .filter((row) => !row.ended_at && !row.deleted_at && row.session_date === asof).first();
+        if (existing) return existing;
 
-      if (existing) {
-        if (!cancelled) setVhsndSession(existing);
-        return;
-      }
-
-      const nowIso = new Date().toISOString();
-      const sessionId = createId(ID_PREFIXES.vhsnd_session);
-      const syncMeta = buildSyncMeta({ updated_at: nowIso });
-      const newSess = {
-        session_id: sessionId,
-        ward_id: wardId,
-        session_date: asof,
-        started_at: nowIso,
-        ended_at: null,
-        n_due: dueList.length,
-        n_measured: 0,
-        n_absent: 0,
-        mode: "LIVE",
-        ...syncMeta,
-      };
-      await db.vhsnd_session.put(newSess);
-      await db.sync_queue.put({
-        queue_id: createId(ID_PREFIXES.sync_queue),
-        table: "vhsnd_session",
-        record_id: sessionId,
-        operation: "INSERT",
-        status: "PENDING",
-        created_at: nowIso,
-        ...syncMeta,
-        payload: newSess,
+        const nowIso = new Date().toISOString();
+        const created = {
+          session_id: createId(ID_PREFIXES.vhsnd_session),
+          ward_id: wardId,
+          session_date: asof,
+          started_at: nowIso,
+          ended_at: null,
+          n_due: dueList.length,
+          n_measured: 0,
+          n_absent: 0,
+          mode: "LIVE",
+          scale_label: null,
+          ...buildSyncMeta({ updated_at: nowIso }),
+        };
+        await queueSession(created, "INSERT");
+        return created;
       });
-
-      if (navigator.onLine) {
-        try {
-          const token = await getAuthToken(session);
-          await fetch(apiUrl("/api/v1/vhsnd/session"), {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-            body: JSON.stringify({
-              ward_id: wardId,
-              session_date: asof,
-              mode: "LIVE",
-              client_uuid: newSess.client_uuid,
-            }),
-          });
-        } catch {
-          // Offline-first: Dexie outbox already queued
-        }
+      const [recorded, absences] = await Promise.all([
+        db.measurements.where("ward_id").equals(wardId)
+          .filter((row) => !row.deleted_at && row.session_id === weighing.session_id).toArray(),
+        db.attendance.where("ward_id").equals(wardId)
+          .filter((row) => !row.deleted_at && row.date === weighing.session_date && row.present === false).toArray(),
+      ]);
+      if (!cancelled) {
+        setVhsndSession(weighing);
+        setScaleLabel(weighing.scale_label ?? "");
+        setWeighedIds(new Set(recorded.map((row) => row.child_id)));
+        setAbsentIds(new Set(absences.map((row) => row.child_id)));
       }
-
-      if (!cancelled) setVhsndSession(newSess);
     }
-    initSession();
+    initSession().catch(() => {
+      if (!cancelled) setSessionError(tr("सत्र नहीं खुला। फिर कोशिश करें।", "Could not open the session. Try again."));
+    });
     return () => {
       cancelled = true;
     };
-  }, [wardId]);
+  }, [wardId, asof, readOnly]);
+
+  async function handleSaveScale(event) {
+    event.preventDefault();
+    if (readOnly || saving || !vhsndSession || weighedIds.size || !scaleLabel.trim()) return;
+    setSaving(true);
+    setSessionError("");
+    try {
+      const updated = {
+        ...vhsndSession,
+        scale_label: scaleLabel.trim(),
+        updated_at: new Date().toISOString(),
+        version: vhsndSession.version + 1,
+      };
+      await queueSession(updated, "UPSERT");
+      setVhsndSession(updated);
+    } catch {
+      setSessionError(tr("तराजू सहेजा नहीं गया।", "Could not save the scale."));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   useEffect(() => {
     if (currentSlot && !showSummary && weightInputRef.current) {
@@ -189,7 +227,7 @@ export default function VhsndBatchView({
 
   async function handleSaveChild(e) {
     if (e) e.preventDefault();
-    if (readOnly || !currentSlot || saving) return;
+    if (readOnly || !vhsndSession || !currentSlot || saving) return;
 
     const ch = currentSlot.child;
     const prevMeas = currentSlot.lastMeas;
@@ -278,19 +316,19 @@ export default function VhsndBatchView({
       measRecord.tier = riskRes.tier;
       measRecord.l1_class = riskRes.l1Class;
 
-      await db.measurements.put(measRecord);
-      await db.sync_queue.put({
-        queue_id: createId(ID_PREFIXES.sync_queue),
-        table: "measurements",
-        record_id: measId,
-        operation: "INSERT",
-        status: "PENDING",
-        created_at: nowIso,
-        client_uuid: measRecord.client_uuid,
-        updated_at: measRecord.updated_at,
-        version: measRecord.version,
-        deleted_at: null,
-        payload: measRecord,
+      await db.transaction("rw", db.measurements, db.sync_queue, async () => {
+        await db.measurements.put(measRecord);
+        await db.sync_queue.put({
+          queue_id: createId(ID_PREFIXES.sync_queue),
+          table: "measurements",
+          record_id: measId,
+          ward_id: ch.ward_id,
+          operation: "INSERT",
+          status: "PENDING",
+          created_at: nowIso,
+          ...buildSyncMeta(measRecord),
+          payload: measRecord,
+        });
       });
 
       if (l0.warnings.length > 0) {
@@ -314,7 +352,7 @@ export default function VhsndBatchView({
   }
 
   async function handleMarkAbsent() {
-    if (!currentSlot || saving) return;
+    if (!currentSlot || !vhsndSession || readOnly || saving) return;
     setSaving(true);
     try {
       const ch = currentSlot.child;
@@ -352,7 +390,9 @@ export default function VhsndBatchView({
   }
 
   async function handleCloseSession() {
-    if (!vhsndSession) return;
+    if (!vhsndSession || readOnly || saving) return;
+    setSaving(true);
+    setSessionError("");
     const nowIso = new Date().toISOString();
     const updated = {
       ...vhsndSession,
@@ -363,36 +403,17 @@ export default function VhsndBatchView({
       updated_at: nowIso,
       version: (vhsndSession.version || 1) + 1,
     };
-    await db.vhsnd_session.put(updated);
-    await db.sync_queue.put({
-      queue_id: createId(ID_PREFIXES.sync_queue),
-      table: "vhsnd_session",
-      record_id: updated.session_id,
-      operation: "UPSERT",
-      status: "PENDING",
-      created_at: nowIso,
-      client_uuid: updated.client_uuid,
-      updated_at: nowIso,
-      version: updated.version,
-      deleted_at: null,
-      payload: updated,
-    });
-
-    if (navigator.onLine) {
-      try {
-        const token = await getAuthToken(session);
-        await fetch(apiUrl(`/api/v1/vhsnd/session/${updated.session_id}/close`), {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ n_measured: weighedIds.size, n_absent: absentIds.size }),
-        });
-      } catch {
-        // Offline-first: queued in Dexie outbox
-      }
+    try {
+      if (assessment?.state === "SHIFT") await saveWeightCheck(vhsndSession, assessment);
+      await queueSession(updated, "UPSERT");
+      setVhsndSession(updated);
+      setClosedSummary(updated);
+      await onRefresh?.();
+    } catch {
+      setSessionError(tr("सत्र बंद नहीं हुआ। फिर कोशिश करें।", "Could not close the session. Try again."));
+    } finally {
+      setSaving(false);
     }
-
-    setClosedSummary(updated);
-    if (onRefresh) await onRefresh();
   }
 
   return (
@@ -403,7 +424,7 @@ export default function VhsndBatchView({
           <span>{backLabel || tr("वापस", "Back")}</span>
         </button>
         {!showSummary && !closedSummary && (
-          <button type="button" className="secondary-btn" onClick={() => setShowSummary(true)}>
+          <button type="button" className="secondary-btn" disabled={!vhsndSession} onClick={() => setShowSummary(true)}>
             {tr("सत्र सारांश", "Session Summary")}
           </button>
         )}
@@ -421,6 +442,22 @@ export default function VhsndBatchView({
           <span className="info-pill">{tr("अनुपस्थित:", "Absent:")} {absentIds.size}</span>
           <span className="info-pill">{tr("शेष:", "Remaining:")} {dueList.length}</span>
         </div>
+        {vhsndSession && !closedSummary && !weighedIds.size && (
+          <form className="stack" onSubmit={handleSaveScale}>
+            <label className="stack">
+              <span>{tr("तराजू की पहचान", "Scale label")}</span>
+              <input value={scaleLabel} maxLength={32} onChange={(event) => setScaleLabel(event.target.value)} placeholder="AWC-1" />
+            </label>
+            <p className="muted">{tr("सत्र में एक ही तराजू इस्तेमाल करें। तराजू बदलने पर नया सत्र शुरू करें।", "Use one scale per session. Start a new session if you switch scales.")}</p>
+            <button type="submit" className="secondary-btn" disabled={saving || !scaleLabel.trim() || scaleLabel.trim() === vhsndSession.scale_label}>
+              {tr("तराजू सहेजें", "Save scale")}
+            </button>
+          </form>
+        )}
+        {vhsndSession?.scale_label && (weighedIds.size > 0 || closedSummary) && (
+          <p className="muted">{tr("तराजू", "Scale")} {vhsndSession.scale_label}</p>
+        )}
+        {sessionError && <p role="alert">{sessionError}</p>}
         {!showSummary && !closedSummary && (
           <div className="stack" style={{ gap: "6px" }}>
             <input
@@ -456,6 +493,33 @@ export default function VhsndBatchView({
         )}
       </div>
 
+      {urgentChildren.size > 0 && (
+        <aside className="card stack" aria-label={tr("तत्काल फॉलो-अप", "Urgent follow-ups")}>
+          <strong>{tr("तत्काल फॉलो-अप", "Urgent follow-ups")}</strong>
+          <p>{children.filter((child) => urgentChildren.has(child.child_id)).map((child) => pickName(child)).join(", ")}</p>
+        </aside>
+      )}
+
+      {vhsndSession && !readOnly && (
+        <VhsndWeightCheck key={vhsndSession.session_id} session={vhsndSession} assessment={assessment}
+          check={activeCheck} measurements={measurements} children={children} userId={session?.userId} onRefresh={onRefresh} />
+      )}
+      {!readOnly && pendingPrior.length > 0 && (
+        <div className="card stack">
+          <strong>{tr("पिछले सत्रों की बाकी जाँच", "Previous sessions awaiting verification")}</strong>
+          {pendingPrior.map((row) => (
+            <button type="button" key={row.session_id} className="secondary-btn"
+              onClick={() => setResumedCheckId(row.session_id)}>
+              {priorSessions.find((prior) => prior.session_id === row.session_id)?.session_date ?? row.session_id}
+            </button>
+          ))}
+        </div>
+      )}
+      {!readOnly && resumedCheck && resumedSession && (
+        <VhsndWeightCheck key={resumedCheckId} session={resumedSession} check={resumedCheck}
+          measurements={measurements} children={children} userId={session?.userId} onRefresh={onRefresh} />
+      )}
+
       {showSummary || !currentSlot || closedSummary ? (
         <div className="card stack">
           <h2>{tr("सत्र सारांश", "End-of-Session Summary")}</h2>
@@ -464,6 +528,12 @@ export default function VhsndBatchView({
           <p className="muted">{tr("अनुपस्थित:", "Absent:")} {absentIds.size}</p>
           <p className="muted">{tr("L0 चेतावनी:", "L0 flagged:")} {l0FlaggedCount}</p>
           <p className="muted">{tr("शेष:", "Remaining:")} {dueList.length}</p>
+          {assessment?.state === "INSUFFICIENT" && (
+            <p className="muted">{tr("सत्र की तुलना के लिए पुराने माप कम हैं।", "Too few children have enough prior measurements for a session comparison.")}</p>
+          )}
+          {assessment?.state === "NO_SHIFT" && (
+            <p className="muted">{tr("मापों में एक जैसा बदलाव नहीं मिला।", "No shared shift was detected.")}</p>
+          )}
 
           {closedSummary ? (
             <div className="action-box" role="status">
@@ -477,7 +547,7 @@ export default function VhsndBatchView({
                   {tr("वजन जारी रखें", "Resume Weighing")}
                 </button>
               )}
-              <button type="button" className="primary-btn" onClick={handleCloseSession}>
+              <button type="button" className="primary-btn" disabled={saving || !vhsndSession || readOnly} onClick={handleCloseSession}>
                 {tr("सत्र समाप्त करें ✓", "Close Session ✓")}
               </button>
             </div>
@@ -585,13 +655,13 @@ export default function VhsndBatchView({
               type="button"
               className="secondary-btn"
               onClick={handleMarkAbsent}
-              disabled={saving}
+              disabled={saving || !vhsndSession}
               style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
             >
               <UserX size={16} aria-hidden="true" />
               <span>{tr("अनुपस्थित", "Absent")}</span>
             </button>
-            <button type="submit" className="primary-btn" disabled={saving}>
+            <button type="submit" className="primary-btn" disabled={saving || !vhsndSession}>
               {pendingOverride
                 ? tr("हाँ, सही है — सहेजें ✓", "Yes, Confirm & Save ✓")
                 : tr("सहेजें और अगला ✓", "Save & Next ✓")}
