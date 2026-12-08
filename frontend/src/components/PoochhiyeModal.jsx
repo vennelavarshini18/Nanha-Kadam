@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, BookOpen, Mic, Send, Volume2, X } from "lucide-react";
+import { AlertCircle, BookOpen, Mic, Send, Square, Volume2, X } from "lucide-react";
 import guidelineKb from "../../../content/guideline_kb.json" with { type: "json" };
 import { db } from "../db/dexie.js";
 import { useFieldSpeech } from "../lib/fieldAssist.js";
 import { useLang } from "../lib/i18n.js";
 import { askPoochhiye } from "../lib/poochhiye.js";
+import { createSpeechToggleController, selectLocalSpeechVoice } from "../lib/speechToggle.js";
 
 const WARD_QUESTIONS = [
   ["मेरे वार्ड में कितने लाल बच्चे हैं?", "How many red children are in my ward?"],
@@ -38,6 +39,13 @@ export default function PoochhiyeModal({ session, wardInfo, asof, readOnly = fal
   const [question, setQuestion] = useState("");
   const [voiceLanguage, setVoiceLanguage] = useState(lang);
   const [voiceError, setVoiceError] = useState("");
+  const [audioError, setAudioError] = useState(null);
+  const [playing, setPlaying] = useState(null);
+  const [audio] = useState(() => createSpeechToggleController({
+    onStateChange: setPlaying,
+    onError: () => setAudioError("playback"),
+    startTimeoutMs: 3500,
+  }));
   const [snippets, setSnippets] = useState(guidelineKb);
   const [supplyReports, setSupplyReports] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -61,6 +69,7 @@ export default function PoochhiyeModal({ session, wardInfo, asof, readOnly = fal
 
   useEffect(() => {
     let active = true;
+    globalThis.speechSynthesis?.getVoices();
     db.kb_snippets.toArray().then((rows) => {
       if (!active || !rows.length) return;
       const cached = new Map(rows.map((row) => [row.chunk_id || row.snippet_id, row]));
@@ -72,13 +81,19 @@ export default function PoochhiyeModal({ session, wardInfo, asof, readOnly = fal
     return () => {
       active = false;
       request.current?.abort();
-      globalThis.speechSynthesis?.cancel();
+      if (audio.getActiveId()) audio.stop();
     };
-  }, []);
+  }, [audio]);
+
+  function stopAudio() {
+    if (audio.getActiveId()) audio.stop();
+    setAudioError(null);
+  }
 
   async function submit(text = question, childId = null) {
     const q = text.trim();
     if (!q || request.current || speech.listening) return;
+    stopAudio();
     const controller = new AbortController();
     request.current = controller;
     setQuestion(q);
@@ -97,29 +112,34 @@ export default function PoochhiyeModal({ session, wardInfo, asof, readOnly = fal
     }
   }
 
-  function speakAnswer(text) {
+  function toggleAnswerAudio(text) {
+    setAudioError(null);
+    if (audio.getActiveId()) {
+      audio.stop();
+      return;
+    }
     const tts = globalThis.speechSynthesis;
-    if (!tts || !text) return;
-    setVoiceError("");
-    tts.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = lang === "hi" ? "hi-IN" : "en-IN";
-    const voices = tts.getVoices();
-    const voice = voices.find(({ lang }) => lang.toLowerCase() === utterance.lang.toLowerCase())
-      || voices.find(({ lang }) => lang.toLowerCase().startsWith(utterance.lang.slice(0, 2)));
-    if (voice) utterance.voice = voice;
-    utterance.onerror = ({ error }) => {
-      if (error !== "interrupted" && error !== "canceled") {
-        setVoiceError(tr("इस डिवाइस पर जवाब सुनाना उपलब्ध नहीं है।", "Read-aloud is unavailable on this device."));
-      }
-    };
-    tts.speak(utterance);
+    if (!tts || typeof globalThis.SpeechSynthesisUtterance !== "function") {
+      setAudioError("unsupported");
+      return;
+    }
+    const voice = selectLocalSpeechVoice(tts.getVoices(), `${lang}-IN`);
+    if (!voice) {
+      setAudioError("missing-voice");
+      return;
+    }
+    audio.toggle("answer", text, { lang: voice.lang, voice, volume: 1 });
   }
 
   const answerText = result && tr(result.answer_hi, result.answer_en);
   const mode = result?.refused ? ["जवाब उपलब्ध नहीं", "Answer unavailable"] : MODES[result?.mode] || ["गाइडबुक का जवाब", "Guidebook answer"];
   const child = result?.ward_facts?.child_record;
   const matches = result?.ward_facts?.child_matches || [];
+  const audioMessage = {
+    unsupported: tr("इस ब्राउज़र में जवाब सुनाने की सुविधा उपलब्ध नहीं है।", "Read-aloud is unavailable in this browser."),
+    "missing-voice": tr("जवाब सुनने के लिए डिवाइस की सेटिंग में हिंदी आवाज़ जोड़ें।", "Add an English speech voice in your device settings to listen."),
+    playback: tr("आवाज़ शुरू नहीं हुई। डिवाइस का ऑडियो जाँचें और फिर सुनें।", "Playback did not start. Check your audio output and tap Listen again."),
+  }[audioError];
 
   return (
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="poochhiye-title">
@@ -147,10 +167,10 @@ export default function PoochhiyeModal({ session, wardInfo, asof, readOnly = fal
         <form className="row-between" style={{ gap: "8px" }} onSubmit={(event) => { event.preventDefault(); submit(); }}>
           <input ref={input} type="text" className="plain-input" style={{ flex: 1, minWidth: 0 }} value={question} maxLength={500}
             aria-label={tr("सवाल", "Question")} readOnly={loading}
-            onChange={(event) => { setQuestion(event.target.value); setResult(null); setSearchError(false); }}
+            onChange={(event) => { stopAudio(); setQuestion(event.target.value); setResult(null); setSearchError(false); }}
             placeholder={tr("अपना सवाल लिखें या बोलें", "Type or speak your question")} />
           {speech.available && <button type="button" className="secondary-btn" disabled={loading || speech.listening}
-            style={{ width: "auto" }} onClick={() => { setVoiceError(""); speech.start(); }} aria-label={tr("बोलकर पूछें", "Voice ask")}>
+            style={{ width: "auto" }} onClick={() => { stopAudio(); setVoiceError(""); speech.start(); }} aria-label={tr("बोलकर पूछें", "Voice ask")}>
             <Mic size={18} aria-hidden="true" />
           </button>}
           <button type="submit" className="primary-btn" style={{ width: "auto" }} disabled={loading || speech.listening || !question.trim()}>
@@ -166,11 +186,14 @@ export default function PoochhiyeModal({ session, wardInfo, asof, readOnly = fal
               <strong className="inline-flex items-center gap-2">
                 {result.refused && <AlertCircle size={16} aria-hidden="true" />}{tr(...mode)}
               </strong>
-              {globalThis.speechSynthesis && <button type="button" className="text-link-btn" onClick={() => speakAnswer(answerText)}>
-                <Volume2 size={15} aria-hidden="true" /> {tr("सुनें", "Listen")}
+              {answerText && <button type="button" className="text-link-btn" aria-pressed={Boolean(playing)}
+                disabled={speech.listening} onClick={() => toggleAnswerAudio(answerText)}>
+                {playing ? <Square size={15} aria-hidden="true" /> : <Volume2 size={15} aria-hidden="true" />}
+                {playing ? tr("आवाज़ रोकें", "Stop audio") : tr("सुनें", "Listen")}
               </button>}
             </div>
             <p className="reason-text">{answerText}</p>
+            {audioMessage && <p className="muted" role="status">{audioMessage}</p>}
             {result.mode === "CLARIFY_WEIGHT" && result.suggested_question && (
               <button type="button" className="secondary-btn" onClick={() => submit(result.suggested_question)}>
                 {tr("हाँ, किलो में गिनें", "Yes, count in kilograms")}
