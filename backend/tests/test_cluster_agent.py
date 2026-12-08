@@ -181,7 +181,11 @@ def test_cluster_agent_number_grounding_and_banned_words(tmp_path: Path, monkeyp
 
     monkeypatch.setattr("app.services.cluster_agent.llm_json", fake_valid)
     with TestSession() as db:
-        res3 = investigate_cluster(db, "ward_3", week="2026-W42", question_hi="वार्ड 3 में जोखिम क्यों बढ़ा?")
+        res3 = investigate_cluster(db, "ward_3", week="2026-W42")
+        count_before_question = calls["n"]
+        private_question = investigate_cluster(db, "ward_3", week="2026-W42", question_hi="Family phone 9876543210")
+    assert calls["n"] == count_before_question
+    assert private_question["provider_used"] == "deterministic"
     assert res3["provider_used"] == "gemini"
     assert len(res3["trace"]) == 1
     assert res3["trace"][0]["tool"] == "ward_summary"

@@ -1,4 +1,4 @@
-import { db, resolveLastWriteWins } from "../db/dexie.js";
+import { db, isOfflineDatabaseUnlocked, lockOfflineDatabase, resolveLastWriteWins, unlockOfflineDatabase } from "../db/dexie.js";
 import { t } from "./i18n.js";
 import { importOfflineAccess, verifyOfflineAccess } from "./offlineAccess.js";
 import { parseHindiVoiceUtterance } from "./riskEngine.js";
@@ -29,6 +29,13 @@ const canUpload = (table) => SYNCABLE_TABLES.has(table) || COMMAND_TABLES.has(ta
 export const API_BASE = (import.meta.env?.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
 export function apiUrl(path) {
+  if (globalThis.location) {
+    const target = new URL(`${API_BASE}${path}`, globalThis.location.href);
+    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname);
+    if (target.protocol !== "https:" && !(target.protocol === "http:" && loopback)) {
+      throw new Error("Secure HTTPS API access is required");
+    }
+  }
   return `${API_BASE}${path}`;
 }
 
@@ -113,31 +120,40 @@ export async function saveSessionForCachedAccount(session, token, offlineAccess)
 
 export async function clearLocalSession() {
   const activeKeys = ["active_user_id", "active_scope", "active_ward_id", "active_demo_mode"];
-  await db.transaction("rw", db.meta, async () => {
-    const [user, scope, ward, demoMode] = await db.meta.bulkGet(activeKeys);
-    if (user?.value && scope?.value && typeof demoMode?.value === "boolean") {
-      await db.meta.put({
-        key: "cache_owner",
-        value: { userId: user.value, scope: scope.value, wardId: ward?.value || null, demoMode: demoMode.value },
-      });
-    }
-    await db.meta.bulkDelete([...activeKeys, "auth_token", "offline_access"]);
-  });
+  try {
+    await db.transaction("rw", db.meta, async () => {
+      const [user, scope, ward, demoMode] = await db.meta.bulkGet(activeKeys);
+      if (user?.value && scope?.value && typeof demoMode?.value === "boolean") {
+        await db.meta.put({
+          key: "cache_owner",
+          value: { userId: user.value, scope: scope.value, wardId: ward?.value || null, demoMode: demoMode.value },
+        });
+      }
+      await db.meta.bulkDelete([...activeKeys, "auth_token", "offline_access"]);
+    });
+  } finally {
+    await lockOfflineDatabase();
+  }
 }
 
 export async function restoreOfflineSession() {
-  const cached = (await db.meta.get("offline_access"))?.value;
+  const database = db;
+  const cached = (await database.meta.get("offline_access"))?.value;
   const claims = await verifyOfflineAccess(cached);
-  if (!claims) return null;
+  if (!claims || database !== db) return null;
   const session = sessionFromProfile(claims);
-  return db.transaction("r", db.meta, async () => {
-    const current = (await db.meta.get("offline_access"))?.value;
+  const verified = await database.transaction("r", database.meta, async () => {
+    const current = (await database.meta.get("offline_access"))?.value;
     if (current?.grant !== cached.grant || !await matchesCachedAccount(session)) return null;
     return { ...session, offlineUntil: claims.exp * 1000 };
   });
+  if (!verified || database !== db) return null;
+  await unlockOfflineDatabase(verified);
+  return verified;
 }
 
 export async function restoreAuthenticatedSession() {
+  if (!isOfflineDatabaseUnlocked()) return restoreOfflineSession();
   const cached = (await db.meta.get("auth_token"))?.value;
   if (!navigator.onLine || !cached?.token) return restoreOfflineSession();
   let response;
@@ -229,6 +245,7 @@ export function syncNow(session, { retryConflicts = false } = {}) {
 }
 
 async function runSync(session, retryConflicts) {
+  const database = db;
   const lang = document.documentElement.lang === "en" ? "en" : "hi";
   const msg = (hi, en) => (lang === "en" ? en : hi);
   const authRequired = (accepted, accessRevoked = false) => ({
@@ -247,12 +264,13 @@ async function runSync(session, retryConflicts) {
       message: t("offlineBanner", lang),
     };
   }
+  if (!isOfflineDatabaseUnlocked() || !await matchesCachedAccount(session)) return authRequired(0);
 
   const retryStatuses = retryConflicts ? ["PENDING", "CONFLICT"] : ["PENDING"];
-  const pendingRows = await db.sync_queue.where("status").anyOf(retryStatuses).toArray();
+  const pendingRows = await database.sync_queue.where("status").anyOf(retryStatuses).toArray();
   const practiceRows = (await pendingPracticeCompletions(session))
     .filter((row) => retryConflicts || row.sync_status !== "CONFLICT");
-  const seedAtStart = (await db.meta.get("seeded_at"))?.value;
+  const seedAtStart = (await database.meta.get("seeded_at"))?.value;
   const validRows = pendingRows.filter((row) => belongsToSyncSession(row, session));
   const nonSyncableIds = pendingRows
     .filter((r) => r.status === "PENDING" && !canUpload(r.table))
@@ -260,7 +278,7 @@ async function runSync(session, retryConflicts) {
 
   // Clean up any unsupported non-syncable local rows so the pending badge stays accurate
   if (nonSyncableIds.length > 0) {
-    await db.sync_queue.bulkDelete(nonSyncableIds);
+    await database.sync_queue.bulkDelete(nonSyncableIds);
   }
 
   let token;
@@ -316,6 +334,7 @@ async function runSync(session, retryConflicts) {
         body: JSON.stringify({ device_id: "pwa_device_1", records }),
       });
 
+      if (database !== db) return authRequired(accepted);
       if (pushRes.status === 401) {
         return authRequired(0, await rejectAuthToken(token, pushRes));
       }
@@ -353,47 +372,48 @@ async function runSync(session, retryConflicts) {
           updated_at: record.updated_at, deleted_at: record.deleted_at ?? null,
         },
       ]));
-      await db.transaction("rw", db.sync_queue, db.practice_completion, db.measurements, async () => {
+      await database.transaction("rw", database.sync_queue, database.practice_completion, database.measurements, async () => {
         for (const row of updatedQueue) {
-          const current = await db.sync_queue.get(row.queue_id);
+          const current = await database.sync_queue.get(row.queue_id);
           if (current?.version === row.version && current?.updated_at === row.updated_at && current.status !== "SUPERSEDED") {
-            await db.sync_queue.update(row.queue_id, {
+            await database.sync_queue.update(row.queue_id, {
               status: row.status, synced_at: row.synced_at, rejection_reason: row.rejection_reason,
               ...(row.status === "SYNCED" && row.local_records ? { local_records: null, payload: null } : {}),
             });
             if (row.status === "CONFLICT" &&
               (row.payload?.correction_base_version != null || row.payload?.deletion_base_version != null)) {
               const server = rejectedMeasurements.get(row.record_id);
-              const local = server && await db.measurements.get(row.record_id);
+              const local = server && await database.measurements.get(row.record_id);
               if (local?.version === row.version && local?.updated_at === row.updated_at) {
-                await db.measurements.put(server);
+                await database.measurements.put(server);
               }
             }
           }
         }
         for (const [index, row] of practiceRows.entries()) {
           const key = [row.user_id, row.case_id];
-          const current = await db.practice_completion.get(key);
+          const current = await database.practice_completion.get(key);
           if (current?.client_uuid !== row.client_uuid) continue;
           if (wasRejected(validRows.length + index)) {
-            await db.practice_completion.update(key, {
+            await database.practice_completion.update(key, {
               sync_status: "CONFLICT",
               rejection_reason: pushData.rejection_reasons?.[validRows.length + index] || current.rejection_reason || null,
             });
           } else {
-            await db.practice_completion.delete(key);
+            await database.practice_completion.delete(key);
           }
         }
       });
     }
 
-    const lastSync = (await db.meta.get("last_sync_at"))?.value;
+    const lastSync = (await database.meta.get("last_sync_at"))?.value;
     const pullUrl = lastSync
       ? `/api/v1/sync/pull?since=${encodeURIComponent(lastSync)}`
       : "/api/v1/sync/pull";
     const pullRes = await fetch(apiUrl(pullUrl), {
       headers: { Authorization: `Bearer ${token}` },
     });
+    if (database !== db) return authRequired(accepted);
     if (pullRes.status === 401) {
       return authRequired(accepted, await rejectAuthToken(token, pullRes));
     }
@@ -415,14 +435,14 @@ async function runSync(session, retryConflicts) {
       }
 
       const serverTs = pullData.server_ts;
-      const touchedStores = [...grouped.keys()].map((name) => db.table(name));
+      const touchedStores = [...grouped.keys()].map((name) => database.table(name));
       const rationUpdates = pullData.ration_updates || [];
-      if (rationUpdates.length) touchedStores.push(db.thr);
-      const applied = await db.transaction("rw", [...touchedStores, db.meta], async () => {
-        if ((await db.meta.get("seeded_at"))?.value !== seedAtStart) return false;
-        if ((await db.meta.get("active_user_id"))?.value !== resolveUserId(session)) return false;
+      if (rationUpdates.length) touchedStores.push(database.thr);
+      const applied = await database.transaction("rw", [...touchedStores, database.meta], async () => {
+        if ((await database.meta.get("seeded_at"))?.value !== seedAtStart) return false;
+        if ((await database.meta.get("active_user_id"))?.value !== resolveUserId(session)) return false;
         for (const [tableName, incomingList] of grouped.entries()) {
-          const tbl = db.table(tableName);
+          const tbl = database.table(tableName);
           if (tableName === "households") {
             const existing = await tbl.bulkGet(incomingList.map((row) => row.household_id));
             await tbl.bulkPut(incomingList.map((row, index) => resolveLastWriteWins(existing[index], row)));
@@ -448,18 +468,18 @@ async function runSync(session, retryConflicts) {
             });
             if (row.status === "CONFLICT" && row.payload?.correction_base_version != null) {
               const server = rejectedMeasurements.get(row.record_id);
-              const local = server && await db.measurements.get(row.record_id);
+              const local = server && await database.measurements.get(row.record_id);
               if (local?.version === row.version && local?.updated_at === row.updated_at) {
                 // The rejected draft stays in the outbox for review; the chart shows the server reading.
-                await db.measurements.put(server);
+                await database.measurements.put(server);
               }
             }
             await tbl.bulkDelete(replacements);
           }
           await tbl.bulkPut(winners);
         }
-        if (rationUpdates.length) await db.thr.bulkPut(rationUpdates);
-        if (serverTs) await db.meta.put({ key: "last_sync_at", value: serverTs });
+        if (rationUpdates.length) await database.thr.bulkPut(rationUpdates);
+        if (serverTs) await database.meta.put({ key: "last_sync_at", value: serverTs });
         return true;
       });
       if (!applied) return { ok: false, accepted };

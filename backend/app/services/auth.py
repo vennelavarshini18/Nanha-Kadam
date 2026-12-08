@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import bcrypt
 from functools import lru_cache
 from hmac import compare_digest, digest
 import os
-from secrets import token_bytes, token_urlsafe
+from secrets import token_urlsafe
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Any
 
@@ -95,6 +96,11 @@ def _hash_pin(pin: str, salt: bytes) -> str:
 
 
 def _matches_pin(pin: str, stored: str) -> bool:
+    if stored.startswith("$2"):
+        try:
+            return bcrypt.checkpw(pin.encode("utf-8"), stored.encode("ascii"))
+        except (ValueError, UnicodeError):
+            return False
     if "$" not in stored:
         # Existing accounts can continue to sign in with their previously provisioned PIN.
         return compare_digest(stored, hashlib.sha256(pin.encode("utf-8")).hexdigest())
@@ -108,11 +114,10 @@ def _matches_pin(pin: str, stored: str) -> bool:
 
 
 def set_user_pin(db: Session, user_id: str, pin: str) -> None:
-    salt = token_bytes(16)
     db.merge(
         SchemaMeta(
             key=f"user_pin:{user_id}",
-            value=f"{_PIN_HASH_SCHEME}${salt.hex()}${_hash_pin(pin, salt)}",
+            value=bcrypt.hashpw(pin.encode("utf-8"), bcrypt.gensalt()).decode("ascii"),
             applied_at=datetime.now(timezone.utc),
         )
     )
@@ -124,7 +129,12 @@ def authenticate_user(db: Session, user_id: str, pin: str) -> Optional[User]:
         return None
     pin_row = db.get(SchemaMeta, f"user_pin:{user_id}")
     if pin_row is not None:
-        return user if _matches_pin(pin, pin_row.value) else None
+        if not _matches_pin(pin, pin_row.value):
+            return None
+        if not pin_row.value.startswith("$2"):
+            set_user_pin(db, user_id, pin)
+            db.commit()
+        return user
     if is_demo_mode_enabled() and _DEMO_ACCOUNTS.get(user_id) == (user.role, user.ward_id):
         return user if pin in {"1234", "0000", "2026"} else None
     return None

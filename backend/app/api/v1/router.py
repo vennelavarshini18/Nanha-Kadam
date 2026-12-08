@@ -13,7 +13,7 @@ from typing import Optional, Any
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
 from fastapi.responses import HTMLResponse
 from pydantic import ValidationError
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 from app.services.referrals import REFERRAL_CONTEXTS, referral_status_allowed
@@ -45,6 +45,7 @@ from app.models.derived import DqEvent, WardMetricsWeekly
 from app.models.enums import ActionStatus, DqEventType, ImmunisationStatus, ReferralStatus, Role, Tier
 from app.models.hero import CounsellingPlay, ReferralEvent, RiskSnapshotWeekly
 from app.schemas.entities import AuthSession, PinChangeRequest
+from app.schemas.lactating_mothers import LactatingMotherUpdate
 from app.schemas.supervisor import (
     ClusterAskRequest,
     ClusterInvestigateResponse,
@@ -3498,38 +3499,64 @@ def get_ward_beneficiaries(
 
 
 @api_router.get("/lactating-mothers")
-def list_lactating_mothers_endpoint() -> list[dict[str, Any]]:
-    """List all Lactating Mothers with computed postpartum triage status."""
-    from app.services.lactating_mothers import list_lactating_mothers
+def list_lactating_mothers_endpoint(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    from app.models.core import LactatingMother
+    from app.services.lactating_mothers import enrich_lactating_mother, list_lactating_mothers
 
-    return list_lactating_mothers()
+    _require_supervisor(current_user)
+    rows = db.scalars(select(LactatingMother).where(LactatingMother.deleted_at.is_(None))
+                      .order_by(LactatingMother.id)).all()
+    return (list_lactating_mothers() if not rows and is_demo_mode_enabled()
+            else [enrich_lactating_mother(_maternal_profile(row)) for row in rows])
+
+
+def _maternal_profile(row):
+    return {column.name: getattr(row, column.name) for column in row.__table__.columns}
 
 
 @api_router.get("/lactating-mothers/{mother_id}")
-def get_lactating_mother_endpoint(mother_id: str) -> dict[str, Any]:
-    """Get a single Lactating Mother profile."""
-    from app.services.lactating_mothers import get_lactating_mother
+def get_lactating_mother_endpoint(
+    mother_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.models.core import LactatingMother
+    from app.services.lactating_mothers import enrich_lactating_mother, get_lactating_mother
 
-    row = get_lactating_mother(mother_id)
-    if not row:
-        raise HTTPException(status_code=404, detail="Lactating mother not found")
-    return row
+    _require_supervisor(current_user)
+    row = db.get(LactatingMother, mother_id)
+    if row is not None and row.deleted_at is None:
+        return enrich_lactating_mother(_maternal_profile(row))
+    if row is None and is_demo_mode_enabled() and (demo := get_lactating_mother(mother_id)):
+        return demo
+    raise HTTPException(status_code=404, detail="Lactating mother not found")
 
 
 @api_router.patch("/lactating-mothers/{mother_id}")
 def update_lactating_mother_endpoint(
     mother_id: str,
-    payload: dict[str, Any] = Body(...),
+    payload: LactatingMotherUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Update vitals, PNC visits, breastfeeding support, nutrition, or danger signs."""
-    from app.schemas.lactating_mothers import LactatingMotherUpdate
-    from app.services.lactating_mothers import update_lactating_mother
+    from app.models.core import LactatingMother
+    from app.services.lactating_mothers import enrich_lactating_mother, update_lactating_mother
 
-    validated = LactatingMotherUpdate(**payload)
-    row = update_lactating_mother(mother_id, validated.model_dump(exclude_none=True))
-    if not row:
-        raise HTTPException(status_code=404, detail="Lactating mother not found")
-    return row
+    _require_supervisor(current_user)
+    patch = payload.model_dump(exclude_none=True)
+    row = db.get(LactatingMother, mother_id)
+    if row is not None and row.deleted_at is None:
+        for field, value in patch.items():
+            setattr(row, field, value)
+        db.commit()
+        return enrich_lactating_mother(_maternal_profile(row))
+    if row is None and is_demo_mode_enabled() and (demo := update_lactating_mother(mother_id, patch)):
+        return demo
+    raise HTTPException(status_code=404, detail="Lactating mother not found")
 
 
 @api_router.get("/pregnant-women")

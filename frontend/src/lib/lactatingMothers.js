@@ -1,4 +1,3 @@
-const STORAGE_KEY = "nk_lactating_mothers_v1";
 
 export const POSTPARTUM_DANGER_SIGN_DEFS = [
   {
@@ -353,26 +352,5 @@ export function filterAndSortLactatingMothers(mothers, filterTier = "ALL", searc
 }
 
 export function loadLactatingMothers() {
-  try {
-    if (typeof localStorage !== "undefined") {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    }
-  } catch {
-    // Fallback to seed data when storage is unavailable
-  }
   return structuredClone(SEED_LACTATING_MOTHERS);
-}
-
-export function saveLactatingMothers(list) {
-  try {
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-    }
-  } catch {
-    // Ignore storage quota errors in offline mode
-  }
 }

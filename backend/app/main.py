@@ -1,18 +1,45 @@
 import logging
 import os
+from contextlib import asynccontextmanager
 from typing import Union
 
 from dotenv import find_dotenv, load_dotenv
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 
 from app.api.v1.router import api_router
+from app.utils.crypto import load_key
 
 load_dotenv(find_dotenv(usecwd=True))
 
-app = FastAPI(title="Nanha Kadam API", version=os.getenv("SCHEMA_VERSION", "0.1.0"))
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    load_key()
+    logging.getLogger("uvicorn.access").disabled = True
+    yield
+
+
+app = FastAPI(title="Nanha Kadam API", version=os.getenv("SCHEMA_VERSION", "0.1.0"), lifespan=lifespan)
+
+
+@app.middleware("http")
+async def protect_responses(request: Request, call_next):
+    try:
+        response = await call_next(request)
+    except Exception:
+        logging.getLogger(__name__).error("Request failed")
+        response = JSONResponse({"detail": "Request failed"}, status_code=500)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    return JSONResponse({"detail": "Invalid request"}, status_code=422)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -32,11 +59,7 @@ app.include_router(api_router, prefix="/api/v1")
 @app.exception_handler(OperationalError)
 @app.exception_handler(PoolTimeoutError)
 async def database_unavailable(request: Request, exc: Union[OperationalError, PoolTimeoutError]):
-    sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
-    logging.getLogger(__name__).warning(
-        "Database unavailable during %s %s (%s)", request.method, request.url.path,
-        sqlstate or type(exc).__name__,
-    )
+    logging.getLogger(__name__).warning("Database unavailable")
     return JSONResponse(
         status_code=503,
         content={"detail": "Database temporarily unavailable"},

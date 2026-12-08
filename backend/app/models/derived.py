@@ -1,9 +1,10 @@
 from datetime import date, datetime
 from typing import Any, Optional
 
-from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Integer, JSON, String
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.utils.crypto import EncryptedText
 from app.db.base import Base
 
 
@@ -50,7 +51,7 @@ class DqEvent(Base):
     source: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     resolved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    resolution: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    resolution: Mapped[Optional[str]] = mapped_column(EncryptedText("dq_events.resolution"), nullable=True)
 
 
 class ImpactVerification(Base):
@@ -66,7 +67,7 @@ class ImpactVerification(Base):
     month: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
     verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     verified_by: Mapped[str] = mapped_column(String(64), nullable=False)
-    praise_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    praise_note: Mapped[Optional[str]] = mapped_column(EncryptedText("impact_verification.praise_note"), nullable=True)
 
 
 class ReadinessStatus(Base):

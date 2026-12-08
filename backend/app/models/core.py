@@ -11,11 +11,11 @@ from sqlalchemy import (
     Integer,
     JSON,
     String,
-    Text,
     false,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.utils.crypto import EncryptedJsonText, EncryptedText
 from app.db.base import Base, SyncMixin, utc_now
 
 
@@ -55,15 +55,15 @@ class User(Base):
     ward_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("ward.ward_id"), nullable=True, index=True
     )
-    name: Mapped[str] = mapped_column(String(120), nullable=False)
-    name_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    name: Mapped[str] = mapped_column(EncryptedText("users.name"), nullable=False)
+    name_hi: Mapped[Optional[str]] = mapped_column(EncryptedText("users.name_hi"), nullable=True)
     joined_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     training_status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="NOT_STARTED"
     )
     badge_on: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     abhyas_completed: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
-    phone_masked: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    phone_masked: Mapped[Optional[str]] = mapped_column(EncryptedText("users.phone_masked"), nullable=True)
 
 
 class Facility(Base):
@@ -103,8 +103,8 @@ class Household(SyncMixin, Base):
     water_src: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     sanitation: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     migrant_flag: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    head_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
-    head_name_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    head_name: Mapped[Optional[str]] = mapped_column(EncryptedText("households.head_name"), nullable=True)
+    head_name_hi: Mapped[Optional[str]] = mapped_column(EncryptedText("households.head_name_hi"), nullable=True)
     bpl_card: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     created_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -137,8 +137,8 @@ class Child(SyncMixin, Base):
     ward_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("ward.ward_id"), nullable=False, index=True
     )
-    name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
-    name_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    name: Mapped[Optional[str]] = mapped_column(EncryptedText("children.name"), nullable=True)
+    name_hi: Mapped[Optional[str]] = mapped_column(EncryptedText("children.name_hi"), nullable=True)
     dob: Mapped[date] = mapped_column(Date, nullable=False)
     sex: Mapped[str] = mapped_column(String(8), nullable=False)
     birth_wt_kg: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
@@ -156,12 +156,12 @@ class Child(SyncMixin, Base):
         DateTime(timezone=True), nullable=True
     )
     status: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    mother_name: Mapped[Optional[str]] = mapped_column(String(120))
-    father_or_guardian_name: Mapped[Optional[str]] = mapped_column(String(120))
-    caregiver_phone: Mapped[Optional[str]] = mapped_column(String(32))
+    mother_name: Mapped[Optional[str]] = mapped_column(EncryptedText("children.mother_name"))
+    father_or_guardian_name: Mapped[Optional[str]] = mapped_column(EncryptedText("children.father_or_guardian_name"))
+    caregiver_phone: Mapped[Optional[str]] = mapped_column(EncryptedText("children.caregiver_phone"))
     mcp_card_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     migrated_on: Mapped[Optional[date]] = mapped_column(Date)
-    migration_reason: Mapped[Optional[str]] = mapped_column(String(240))
+    migration_reason: Mapped[Optional[str]] = mapped_column(EncryptedText("children.migration_reason"))
     received_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), index=True)
 
 
@@ -178,7 +178,7 @@ class CentreDay(Base):
     open: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     hcm_planned: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     hcm_served: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    closed_reason: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    closed_reason: Mapped[Optional[str]] = mapped_column(EncryptedText("centre_day.closed_reason"), nullable=True)
 
 
 class Measurement(SyncMixin, Base):
@@ -233,8 +233,8 @@ class MeasurementAudit(Base):
     )
     entry_method: Mapped[str] = mapped_column(String(16), nullable=False)
     device_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    edited_from: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    guardian_msg: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    edited_from: Mapped[Optional[str]] = mapped_column(EncryptedText("measurement_audit.edited_from"), nullable=True)
+    guardian_msg: Mapped[Optional[str]] = mapped_column(EncryptedText("measurement_audit.guardian_msg"), nullable=True)
     accepted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
 
@@ -360,7 +360,7 @@ class Visit(SyncMixin, Base):
     accuracy_m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     gps_status: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     gps_coaching: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
-    outcome: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    outcome: Mapped[Optional[str]] = mapped_column(EncryptedText("visits.outcome"), nullable=True)
 
 
 class AshaNote(SyncMixin, Base):
@@ -378,8 +378,8 @@ class AshaNote(SyncMixin, Base):
         String(64), ForeignKey("users.user_id"), nullable=False, index=True
     )
     note_type: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    text_hi: Mapped[str] = mapped_column(Text, nullable=False)
-    tags: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
+    text_hi: Mapped[str] = mapped_column(EncryptedText("asha_notes.text_hi"), nullable=False)
+    tags: Mapped[Optional[list[str]]] = mapped_column(EncryptedJsonText("asha_notes.tags"), nullable=True)
 
 
 class Alert(Base):
@@ -424,7 +424,7 @@ class Action(SyncMixin, Base):
     )
     override_not_applicable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     override_reason: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    override_note: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    override_note: Mapped[Optional[str]] = mapped_column(EncryptedText("actions.override_note"), nullable=True)
     override_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     override_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     received_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
@@ -446,7 +446,7 @@ class Referral(SyncMixin, Base):
     created: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
-    criteria: Mapped[str] = mapped_column(String(120), nullable=False)
+    criteria: Mapped[str] = mapped_column(EncryptedText("referrals.criteria"), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="GENERATED")
     admitted_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     discharged_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
@@ -521,7 +521,7 @@ class VhsndSession(SyncMixin, Base):
     n_measured: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     n_absent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     mode: Mapped[str] = mapped_column(String(16), nullable=False, default="LIVE")
-    scale_label: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    scale_label: Mapped[Optional[str]] = mapped_column(EncryptedText("vhsnd_session.scale_label"), nullable=True)
 
 
 class VhsndWeightCheck(SyncMixin, Base):
@@ -546,7 +546,7 @@ class SupplyReport(SyncMixin, Base):
     )
     month: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
-    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(EncryptedText("supply_reports.note"), nullable=True)
     reported_by: Mapped[str] = mapped_column(
         String(64), ForeignKey("users.user_id"), nullable=False, index=True
     )
@@ -577,29 +577,29 @@ class MaternalBeneficiary(Base):
     )
     beneficiary_type: Mapped[str] = mapped_column(String(16), nullable=False, default="MATERNAL")
     category: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
-    name: Mapped[str] = mapped_column(String(120), nullable=False)
-    name_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
-    gestation_or_postpartum_label: Mapped[str] = mapped_column(String(120), nullable=False)
-    gestation_or_postpartum_label_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    name: Mapped[str] = mapped_column(EncryptedText("maternal_beneficiaries.name"), nullable=False)
+    name_hi: Mapped[Optional[str]] = mapped_column(EncryptedText("maternal_beneficiaries.name_hi"), nullable=True)
+    gestation_or_postpartum_label: Mapped[str] = mapped_column(EncryptedText("maternal_beneficiaries.gestation_or_postpartum_label"), nullable=False)
+    gestation_or_postpartum_label_hi: Mapped[Optional[str]] = mapped_column(EncryptedText("maternal_beneficiaries.gestation_or_postpartum_label_hi"), nullable=True)
     tier: Mapped[str] = mapped_column(String(16), nullable=False, default="GREEN")
-    reason_en: Mapped[str] = mapped_column(Text, nullable=False)
-    reason_hi: Mapped[str] = mapped_column(Text, nullable=False)
-    anc_pnc_status: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
-    thr_status: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    reason_en: Mapped[str] = mapped_column(EncryptedText("maternal_beneficiaries.reason_en"), nullable=False)
+    reason_hi: Mapped[str] = mapped_column(EncryptedText("maternal_beneficiaries.reason_hi"), nullable=False)
+    anc_pnc_status: Mapped[Optional[str]] = mapped_column(EncryptedText("maternal_beneficiaries.anc_pnc_status"), nullable=True)
+    thr_status: Mapped[Optional[str]] = mapped_column(EncryptedText("maternal_beneficiaries.thr_status"), nullable=True)
 
 
 class LactatingMother(SyncMixin, Base):
     __tablename__ = "lactating_mothers"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    name: Mapped[str] = mapped_column(String(120), nullable=False)
-    name_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    name: Mapped[str] = mapped_column(EncryptedText("lactating_mothers.name"), nullable=False)
+    name_hi: Mapped[Optional[str]] = mapped_column(EncryptedText("lactating_mothers.name_hi"), nullable=True)
     delivery_date: Mapped[str] = mapped_column(String(32), nullable=False)
     postpartum_days: Mapped[int] = mapped_column(Integer, nullable=False)
     delivery_type: Mapped[str] = mapped_column(String(24), nullable=False)
     delivery_place: Mapped[str] = mapped_column(String(24), nullable=False)
     linked_child_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    linked_child_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    linked_child_name: Mapped[Optional[str]] = mapped_column(EncryptedText("lactating_mothers.linked_child_name"), nullable=True)
     linked_child_age_months: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
     hb_g_dl: Mapped[float] = mapped_column(Float, nullable=False)
@@ -612,7 +612,9 @@ class LactatingMother(SyncMixin, Base):
 
     early_initiation_1hr: Mapped[str] = mapped_column(String(8), nullable=False, default="Yes")
     ebf_status: Mapped[str] = mapped_column(String(24), nullable=False, default="Active")
-    lactation_issues: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    lactation_issues: Mapped[list[str]] = mapped_column(
+        EncryptedJsonText("lactating_mothers.lactation_issues"), nullable=False, default=list,
+    )
 
     postpartum_ifa_adherent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     postpartum_calcium_adherent: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
@@ -626,8 +628,8 @@ class PregnantWoman(SyncMixin, Base):
     __tablename__ = "pregnant_women"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    name: Mapped[str] = mapped_column(String(120), nullable=False)
-    name_hi: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    name: Mapped[str] = mapped_column(EncryptedText("pregnant_women.name"), nullable=False)
+    name_hi: Mapped[Optional[str]] = mapped_column(EncryptedText("pregnant_women.name_hi"), nullable=True)
     age: Mapped[int] = mapped_column(Integer, nullable=False)
     height_cm: Mapped[float] = mapped_column(Float, nullable=False)
     lmp_date: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -653,7 +655,7 @@ class PregnantWoman(SyncMixin, Base):
 
     danger_signs: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
 
-    delivery_hospital: Mapped[str] = mapped_column(String(120), nullable=False)
-    emergency_transport: Mapped[str] = mapped_column(String(32), nullable=False, default="108")
-    asha_name: Mapped[str] = mapped_column(String(120), nullable=False)
-    asha_phone: Mapped[str] = mapped_column(String(32), nullable=False)
+    delivery_hospital: Mapped[str] = mapped_column(EncryptedText("pregnant_women.delivery_hospital"), nullable=False)
+    emergency_transport: Mapped[str] = mapped_column(EncryptedText("pregnant_women.emergency_transport"), nullable=False, default="108")
+    asha_name: Mapped[str] = mapped_column(EncryptedText("pregnant_women.asha_name"), nullable=False)
+    asha_phone: Mapped[str] = mapped_column(EncryptedText("pregnant_women.asha_phone"), nullable=False)

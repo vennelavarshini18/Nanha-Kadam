@@ -289,7 +289,6 @@ def deterministic_cluster_fallback(
 def _build_agent_prompt(
     ward_id: str,
     week: Optional[str],
-    question_hi: Optional[str],
     trace: list[dict[str, Any]],
 ) -> str:
     return (
@@ -297,7 +296,7 @@ def _build_agent_prompt(
         "Inspect the ward cluster using tools (ward_summary, dq_heaping_check, thr_stockout_check, illness_trend) "
         "in at most 4 steps, then return next_tool='FINISH' with final_brief={hypotheses, bmo_draft_hi, cdpo_draft_hi, answer_hi}. "
         "NEVER use banned words ('outbreak', 'महामारी', 'प्रकोप') and ONLY cite numbers observed in tool outputs.\n"
-        f"WARD: {ward_id}, WEEK: {week or 'latest'}, QUESTION: {question_hi or 'Investigate cluster cause'}\n"
+        f"WARD: {ward_id}, WEEK: {week or 'latest'}, QUESTION: Investigate cluster cause\n"
         f"TRACE_SO_FAR: {json.dumps(trace, ensure_ascii=False)}\n"
         f"RETURN ONLY JSON matching: {json.dumps(AGENT_SCHEMA)}"
     )
@@ -310,6 +309,8 @@ def investigate_cluster(
     question_hi: Optional[str] = None,
 ) -> dict[str, Any]:
     """Run bounded 4-step JSON investigation loop with strict number-grounding guardrail."""
+    if question_hi:
+        return deterministic_cluster_fallback(db, ward_id, week, question_hi)
     trace: list[dict[str, Any]] = []
     allowed_numbers: set[float] = set()
 
@@ -321,7 +322,7 @@ def investigate_cluster(
     for step in range(4):
         res = llm_json(
             "cluster_agent",
-            _build_agent_prompt(ward_id, week, question_hi, trace),
+            _build_agent_prompt(ward_id, week, trace),
             AGENT_SCHEMA,
             _validate_agent_step,
         )

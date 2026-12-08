@@ -330,7 +330,7 @@ export default function MeasurementForm({
         onSaved();
       }, 1200);
     } catch (err) {
-      console.error("Failed to save measurement:", err);
+      console.error("Failed to save measurement");
       setErrors([err.message === "MEASUREMENT_CHANGED"
         ? tr("यह माप बदल गया है। वापस जाएँ और इसे फिर खोलें।", "This measurement changed. Go back and reopen it.")
         : tr("माप सहेजने में समस्या आई।", "Failed to save measurement.")]);
