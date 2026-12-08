@@ -243,6 +243,7 @@ class Thr(Base):
     entitled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     collected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     collected_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    pickup_recorded_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     packets_given: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     miss_reason: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 

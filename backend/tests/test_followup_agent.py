@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from app.models.core import Action, AshaNote, Child, FollowupEvent, Measurement, SupplyReport, Thr, VhsndSession, VhsndWeightCheck
+from app.models.core import Action, AshaNote, Child, FollowupEvent, Measurement, Risk, SupplyReport, Thr, VhsndSession, VhsndWeightCheck
 from app.services import followup_agent
 from app.services.llm_gateway import LLMResult
 from test_vhsnd_f2 import _login, vhsnd_client  # noqa: F401
@@ -91,7 +91,18 @@ def test_agent_updates_plan_from_stock_and_pickup_and_deduplicates_other_devices
     assert changed["fingerprint"] != active["fingerprint"]
     assert changed["allowed"] == ["CONTACT_FAMILY"]
     assert _push(client, worker, _record(changed, action="CONTACT_FAMILY"))["accepted"] == 1
-    assert _push(client, worker, _record(changed, "PICKUP_CONFIRMED"))["accepted"] == 1
+    cursor = client.get("/api/v1/sync/pull", headers=worker).json()["server_ts"]
+    pickup = _record(changed, "PICKUP_CONFIRMED")
+    assert _push(client, worker, pickup)["accepted"] == 1
+    assert _push(client, worker, pickup)["accepted"] == 1
+    timeline = client.get("/api/v1/child/chd_vh_due", headers=worker)
+    assert timeline.status_code == 200, timeline.text
+    october = next(row for row in timeline.json()["thr"] if row["period"] == "2026-10")
+    assert october["collected"] and october["collected_on"] == DATE and october["miss_reason"] is None
+    delta = client.get("/api/v1/sync/pull", headers=worker, params={"since": cursor}).json()
+    assert delta["ration_updates"] == [october]
+    other_delta = client.get("/api/v1/sync/pull", headers=other, params={"since": cursor}).json()
+    assert other_delta["ration_updates"] == []
     closure = _cases(client, worker)[RATION]
     assert closure["allowed"] == ["CLOSE"]
     assert _push(client, worker, _record(closure, action="CLOSE"))["accepted"] == 1
@@ -99,7 +110,10 @@ def test_agent_updates_plan_from_stock_and_pickup_and_deduplicates_other_devices
     with factory() as db:
         assert db.query(FollowupEvent).count() == 5
         assert db.get(Action, "act_vh_red").status == "OPEN"
-        assert not db.get(Thr, ("chd_vh_due", "2026-10")).collected
+        assert db.get(Thr, ("chd_vh_due", "2026-10")).collected
+        assert not db.get(Thr, ("chd_vh_due", "2026-09")).collected
+        risk = db.get(Risk, ("chd_vh_due", WHEN.date()))
+        assert risk is not None and "SILENT_DROPOFF" not in risk.l2_flags
 
 
 def test_agent_links_existing_task_and_rechecks_weighing_evidence(vhsnd_client):

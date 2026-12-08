@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Optional, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from app.schemas.timeline import ThrRead
 
 
 class SyncMetadata(BaseModel):
@@ -54,4 +55,5 @@ class SyncPushResponse(BaseModel):
 class SyncPullResponse(BaseModel):
     since:Optional[datetime] = None
     records: list[SyncRecord] = Field(default_factory=list)
+    ration_updates: list[ThrRead] = Field(default_factory=list)
     server_ts: datetime

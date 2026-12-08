@@ -374,6 +374,8 @@ async function runSync(session, retryConflicts) {
 
       const serverTs = pullData.server_ts;
       const touchedStores = [...grouped.keys()].map((name) => db.table(name));
+      const rationUpdates = pullData.ration_updates || [];
+      if (rationUpdates.length) touchedStores.push(db.thr);
       const applied = await db.transaction("rw", [...touchedStores, db.meta], async () => {
         if ((await db.meta.get("seeded_at"))?.value !== seedAtStart) return false;
         if ((await db.meta.get("active_user_id"))?.value !== resolveUserId(session)) return false;
@@ -401,6 +403,7 @@ async function runSync(session, retryConflicts) {
           }
           await tbl.bulkPut(winners);
         }
+        if (rationUpdates.length) await db.thr.bulkPut(rationUpdates);
         if (serverTs) await db.meta.put({ key: "last_sync_at", value: serverTs });
         return true;
       });

@@ -858,7 +858,7 @@ export default function AwwHome({
         )}
         {followupOpen && session?.wardId && !readOnly && (
           <FollowupAgent session={session} asof={asof} onClose={() => setFollowupOpen(false)}
-            onSelectChild={onSelectChild} onStartVhsnd={onStartVhsnd} />
+            onSelectChild={onSelectChild} onStartVhsnd={onStartVhsnd} onRefresh={onRefresh} />
         )}
 
         <div className="row-between" style={{ marginTop: "2px" }}>

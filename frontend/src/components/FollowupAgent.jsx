@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, buildSyncMeta } from "../db/dexie.js";
 import { useLang } from "../lib/i18n.js";
-import { apiUrl, getAuthToken, syncNow } from "../lib/syncClient.js";
+import { apiUrl, getAuthToken } from "../lib/syncClient.js";
 
 const actions = {
   CHECK_STOCK: ["केंद्र में पोषाहार की उपलब्धता जाँचें", "Check ration availability at the centre"],
@@ -70,7 +70,7 @@ function label(map, key, tr) {
   return text ? tr(...text) : key;
 }
 
-export default function FollowupAgent({ session, asof, onClose, onSelectChild, onStartVhsnd }) {
+export default function FollowupAgent({ session, asof, onClose, onSelectChild, onStartVhsnd, onRefresh }) {
   const { tr } = useLang();
   const [cases, setCases] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
@@ -178,7 +178,7 @@ export default function FollowupAgent({ session, asof, onClose, onSelectChild, o
     setError(false);
     try {
       await queueEvent(current, kind, asof, draft);
-      if (navigator.onLine) await syncNow(session);
+      await onRefresh();
     } catch {
       setError(true);
     } finally {

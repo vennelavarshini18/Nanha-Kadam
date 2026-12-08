@@ -150,6 +150,7 @@ export default function ChildTimeline({
     }
   }
   const missedThr = thr.filter((t) => t.collected === false);
+  const recentRations = [...thr].sort((a, b) => b.period.localeCompare(a.period)).slice(0, 4);
   const recentAbsent = attendance.filter((a) => a.present === false).length;
   const tierInfo = TIER_UI[risk.tier] || TIER_UI.GREEN;
   const TierIcon = tierInfo.Icon;
@@ -522,9 +523,14 @@ export default function ChildTimeline({
                   <strong>{tr("बीमारी", "Illness")} ({ill.start}):</strong> {ill.type} ({ill.duration_days} {tr("दिन", "days")})
                 </div>
               ))}
-              {missedThr.slice(0, 4).map((t) => (
-                <div key={t.thr_id} className="timeline-row">
-                  <strong>{tr("THR छूटा", "Missed THR")} ({t.period}):</strong> {t.miss_reason || tr("अज्ञात", "UNKNOWN")}
+              {recentRations.map((t) => (
+                <div key={t.thr_id || t.period} className="timeline-row">
+                  <strong>
+                    {t.collected ? tr("THR लिया गया", "THR collected") : tr("THR छूटा", "Missed THR")} ({t.period})
+                  </strong>
+                  {t.collected
+                    ? (t.collected_on && ` · ${t.collected_on}`)
+                    : ` · ${t.miss_reason || tr("अज्ञात", "UNKNOWN")}`}
                 </div>
               ))}
               {ashaNotes.slice(0, 4).map((n) => (
@@ -532,7 +538,7 @@ export default function ChildTimeline({
                   <strong>{tr("आशा नोट", "ASHA Note")} ({n.date}):</strong> {n.text_hi}
                 </div>
               ))}
-              {illness.length === 0 && missedThr.length === 0 && ashaNotes.length === 0 && (
+              {illness.length === 0 && recentRations.length === 0 && ashaNotes.length === 0 && (
                 <p className="muted">{tr("कोई अतिरिक्त घटना दर्ज नहीं है।", "No additional events recorded.")}</p>
               )}
             </div>

@@ -712,9 +712,17 @@ def sync_pull(
         )
     records.extend(_to_sync_record("vhsnd_session", row) for row in sessions.all())
 
+    rations = _scoped_sync_query(db, Thr, current_user).join(Child, Child.child_id == Thr.child_id).filter(
+        Thr.pickup_recorded_at.is_not(None), Child.deleted_at.is_(None),
+    )
+    if current_user.role == Role.AWW.value:
+        rations = rations.filter(Child.ward_id == current_user.ward_id)
+    if since_utc is not None:
+        rations = rations.filter(Thr.pickup_recorded_at > since_utc)
     return SyncPullResponse(
         since=since,
         records=records,
+        ration_updates=[ThrRead.model_validate(row) for row in rations.all()],
         server_ts=server_ts,
     )
 

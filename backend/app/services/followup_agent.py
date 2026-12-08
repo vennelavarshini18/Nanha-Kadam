@@ -1,4 +1,4 @@
-"""Evidence-driven operational follow-ups. Clinical records are read-only here."""
+"""Evidence-driven operational follow-ups with explicit worker observations."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from app.models.core import Action, AshaNote, Child, FollowupEvent, SupplyReport, Thr, ThrStock, User, VhsndSession, VhsndWeightCheck
 from app.schemas.sync import SyncRecord
 from app.services.llm_gateway import llm_json
+from app.services.risk_engine import evaluate_child_risk
 
 CHECK_STOCK = "CHECK_STOCK"
 CONTACT_FAMILY = "CONTACT_FAMILY"
@@ -137,10 +138,10 @@ def _thr_case(child, rows, stocks, reports, actions, note, events, ward):
     )
     blocked, stock_fact = _active_stock(episode, latest.miss_reason, stocks, reports, events)
     history = [_fact("MISSED_PICKUPS", episode, len(misses))]
-    if latest.collected:
-        history.append(_fact("PICKUP_RECORDED", latest.thr_id or episode))
-    elif confirmed:
+    if confirmed:
         history.append(_fact(PICKUP_CONFIRMED, confirmed.event_id))
+    elif latest.collected:
+        history.append(_fact("PICKUP_RECORDED", latest.thr_id or episode))
     elif latest.miss_reason in ("FAMILY_ABSENT", "REFUSED", "MIGRATED"):
         history.append(_fact("FAMILY_BARRIER_RECORDED", latest.thr_id or episode))
     else:
@@ -353,8 +354,26 @@ def accept_event(db, user: User, record: SyncRecord) -> bool:
     )
     try:
         with db.begin_nested():
+            if entry.kind == PICKUP_CONFIRMED:
+                ration = db.query(Thr).filter(
+                    Thr.child_id == entry.case_id[4:], Thr.period == snapshot["episode"],
+                    Thr.ward_id == user.ward_id, Thr.entitled.is_(True),
+                ).populate_existing().with_for_update().first()
+                if ration is None:
+                    return False
+                if ration.collected:
+                    previous = db.get(FollowupEvent, entry.event_id)
+                    return bool(previous and (previous.ward_id, previous.case_id, previous.kind)
+                                == (user.ward_id, entry.case_id, entry.kind))
+                snapshot["previous_miss_reason"] = ration.miss_reason
+                ration.collected = True
+                ration.collected_on = entry.asof
+                ration.miss_reason = None
+                ration.pickup_recorded_at = received
             db.add(event)
             db.flush()
+            if entry.kind == PICKUP_CONFIRMED:
+                evaluate_child_risk(db, ration.child_id, entry.asof, persist=True)
     except IntegrityError:
         winner = db.get(FollowupEvent, entry.event_id)
         return bool(winner and (winner.ward_id, winner.case_id, winner.kind) == (user.ward_id, entry.case_id, entry.kind))
