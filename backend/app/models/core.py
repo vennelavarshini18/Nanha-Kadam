@@ -508,6 +508,18 @@ class SupplyReport(SyncMixin, Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="OPEN")
 
 
+class FollowupEvent(SyncMixin, Base):
+    __tablename__ = "followup_events"
+
+    event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    ward_id: Mapped[str] = mapped_column(ForeignKey("ward.ward_id"), nullable=False, index=True)
+    case_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"), nullable=False)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
 class MaternalBeneficiary(Base):
     """Isolated adult maternal beneficiary record (never mixed into child WHO/L0-L5 scoring)."""
 

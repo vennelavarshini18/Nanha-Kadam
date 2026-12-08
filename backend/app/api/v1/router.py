@@ -18,6 +18,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.models.core import (
     Action,
+    FollowupEvent,
     AshaNote,
     Attendance,
     Child,
@@ -47,6 +48,7 @@ from app.schemas.supervisor import (
     ClusterSignalStatusItem,
 )
 from app.schemas.vhsnd import VhsndWeightCheckWrite
+from app.services.followup_agent import accept_event, plan_case, review_cases
 from app.schemas import (
     ActionDoneRequest,
     ActionRead,
@@ -169,6 +171,7 @@ _SYNC_MODEL_MAP: dict[str, tuple[Any, str]] = {
     "referrals": (Referral, "ref_id"),
     "vhsnd_session": (VhsndSession, "session_id"),
     "vhsnd_weight_checks": (VhsndWeightCheck, "session_id"),
+    "followup_events": (FollowupEvent, "event_id"),
     "supply_reports": (SupplyReport, "report_id"),
 }
 
@@ -221,6 +224,13 @@ def sync_push(
     measurement_write_times: dict[str, datetime] = {}
 
     for rec in payload.records:
+        if rec.table == "followup_events":
+            if accept_event(db, current_user, rec):
+                accepted += 1
+            else:
+                conflicts.append(rec.client_uuid)
+            continue
+
         if rec.table == "practice_case":
             case_id = str(rec.payload.get("case_id") or rec.payload.get("module") or "").strip()
             if not case_id:
@@ -540,7 +550,9 @@ def sync_pull(
             continue
         q = _scoped_sync_query(db, model_cls, current_user)
         if since_utc is not None:
-            change_time = VhsndWeightCheck.received_at if model_cls is VhsndWeightCheck else model_cls.updated_at
+            change_time = (
+                model_cls.received_at if model_cls in {VhsndWeightCheck, FollowupEvent} else model_cls.updated_at
+            )
             q = q.filter(change_time > since_utc)
         rows = q.all()
         if model_cls is VhsndWeightCheck:
@@ -580,6 +592,35 @@ def _to_sync_record(table_name, row):
         version=row.version, deleted_at=_to_utc(row.deleted_at) if row.deleted_at else None,
         payload=payload,
     )
+
+
+def _followup_ward(user: User) -> str:
+    if user.role != Role.AWW.value or not user.ward_id:
+        raise HTTPException(status_code=403, detail="Follow-up Agent requires an Anganwadi worker")
+    return user.ward_id
+
+
+@api_router.get("/followups", tags=["followups"])
+def list_followups(
+    asof: date = Query(...), current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+):
+    return {"cases": review_cases(db, _followup_ward(current_user), asof)}
+
+
+@api_router.get("/followups/plan", tags=["followups"])
+def get_followup_plan(
+    case_id: str = Query(..., max_length=80),
+    fingerprint: str = Query(..., pattern=r"^[a-f0-9]{64}$"),
+    asof: date = Query(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    case = next(iter(review_cases(db, _followup_ward(current_user), asof, case_id)), None)
+    if not case:
+        raise HTTPException(status_code=404, detail="Follow-up not found")
+    if case["fingerprint"] != fingerprint or case["status"] != "REVIEW":
+        raise HTTPException(status_code=409, detail="Follow-up changed. Review the latest evidence.")
+    return {"fingerprint": fingerprint, **plan_case(case)}
 
 
 @api_router.get("/children", response_model=list[ChildRead], tags=["children"])
