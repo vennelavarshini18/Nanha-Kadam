@@ -1,172 +1,93 @@
 import guidelineKb from "../../../content/guideline_kb.json" with { type: "json" };
 import { apiUrl, getAuthToken } from "./syncClient.js";
 import { getThreshold, THRESHOLDS } from "./thresholds.js";
+import { answerLocalWard } from "./poochhiyeOffline.js";
+import { detectIntent, guidelineTopics, normalizeQuestion, requestedAgeMonths } from "./poochhiyeIntent.js";
 
-export const POOCHHIYE_REFUSAL_HI =
-  "गाइडबुक में जवाब नहीं मिला। सामान्य AI जवाब के लिए इंटरनेट से जुड़ें।";
-export const POOCHHIYE_REFUSAL_EN =
-  "No guidebook match was found. Connect to the internet for general AI answers.";
+export const POOCHHIYE_REFUSAL_HI = "इस सवाल के लिए वार्ड रिकॉर्ड या गाइडबुक में भरोसेमंद जानकारी नहीं मिली।";
+export const POOCHHIYE_REFUSAL_EN = "I couldn't find matching ward records or guidebook guidance for this question.";
 
-const EARLY_FEEDING_QUESTION =
-  /^(?:what to feed at|व्हाट टू फीड एट|व्हाट टु फीड एट)\s+[0-5०-५]\s+(?:months?|मंथ्स|मंथ|महीने)[?।.]*$/iu;
-
-const SYNONYM_GROUPS = [
-  ["sam", "गंभीर", "कुपोषण", "severe", "wfh", "whz", "-3"],
-  ["mam", "मध्यम", "moderate", "-2"],
-  ["oedema", "सूजन", "पैर", "गड्ढा", "edema"],
-  ["muac", "बांह", "बाँह", "टेप", "गोलाई", "11.5", "12.5"],
-  ["nrc", "एनआरसी", "अस्पताल", "भर्ती", "छुट्टी", "appetite", "discharge"],
-  ["breastfeed", "ebf", "स्तनपान", "माँ", "दूध", "पानी", "घुट्टी", "6", "छह"],
-  ["complementary", "ऊपरी", "आहार", "खिचड़ी", "दाल", "दलिया", "गाढ़ा", "घी"],
-  ["diarrhoea", "दस्त", "ors", "ओआरएस", "zinc", "जिंक", "पानी"],
-  ["fever", "बुखार", "संक्रमण", "बीमारी", "illness"],
-  ["vaccine", "टीका", "टीकाकरण", "uip", "vhnd", "कार्ड"],
-  ["thr", "पोषाहार", "राशन", "hcm", "भोजन"],
-  ["flatline", "वजन", "रुक", "वृद्धि", "बढ़"],
-  ["letharg", "सुस्त", "सुस्ती", "खतरा", "खतरे"],
-  ["length", "height", "लंबाई", "ऊंचाई", "0.7", "इन्फैंटोमीटर", "24"],
-];
-
-function expandQueryTokens(tokens) {
-  const expanded = new Set(tokens);
-  for (const group of SYNONYM_GROUPS) {
-    if (group.some((term) => tokens.has(term))) {
-      for (const term of group) expanded.add(term);
-    }
-  }
-  return expanded;
+function refusal(wardId = null) {
+  return { grounded: false, refused: true, mode: "REFUSED", ward_id: wardId, trace: [], ward_facts: {},
+    answer_hi: POOCHHIYE_REFUSAL_HI, answer_en: POOCHHIYE_REFUSAL_EN, citations: [] };
 }
 
-export function tokenizeHindiEnglish(text = "") {
-  const cleaned = String(text)
-    .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}._-]+/gu, " ")
-    .trim();
-  if (!cleaned) return new Set();
-  const stopWords = new Set(["क्या", "कैसे", "कब", "को", "में", "से", "है", "हैं", "और", "का", "की", "के", "what", "how", "when", "the", "is", "are", "for", "and", "to", "in"]);
-  const parts = cleaned.split(/\s+/).filter((t) => t.length >= 2 && !stopWords.has(t));
-  return new Set(parts);
+function ageRange(band) {
+  const match = /^(\d+)_(\d+)M$/i.exec(band || "");
+  return match ? [Number(match[1]), Number(match[2]) + (match[2] === "59" ? 1 : 0)] : null;
 }
 
-/**
- * Offline keyword + domain-synonym similarity search over curated KB snippets.
- * Enforces similarity_gate (0.42) so out-of-scope questions safely refuse instead of hallucinating.
- */
 export function searchOfflineKb(question = "", snippets = guidelineKb, opts = {}) {
   const gate = Number(opts.similarityGate ?? getThreshold("poochhiye", "similarity_gate", THRESHOLDS.poochhiye.similarity_gate));
-  const maxSnippets = Number(opts.maxSnippets ?? getThreshold("poochhiye", "max_snippets", THRESHOLDS.poochhiye.max_snippets));
-  const earlyFeeding = EARLY_FEEDING_QUESTION.test(question.trim().replace(/\s+/g, " "));
-  const earlyFeedingSnippet = earlyFeeding && guidelineKb.find(({ chunk_id }) => chunk_id === "KB_15_IYCF_EBF");
-  const rawTokens = tokenizeHindiEnglish(question);
-  if (rawTokens.size === 0) {
-    return {
-      grounded: false,
-      refused: true,
-      mode: "OFFLINE_KB",
-      answer_hi: POOCHHIYE_REFUSAL_HI,
-      answer_en: POOCHHIYE_REFUSAL_EN,
-      citations: [],
-    };
+  const limit = Number(opts.maxSnippets ?? getThreshold("poochhiye", "max_snippets", THRESHOLDS.poochhiye.max_snippets));
+  const intent = opts.intent || detectIntent(question);
+  const topics = new Set(intent.clinical);
+  const age = requestedAgeMonths(question);
+  let ageTarget = age == null ? ageRange(opts.ageBand) : [age, age + 1];
+  const words = new Set(normalizeQuestion(question).split(" "));
+  if (topics.has("feeding") && !ageTarget) {
+    if (["ebf", "breastfeeding", "breastfeed", "स्तनपान", "stanpan", "दूध", "doodh"].some((word) => words.has(word))) ageTarget = [0, 6];
+    else topics.delete("feeding");
   }
-
-  const qExpanded = expandQueryTokens(rawTokens);
-  const scored = earlyFeedingSnippet ? [{ ...earlyFeedingSnippet, score: 1 }] : [];
-
-  for (const row of earlyFeedingSnippet ? [] : snippets || []) {
-    const snippetText = `${row.topic || ""} ${row.title_hi || ""} ${row.content_hi || ""} ${row.age_band || ""}`;
-    const docTokens = tokenizeHindiEnglish(snippetText);
-    if (docTokens.size === 0) continue;
-
-    let exactHits = 0;
-    let synHits = 0;
-    for (const tok of rawTokens) {
-      if (docTokens.has(tok) || [...docTokens].some((dt) => dt.includes(tok) || tok.includes(dt))) {
-        exactHits += 1;
-      }
-    }
-    for (const tok of qExpanded) {
-      if (docTokens.has(tok) || [...docTokens].some((dt) => dt.includes(tok))) {
-        synHits += 1;
-      }
-    }
-
-    if (exactHits === 0 && synHits === 0) continue;
-    // Normalized overlap score scaled smoothly into [0, 1] comparable to embedding gate 0.42
-    const directRatio = exactHits / Math.max(1, rawTokens.size);
-    const synRatio = synHits / Math.max(2, Math.min(rawTokens.size * 2.5, 6));
-    const score = Number(Math.min(1, directRatio * 0.72 + synRatio * 0.48).toFixed(4));
-    if (score >= gate) {
-      scored.push({
-        ...row,
-        chunk_id: row.chunk_id || row.snippet_id,
-        score,
-      });
-    }
-  }
-
-  scored.sort((a, b) => b.score - a.score);
-  const top = scored.slice(0, maxSnippets);
-
-  if (top.length === 0) {
-    return {
-      grounded: false,
-      refused: true,
-      mode: "OFFLINE_KB",
-      answer_hi: POOCHHIYE_REFUSAL_HI,
-      answer_en: POOCHHIYE_REFUSAL_EN,
-      citations: [],
-    };
-  }
-
-  return {
-    grounded: true,
-    refused: false,
-    mode: "OFFLINE_KB",
-    answer_hi: top[0].content_hi,
-    answer_en: top[0].content_en || top[0].content_hi,
-    citations: top,
-  };
+  if (topics.has("post_discharge")) topics.delete("discharge");
+  if (topics.has("post_discharge") || topics.has("discharge")) topics.delete("referrals");
+  if (topics.has("conversion") || topics.has("quality")) topics.delete("measurement");
+  const candidates = new Set([...topics].flatMap((topic) => guidelineTopics[topic] || []));
+  if (topics.has("muac") && ageTarget?.[1] <= 6) candidates.add("KB_03_SAM_0_6M");
+  if (intent.dangerSign && topics.has("sam")) candidates.add("KB_04_NRC_ADMISSION");
+  const citations = (snippets || []).flatMap((row) => {
+    const chunkId = row.chunk_id || row.snippet_id;
+    if (!candidates.has(chunkId) || (intent.dangerSign && !row.referral_hi)) return [];
+    const band = ageRange(row.age_band);
+    if (band && ageTarget && (band[0] >= ageTarget[1] || ageTarget[0] >= band[1])) return [];
+    const tokens = new Set(normalizeQuestion(`${row.title_hi || ""} ${row.content_hi || ""} ${row.content_en || ""}`).split(" "));
+    const score = Number((0.5 + 0.5 * [...words].filter((word) => tokens.has(word)).length / Math.max(1, words.size)).toFixed(4));
+    return score >= gate ? [{ ...row, chunk_id: chunkId, score }] : [];
+  }).sort((a, b) => b.score - a.score || a.chunk_id.localeCompare(b.chunk_id)).slice(0, limit);
+  if (!citations.length) return refusal();
+  const top = citations[0];
+  return { ...refusal(), grounded: true, refused: false, mode: "OFFLINE_KB", citations,
+    trace: [{ tool: "guideline_kb", matches: citations.length }],
+    answer_hi: intent.dangerSign ? top.referral_hi : top.summary_hi || top.content_hi,
+    answer_en: intent.dangerSign ? top.referral_en : top.summary_en || top.content_en || top.content_hi };
 }
 
-export async function askPoochhiye({ question, session = null, snippets = guidelineKb } = {}) {
+export async function askPoochhiye({ question, session = null, wardId = null, asof = null, childId = null,
+  readOnly = false, localContext = null, snippets = guidelineKb, signal } = {}) {
   const q = String(question || "").trim();
-  if (!q) {
-    return {
-      grounded: false,
-      refused: true,
-      mode: "EMPTY",
-      answer_hi: POOCHHIYE_REFUSAL_HI,
-      answer_en: POOCHHIYE_REFUSAL_EN,
-      citations: [],
-    };
-  }
+  const scopeWard = session?.scope === "AWW" ? session.wardId : wardId;
+  if ((!q && !childId) || (session?.scope === "AWW" && (!scopeWard || (wardId && wardId !== scopeWard)))) return refusal();
 
-  if (typeof navigator !== "undefined" && navigator.onLine) {
+  if (session && !readOnly && typeof navigator !== "undefined" && navigator.onLine) {
     try {
       const token = await getAuthToken(session);
-      const res = await fetch(apiUrl("/api/v1/qa/poochhiye"), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({ question: q }),
+      const response = await fetch(apiUrl("/api/v1/qa/poochhiye"), {
+        method: "POST", signal,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ question: q, ward_id: scopeWard, asof, child_id: childId }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        return {
-          grounded: Boolean(data.grounded),
-          refused: Boolean(data.refused),
-          mode: data.mode,
-          answer_hi: data.answer_hi || POOCHHIYE_REFUSAL_HI,
-          answer_en: data.answer_en || data.answer_hi || POOCHHIYE_REFUSAL_EN,
-          citations: data.citations || [],
-        };
-      }
-    } catch {
-      // Offline / backend endpoint not yet ready -> fallback cleanly to offline KB search
+      if (response.ok) return { ...refusal(scopeWard), ...await response.json() };
+      if (response.status === 401 || response.status === 403) return refusal(scopeWard);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      // When the server is unavailable, use the dated local snapshot.
     }
   }
 
-  return searchOfflineKb(q, snippets);
+  const intent = detectIntent(q);
+  const scoped = ["AWW", "MUKHYA_SEVIKA", "ADMIN"].includes(session?.scope);
+  const local = scoped ? answerLocalWard({ question: q, intent, childId, wardId: scopeWard, asof, localContext }) : null;
+  if (local && local.mode !== "WARD_FACTS") return local;
+  const kb = searchOfflineKb(q, snippets, { intent });
+  if (!local) return { ...kb, ward_id: scopeWard };
+  if (kb.refused && !intent.dangerSign) return local;
+  const clinical = kb.refused
+    ? { answer_hi: "इस सवाल के लिए गाइडबुक में रेफरल का निर्देश नहीं मिला।", answer_en: "The guidebook has no matching referral step for this question." }
+    : kb;
+  const combine = (ward, guide) => {
+    const length = guide.trim().split(/(?<=[।.!?])\s+/u).length;
+    return `${ward.trim().split(/(?<=[।.!?])\s+/u).slice(0, Math.max(1, 4 - length)).join(" ")} ${guide}`;
+  };
+  return { ...local, mode: kb.refused ? local.mode : "WARD_KB", citations: kb.citations,
+    trace: [...local.trace, ...kb.trace], answer_hi: combine(local.answer_hi, clinical.answer_hi), answer_en: combine(local.answer_en, clinical.answer_en) };
 }

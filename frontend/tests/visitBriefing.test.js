@@ -50,7 +50,8 @@ test("the Hindi briefing keeps the recorded note, expands decimals, and names mo
   }], { asof, lang: "hi" });
   assert.match(briefing.speechText, /आरव के लिए नज़र रखें/);
   assert.match(briefing.speechText, /8 दिसंबर 2026 को वजन 6 दशमलव 4 किलो/);
-  assert.match(briefing.speechText, /18 अक्टूबर 2026 से लंबित/);
+  // The Hindi October spelling can vary by ICU version.
+  assert.match(briefing.speechText, /18 अक्[टत]ूबर 2026 से लंबित/);
   assert.match(briefing.speechText, /राशन कार्ड देखा/);
   assert.match(briefing.sources[2].label, /माप · 8 दिस/);
   assert.doesNotMatch(briefing.speechText, /\d{4}-\d{2}-\d{2}/);

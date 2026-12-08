@@ -1,3 +1,4 @@
+import { activeReferralForContext, canPrepareChildReferral, referralContext, selectReferralFacility } from "../lib/referrals.js";
 import { useState } from "react";
 import { ArrowLeft, Check, Copy, MessageCircle, Printer } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
@@ -9,15 +10,22 @@ export default function ReferralSlip({
   wardInfo,
   risk,
   referrals = [],
+  facilities = [],
   readOnly = false,
   onBack,
   backLabel = null,
   onSaved,
 }) {
   const { lang, tr, pickName } = useLang();
-  const existingRef =
-    [...referrals]
-      .sort((a, b) => String(b.created || "").localeCompare(String(a.created || "")))[0] || null;
+  const context = referralContext(risk);
+  const existingRef = activeReferralForContext(referrals, context, facilities);
+  const destination = facilities.find((item) => item.facility_id === existingRef?.facility_id)
+    || selectReferralFacility(facilities, child.ward_id, context.type);
+  const title = tr(context.title_hi, context.title_en);
+  const reason = tr(context.reason_hi, context.reason_en);
+  const step = tr(context.step_hi, context.step_en);
+  const destinationName = pickName(destination) || (context.type === "NRC" ? "NRC" : "ANM / PHC");
+  const canSave = !readOnly && canPrepareChildReferral(child) && Boolean(existingRef || destination);
 
   const [status, setStatus] = useState(existingRef?.status || "GENERATED");
   const [copied, setCopied] = useState(false);
@@ -35,26 +43,26 @@ export default function ReferralSlip({
 
   const summaryText = tr(
     [
-      "नन्हा कदम — NRC रेफरल पर्ची",
+      `नन्हा कदम — ${title}`,
       `बच्चा: ${childName} (${risk.ageMonths} माह, ${child.sex === "F" ? "बालिका" : "बालक"})`,
       `केंद्र: ${wardName}`,
       latest
         ? `माप: वजन ${latest.weight_kg} किग्रा, लंबाई ${latest.len_ht_cm} सेमी${latest.muac_cm != null ? `, MUAC ${latest.muac_cm} सेमी` : ""}`
         : "",
-      `कारण: ${risk.reasonHi}`,
-      `कदम: ${risk.action.action_title_hi}`,
-      "कृपया परिवार व आशा दीदी के साथ नजदीकी NRC केंद्र भेजें।",
+      `रेफरल केंद्र: ${destinationName}`,
+      `कारण: ${reason}`,
+      step,
     ],
     [
-      "Nanha Kadam — NRC Referral Slip",
+      `Nanha Kadam — ${title}`,
       `Child: ${childName} (${risk.ageMonths} mo, ${child.sex === "F" ? "Girl" : "Boy"})`,
       `Centre: ${wardName}`,
       latest
         ? `Measurements: Weight ${latest.weight_kg} kg, Length/Ht ${latest.len_ht_cm} cm${latest.muac_cm != null ? `, MUAC ${latest.muac_cm} cm` : ""}`
         : "",
-      `Reason: ${risk.reasonEn}`,
-      `Action: ${risk.action.action_title_en}`,
-      "Please escort the family and ASHA worker to the nearest NRC facility.",
+      `Destination: ${destinationName}`,
+      `Reason: ${reason}`,
+      step,
     ],
   )
     .filter(Boolean)
@@ -63,12 +71,12 @@ export default function ReferralSlip({
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(summaryText)}`;
 
   async function saveReferralStatus(nextStatus) {
-    if (readOnly) return;
+    if (!canSave) return;
     setSaveError(false);
     try {
       const savedStatus = await db.transaction("rw", db.referrals, db.sync_queue, async () => {
         const saved = await db.referrals.where("child_id").equals(child.child_id).filter((ref) => !ref.deleted_at).sortBy("created");
-        const current = saved.at(-1) || existingRef;
+        const current = activeReferralForContext(saved, context, facilities);
         if (current && (nextStatus === "GENERATED" || current.status !== "GENERATED")) return current.status;
 
         const nowIso = new Date().toISOString();
@@ -81,9 +89,9 @@ export default function ReferralSlip({
           ref_id: current?.ref_id || createId(ID_PREFIXES.referrals),
           child_id: child.child_id,
           ward_id: child.ward_id,
-          facility_id: current?.facility_id || "fac_nrc_01",
+          facility_id: current ? current.facility_id : destination.facility_id,
           created: current?.created || nowIso,
-          criteria: current?.criteria || risk.trigger || "SAM_REFERRAL",
+          criteria: current?.criteria || context.criteria,
           status: nextStatus,
           admitted_on: current?.admitted_on || null,
           discharged_on: current?.discharged_on || null,
@@ -119,10 +127,8 @@ export default function ReferralSlip({
     }
   }
 
-  function handlePrint() {
-    if (!readOnly) {
-      saveReferralStatus("GENERATED");
-    }
+  async function handlePrint() {
+    if (canSave) await saveReferralStatus("GENERATED");
     window.print();
   }
 
@@ -144,13 +150,13 @@ export default function ReferralSlip({
         <div className="row-between">
           <div>
             <p className="muted">
-              {tr("नन्हा कदम · पोषण पुनर्वास केंद्र (NRC) रेफरल", "Nanha Kadam · Nutrition Rehabilitation Centre (NRC) Referral")}
+              {tr("नन्हा कदम", "Nanha Kadam")} · {destinationName}
             </p>
             <h1 id="referral-title" className="page-title">
-              {tr("NRC रेफरल पर्ची", "NRC Referral Slip")}
+              {title}
             </h1>
           </div>
-          <span className="tier-pill tier-RED">{status}</span>
+          <span className={`tier-pill tier-${context.tier}`}>{status}</span>
         </div>
 
         <p className="muted">{tr("दिनांक:", "Date:")} {today} · {wardName}</p>
@@ -174,18 +180,18 @@ export default function ReferralSlip({
             </div>
           )}
           <div className="timeline-row">
-            <strong>{tr("रेफरल कारण:", "Referral Reason:")}</strong> {lang === "en" ? risk.reasonEn : risk.reasonHi}
+            <strong>{tr("रेफरल कारण:", "Referral Reason:")}</strong> {reason}
           </div>
           <div className="timeline-row">
             <strong>{tr("सुझाया गया कदम:", "Recommended Action:")}</strong>{" "}
-            {lang === "en" ? risk.action.action_detail_en : risk.action.action_detail_hi}
+            {step}
           </div>
         </div>
 
         <p className="muted" style={{ marginTop: "6px" }}>
           {tr(
-            "नोट: यह पर्ची आंगनवाड़ी कार्यकर्ता के सहयोग के लिए है; अंतिम चिकित्सकीय निर्णय NRC चिकित्सा अधिकारी का होगा।",
-            "Note: This slip supports the Anganwadi worker; final clinical diagnosis rests with the NRC medical officer.",
+            "नोट: यह पर्ची आंगनवाड़ी कार्यकर्ता के सहयोग के लिए है; अंतिम चिकित्सकीय निर्णय स्वास्थ्य अधिकारी का होगा।",
+            "Note: This slip supports the Anganwadi worker; clinical decisions rest with the receiving health team.",
           )}
         </p>
       </article>
@@ -208,11 +214,12 @@ export default function ReferralSlip({
           <span>{tr("WhatsApp से भेजें (आशा / परिवार)", "Share via WhatsApp (ASHA / Family)")}</span>
         </a>
 
-        {!readOnly && status === "GENERATED" && (
+        {canSave && status === "GENERATED" && (
           <button type="button" className="secondary-btn" onClick={() => saveReferralStatus("SENT")}>
             {tr("भेजने की पुष्टि करें", "Confirm referral was sent")}
           </button>
         )}
+        {!readOnly && !canSave && <p role="status">{tr("रेफरल केंद्र उपलब्ध होने पर रिकॉर्ड सहेजा जा सकेगा।", "Select an available referral facility before saving.")}</p>}
         {saveError && <p role="alert">{tr("रेफरल सहेजा नहीं जा सका।", "Could not save the referral.")}</p>}
 
         <div className="row-between">

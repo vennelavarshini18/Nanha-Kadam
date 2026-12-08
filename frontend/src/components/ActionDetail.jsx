@@ -1,3 +1,4 @@
+import { canPrepareChildReferral, referralContext } from "../lib/referrals.js";
 import { useState } from "react";
 import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, Clock, FileText, MapPin } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
@@ -66,7 +67,7 @@ export default function ActionDetail({
   const isOverridden = Boolean(activeAction?.override_not_applicable);
   const tierInfo = TIER_UI[risk.tier] || TIER_UI.GREEN;
   const TierIcon = tierInfo.Icon;
-  const showReferral = risk.tier === "RED" || Boolean(risk.action?.requires_referral);
+  const referral = referralContext(risk);
 
   async function handleMarkDone() {
     if (readOnly) return;
@@ -237,7 +238,7 @@ export default function ActionDetail({
           </p>
         </div>
 
-        {showReferral && onOpenReferral && (
+        {canPrepareChildReferral(child) && onOpenReferral && (
           <button
             type="button"
             className="secondary-btn"
@@ -245,7 +246,7 @@ export default function ActionDetail({
             style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
           >
             <FileText size={18} aria-hidden="true" />
-            <span>{tr("NRC रेफरल पर्ची बनाएँ", "Create NRC Referral Slip")}</span>
+            <span>{tr(referral.title_hi, referral.title_en)}</span>
           </button>
         )}
       </article>

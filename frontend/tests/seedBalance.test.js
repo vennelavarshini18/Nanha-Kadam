@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { filterAndSortHomeVisits, getHomeVisitCounts } from "../src/lib/homeVisits.js";
+import { canPrepareChildReferral, referralContext, selectReferralFacility } from "../src/lib/referrals.js";
 import { evaluateChildRisk } from "../src/lib/riskEngine.js";
 
 const SEEDS_DIR = path.resolve("public/seeds");
@@ -62,6 +63,24 @@ test("Ward seed distributions include children held in recovery", () => {
     }
     assert.equal(counts.GREEN, counts.YELLOW, `${f} GREEN (${counts.GREEN}) != YELLOW (${counts.YELLOW})`);
     assert.equal(counts.YELLOW, counts.RED, `${f} YELLOW (${counts.YELLOW}) != RED (${counts.RED})`);
+  }
+});
+
+test("every eligible child in the five ward bundles has a referral slip and destination", () => {
+  for (let number = 1; number <= 5; number += 1) {
+    const wardId = `ward_${number}`;
+    const { t, evaluated } = evaluateBundle(`${wardId}.json`);
+    const eligible = evaluated.filter(({ child }) => canPrepareChildReferral(child));
+    assert.deepEqual(new Set(eligible.map(({ risk }) => risk.tier)), new Set(["GREEN", "YELLOW", "RED"]));
+
+    for (const { child, risk } of eligible) {
+      const context = referralContext(risk);
+      const facility = selectReferralFacility(t.facility, child.ward_id, context.type);
+      assert.equal(child.ward_id, wardId);
+      assert.ok(context.title_en && context.title_hi, `Missing slip title for ${child.child_id}`);
+      assert.equal(facility?.type, risk.l1Class === "SAM" ? "NRC" : "PHC", child.child_id);
+      assert.ok(!facility.ward_id || facility.ward_id === wardId, child.child_id);
+    }
   }
 });
 

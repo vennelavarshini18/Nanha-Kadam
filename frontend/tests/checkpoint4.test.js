@@ -6,9 +6,19 @@ import {
   seedPracticeSandbox,
   submitAbhyasCaseAttempt,
 } from "../src/lib/abhyas.js";
+import { indiaDate, millisecondsUntilIndiaMidnight } from "../src/lib/calendarDate.js";
 import { buildZScoreForecastSeries } from "../src/lib/forecastChart.js";
 import { buildReplayDates, filterSectorDataByAsof, REPLAY_FRAME_COUNT } from "../src/lib/replay.js";
 import { evaluateChildRisk } from "../src/lib/riskEngine.js";
+
+test("the live date rolls over at midnight in India, including across a year boundary", () => {
+  const beforeMidnight = new Date("2026-12-31T18:29:59.750Z");
+  const midnight = new Date("2026-12-31T18:30:00.000Z");
+  assert.equal(indiaDate(beforeMidnight), "2026-12-31");
+  assert.equal(millisecondsUntilIndiaMidnight(beforeMidnight), 250);
+  assert.equal(indiaDate(midnight), "2027-01-01");
+  assert.equal(millisecondsUntilIndiaMidnight(midnight), 86_400_000);
+});
 
 function createInMemoryDexieMock() {
   const stores = {

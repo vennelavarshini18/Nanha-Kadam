@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
+import { indiaDate } from "../lib/calendarDate.js";
 import { isFeatureEnabled } from "../lib/features.js";
 import {
   filterAndSortHomeVisits,
@@ -29,7 +30,6 @@ import { filterAndSortPregnantWomen, SEED_PREGNANT_WOMEN } from "../lib/pregnant
 import { evaluateChildRisk, TIER_ORDER } from "../lib/riskEngine.js";
 import { planHomeVisitRoute } from "../lib/stretchFeatures.js";
 import { apiUrl, getAuthToken } from "../lib/syncClient.js";
-import PoochhiyeModal from "./PoochhiyeModal.jsx";
 import FollowupAgent from "./FollowupAgent.jsx";
 import { getChildAvatarSrc } from "../lib/avatarHelper.js";
 import { TierBadge } from "../ui/Primitives.jsx";
@@ -124,7 +124,7 @@ export default function AwwHome({
   detailsMap = {},
   wardInfo,
   session = null,
-  asof = "2026-10-15",
+  asof = indiaDate(),
   readOnly = false,
   activeTab,
   onTabChange,
@@ -138,6 +138,7 @@ export default function AwwHome({
   onOpenMeasure,
   onOpenReferral = null,
   onStartVhsnd = null,
+  onOpenPoochhiye = null,
   onRefresh,
   navState = null,
   onNavStateChange = null,
@@ -186,10 +187,8 @@ export default function AwwHome({
   const readinessEnabled = isFeatureEnabled("readiness");
   const thrViewEnabled = isFeatureEnabled("thr_view");
   const lethargyEnabled = isFeatureEnabled("lethargy");
-  const poochhiyeEnabled = isFeatureEnabled("poochhiye");
   const routeEnabled = isFeatureEnabled("route", false);
   const [routeOpen, setRouteOpen] = useState(false);
-  const [poochhiyeOpen, setPoochhiyeOpen] = useState(false);
   const [followupOpen, setFollowupOpen] = useState(false);
   const [myReadiness, setMyReadiness] = useState(null);
   const [activityByChild, setActivityByChild] = useState({});
@@ -225,7 +224,7 @@ export default function AwwHome({
     };
   }, [readinessEnabled, wardInfo?.ward_id, session]);
 
-  const todayIso = String(asof || "2026-10-15").slice(0, 10);
+  const todayIso = String(asof || indiaDate()).slice(0, 10);
   const todayDisplay = useMemo(
     () =>
       new Date(`${todayIso}T00:00:00Z`).toLocaleDateString(lang === "en" ? "en-IN" : "hi-IN", {
@@ -849,14 +848,14 @@ export default function AwwHome({
 
             <button
               type="button"
-              onClick={() => (poochhiyeEnabled ? setPoochhiyeOpen(true) : onRefresh())}
+              onClick={onOpenPoochhiye || (() => onRefresh())}
               className="bg-transparent p-2 flex flex-col items-center gap-2 hover:opacity-85 cursor-pointer"
             >
               <span className="w-12 h-12 rounded-full bg-[#F3E8FA] text-[#5E3A73] border border-[#E8DDD5] flex items-center justify-center">
                 <RefreshCw size={20} aria-hidden="true" />
               </span>
               <span className="text-xs font-semibold text-[#2B2129]">
-                {poochhiyeEnabled ? tr("पूछिए गाइडबुक", "Ask Poochhiye") : tr("रिकॉर्ड सिंक", "Sync Records")}
+                {onOpenPoochhiye ? tr("पूछिए गाइडबुक", "Ask Poochhiye") : tr("रिकॉर्ड सिंक", "Sync Records")}
               </span>
             </button>
           </div>
@@ -978,11 +977,11 @@ export default function AwwHome({
           </button>
         )}
 
-        {poochhiyeEnabled && (
+        {onOpenPoochhiye && (
           <button
             type="button"
             className="secondary-btn"
-            onClick={() => setPoochhiyeOpen(true)}
+            onClick={onOpenPoochhiye}
             style={{ width: "100%", borderColor: "var(--brand-primary)", color: "var(--brand-primary)", fontWeight: 700 }}
           >
             {tr("पूछिए — पोषण गाइडबुक (IYCF Q&A)", "Ask Poochhiye — Grounded Guidebook")}
@@ -1033,11 +1032,6 @@ export default function AwwHome({
           {tr(`सभी बच्चे देखें (${evaluatedChildren.length})`, `View All Children (${evaluatedChildren.length})`)}
         </button>
 
-        <PoochhiyeModal
-          open={poochhiyeOpen}
-          session={session}
-          onClose={() => setPoochhiyeOpen(false)}
-        />
       </section>
     );
   }

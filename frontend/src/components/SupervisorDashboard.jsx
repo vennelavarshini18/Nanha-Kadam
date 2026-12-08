@@ -1,3 +1,4 @@
+import { isNrcReferral, referralReasonLabel } from "../lib/referrals.js";
 import { IMPACT_BADGES } from "../lib/impact.js";
 import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -46,18 +47,19 @@ const WARD_LABELS_EN = {
 };
 
 const REF_STATUS_LABEL = {
+  COMPLETED: { hi: "समीक्षा पूरी", en: "Review completed" },
   OPEN: { hi: "पुष्टि बाकी", en: "Unconfirmed" },
   GENERATED: { hi: "पर्ची बनी", en: "Generated" },
   SENT: { hi: "भेजा गया", en: "Sent" },
   ADMITTED: { hi: "भर्ती पुष्ट", en: "Admitted" },
   DISCHARGED: { hi: "छुट्टी पूर्ण", en: "Discharged" },
-  COMPLETED: { hi: "पूरा हुआ", en: "Completed" },
 };
 
 export default function SupervisorDashboard({
   evaluatedChildren = [],
   detailsMap = {},
   referrals = [],
+  facilities = [],
   thrStock = [],
   users = [],
   session = null,
@@ -478,8 +480,8 @@ export default function SupervisorDashboard({
   }, [evaluatedChildren, detailsMap]);
 
   const openReferrals = useMemo(
-    () => referrals.filter((r) => !["ADMITTED", "DISCHARGED", "COMPLETED"].includes(r.status)),
-    [referrals],
+    () => referrals.filter((r) => isNrcReferral(r, facilities) && ["GENERATED", "SENT"].includes(r.status)),
+    [referrals, facilities],
   );
 
   const trainedCount = wardStats.filter((w) => w.awwTrained).length;
@@ -730,7 +732,7 @@ export default function SupervisorDashboard({
           className={`seg-btn ${supTab === "REFERRALS" ? "active" : ""}`}
           onClick={() => setSupTab("REFERRALS")}
         >
-          {tr(`NRC ट्रैक (${referrals.length})`, `NRC Track (${referrals.length})`)}
+          {tr(`रेफरल (${referrals.length})`, `Referrals (${referrals.length})`)}
         </button>
         <button
           type="button"
@@ -1069,29 +1071,32 @@ export default function SupervisorDashboard({
 
       {supTab === "REFERRALS" && (
         <div className="card stack">
-          <h3>{tr("NRC रेफरल ट्रैकर", "NRC Referral Tracker")}</h3>
+          <h3>{tr("रेफरल ट्रैकर", "Referral Tracker")}</h3>
           {referrals.length === 0 ? (
-            <p className="muted">{tr("कोई NRC रेफरल दर्ज नहीं है।", "No NRC referrals recorded.")}</p>
+            <p className="muted">{tr("कोई रेफरल दर्ज नहीं है।", "No referrals recorded.")}</p>
           ) : (
             <div className="timeline-list">
               {referrals.map((r) => {
                 const childInfo = detailsMap[r.child_id]?.child;
                 const cName = pickName(childInfo) || r.child_id;
                 const isAdmitted = r.status === "ADMITTED";
-                const isDischarged = ["DISCHARGED", "COMPLETED"].includes(r.status);
+                const isDischarged = r.status === "DISCHARGED";
+                const isNrc = isNrcReferral(r, facilities);
+                const isComplete = r.status === "COMPLETED";
+                const facility = facilities.find((entry) => entry.facility_id === r.facility_id);
                 return (
                   <div key={r.ref_id} className="timeline-row stack">
                     <div className="row-between">
                       <strong>{cName}</strong>
-                      <span className={isAdmitted || isDischarged ? "tier-inline tier-inline-GREEN" : "tier-pill tier-RED"}>
+                      <span className={isAdmitted || isDischarged || isComplete ? "tier-inline tier-inline-GREEN" : "info-pill"}>
                         {REF_STATUS_LABEL[r.status]?.[lang] || r.status}
                       </span>
                     </div>
                     <p className="muted">
-                      {WARD_LABELS[r.ward_id] || r.ward_id} · {tr("कारण:", "Criteria:")} {r.criteria}
+                      {WARD_LABELS[r.ward_id] || r.ward_id} · {pickName(facility) || (isNrc ? "NRC" : "ANM / PHC")} · {referralReasonLabel(r.criteria, lang)}
                     </p>
                     <div className="pill-row">
-                      {!isAdmitted && !isDischarged && (
+                      {isNrc && !isAdmitted && !isDischarged && !isComplete && (
                         <button
                           type="button"
                           className="primary-btn"
@@ -1102,7 +1107,7 @@ export default function SupervisorDashboard({
                           {tr("भर्ती पुष्टि करें", "Confirm Admitted")}
                         </button>
                       )}
-                      {isAdmitted && (
+                      {isNrc && isAdmitted && (
                         <button
                           type="button"
                           className="secondary-btn"
@@ -1111,6 +1116,16 @@ export default function SupervisorDashboard({
                           onClick={() => handleUpdateReferral(r, "DISCHARGED")}
                         >
                           {tr("छुट्टी पूर्ण चिह्नित करें", "Mark Discharged")}
+                        </button>
+                      )}
+                      {!isNrc && r.status === "SENT" && (
+                        <button
+                          type="button"
+                          className="secondary-btn"
+                          disabled={readOnly || updatingRefId === r.ref_id}
+                          onClick={() => handleUpdateReferral(r, "COMPLETED")}
+                        >
+                          {tr("समीक्षा पूरी चिह्नित करें", "Mark Review Completed")}
                         </button>
                       )}
                       <button

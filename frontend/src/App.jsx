@@ -1,5 +1,5 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, CalendarCheck, ChevronLeft, ChevronRight, Cpu, History, Home, Lock, LogOut, Mic, Settings, Users } from "lucide-react";
+import { BookOpen, CalendarCheck, ChevronLeft, ChevronRight, Cpu, History, Home, Lock, LogOut, MessageCircle, Settings, Users } from "lucide-react";
 import AboutAiModal from "./components/AboutAiModal.jsx";
 import AbhyasView from "./components/AbhyasView.jsx";
 import ActionDetail from "./components/ActionDetail.jsx";
@@ -15,7 +15,8 @@ import LactatingMotherDetail from "./components/LactatingMotherDetail.jsx";
 import LoginView from "./components/LoginView.jsx";
 import MaternalProfile from "./components/MaternalProfile.jsx";
 import MeasurementForm from "./components/MeasurementForm.jsx";
-import { indiaDate } from "./lib/calendarDate.js";
+import PoochhiyeModal from "./components/PoochhiyeModal.jsx";
+import { indiaDate, millisecondsUntilIndiaMidnight } from "./lib/calendarDate.js";
 import PregnantWomanDetail from "./components/PregnantWomanDetail.jsx";
 import ReferralSlip from "./components/ReferralSlip.jsx";
 import SettingsSheet from "./components/SettingsSheet.jsx";
@@ -123,8 +124,9 @@ function AppInner() {
   const [detailsMap, setDetailsMap] = useState({});
   const [sectorMeta, setSectorMeta] = useState({ referrals: [], thrStock: [], users: [] });
   const [rawSnapshot, setRawSnapshot] = useState(null);
-  const [demoAsof, setDemoAsof] = useState("2026-10-15");
-  const [appAsof, setAppAsof] = useState("2026-10-15");
+  const [today, setToday] = useState(indiaDate);
+  const [replayEndAsof, setReplayEndAsof] = useState("2026-10-15");
+  const [appAsof, setAppAsof] = useState(today);
   const [demoMode, setDemoMode] = useState(() => readStorage("nk_demo_mode", "1") === "1");
   const [replayWeekIdx, setReplayWeekIdx] = useState(null);
   const [replayServerFrames, setReplayServerFrames] = useState(null);
@@ -156,6 +158,7 @@ function AppInner() {
   const [navStack, setNavStack] = useState([]);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [poochhiyeOpen, setPoochhiyeOpen] = useState(false);
   const [aboutAiOpen, setAboutAiOpen] = useState(false);
   const [syncPanelOpen, setSyncPanelOpen] = useState(false);
   const [showIntro, setShowIntro] = useState(() => readStorage("nk_intro_seen", "0") !== "1");
@@ -174,22 +177,43 @@ function AppInner() {
     writeStorage("nk_high_contrast", highContrast ? "1" : "0");
   }, [highContrast]);
 
+  useEffect(() => {
+    let timer;
+    function updateToday() {
+      window.clearTimeout(timer);
+      const now = new Date();
+      setToday(indiaDate(now));
+      timer = window.setTimeout(updateToday, millisecondsUntilIndiaMidnight(now));
+    }
+    updateToday();
+    window.addEventListener("focus", updateToday);
+    window.addEventListener("pageshow", updateToday);
+    document.addEventListener("visibilitychange", updateToday);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", updateToday);
+      window.removeEventListener("pageshow", updateToday);
+      document.removeEventListener("visibilitychange", updateToday);
+    };
+  }, []);
+
   const demoReplay = Boolean(session?.demoMode && demoMode);
+  const canOpenPoochhiye = session?.scope === "AWW" && view.screen === "HOME" && isFeatureEnabled("poochhiye");
+  const openPoochhiye = () => setPoochhiyeOpen(true);
   const replayEnabled = isFeatureEnabled("replay", true) && demoReplay;
-  const today = indiaDate();
-  const realAsof = demoReplay ? demoAsof : today;
   const replayDates = useMemo(
-    () => buildReplayDates(realAsof, REPLAY_FRAME_COUNT),
-    [realAsof],
+    () => buildReplayDates(replayEndAsof, REPLAY_FRAME_COUNT),
+    [replayEndAsof],
   );
   const isReplayActive = Boolean(session && replayEnabled && replayWeekIdx !== null);
-  const effectiveAsof = isReplayActive ? replayDates[replayWeekIdx] || realAsof : realAsof;
+  const effectiveAsof = isReplayActive ? replayDates[replayWeekIdx] || replayEndAsof : today;
 
   const navigateTo = useCallback(
     (nextView, meta = {}, replace = false) => {
       if (isReplayActive && ["MEASURE", "VHSND", "REGISTER_CHILD"].includes(nextView?.screen)) {
         return;
       }
+      setPoochhiyeOpen(false);
       const nextStack =
         replace ? navStack : nextView?.screen === "HOME"
           ? []
@@ -245,6 +269,7 @@ function AppInner() {
         setSyncPanelOpen(false);
         return;
       }
+      setPoochhiyeOpen(false);
       if (event.state?.view) {
         setView(event.state.view);
         if (event.state.awwTab !== undefined) setAwwTab(event.state.awwTab);
@@ -375,6 +400,7 @@ function AppInner() {
 
       const [
         wards,
+        facilities,
         households,
         children,
         measurements,
@@ -392,10 +418,10 @@ function AppInner() {
         counsellingPlays,
         maternalRows,
         riskHistory,
-        facilities,
         measurementAudits,
       ] = await Promise.all([
         db.ward.toArray(),
+        db.facility.toArray(),
         db.households.toArray(),
         db.children.toArray(),
         db.measurements.toArray(),
@@ -413,7 +439,6 @@ function AppInner() {
         db.counselling_plays.toArray(),
         db.maternal_beneficiaries.toArray(),
         db.risk.toArray(),
-        db.facility.toArray(),
         db.measurement_audit.toArray(),
       ]);
 
@@ -431,6 +456,7 @@ function AppInner() {
       const rejectedReadings = new Set(measurementAudits.filter((row) => row.accepted === false).map((row) => row.meas_id));
       const nextSnapshot = {
         wards,
+        facilities,
         households,
         children,
         measurements: measurements.map((row) => rejectedReadings.has(row.meas_id) ? { ...row, dq_flagged: true } : row),
@@ -447,9 +473,8 @@ function AppInner() {
         centreDays,
         counsellingPlays,
         riskHistory,
-        facilities,
       };
-      setDemoAsof(maxRecordDate);
+      setReplayEndAsof(maxRecordDate);
       setRawSnapshot(nextSnapshot);
     },
     [],
@@ -509,6 +534,7 @@ function AppInner() {
     setShowCredentialLogin(showLogin);
     setShowOverview(false);
     setSettingsOpen(false);
+    setPoochhiyeOpen(false);
     setSyncPanelOpen(false);
     setSyncAuthRequired(false);
     setPendingSyncCount(0);
@@ -875,14 +901,12 @@ function AppInner() {
             <span>{t("navAbhyas")}</span>
           </button>
 
-          <button
-            type="button"
-            className="desktop-nav-mic"
-            onClick={handleQuickVoiceMeasure}
-          >
-            <Mic size={17} aria-hidden="true" />
-            <span>{t("navSpeak")}</span>
-          </button>
+          {canOpenPoochhiye && (
+            <button type="button" className="desktop-nav-poochhiye" aria-haspopup="dialog" onClick={openPoochhiye}>
+              <MessageCircle size={17} aria-hidden="true" />
+              <span>{tr("पूछिए", "Poochhiye")}</span>
+            </button>
+          )}
         </nav>
       )}
 
@@ -1195,10 +1219,11 @@ function AppInner() {
         <ReferralSlip
           child={selectedDetail.child}
           household={selectedDetail.household}
-          wardInfo={wardInfo}
+          wardInfo={rawSnapshot?.wards.find((ward) => ward.ward_id === selectedDetail.child.ward_id)}
+          facilities={rawSnapshot?.facilities}
           risk={selectedDetail.risk}
           referrals={selectedDetail.referrals}
-          readOnly={isReplayActive}
+          readOnly={isReplayActive || selectedDetail.child.status === "MIGRATED_OUT"}
           backLabel={(() => {
             const o = getOriginLabel(
               navStack[navStack.length - 1] || {
@@ -1257,6 +1282,7 @@ function AppInner() {
           evaluatedChildren={evaluatedChildren}
           detailsMap={detailsMap}
           referrals={sectorMeta.referrals}
+          facilities={rawSnapshot?.facilities}
           thrStock={sectorMeta.thrStock}
           users={sectorMeta.users}
           session={session}
@@ -1301,7 +1327,20 @@ function AppInner() {
           onOpenMeasure={(childId) => navigateTo({ screen: "MEASURE", childId })}
           onOpenReferral={(childId) => navigateTo({ screen: "REFERRAL", childId })}
           onStartVhsnd={isFeatureEnabled("vhsnd") && !isReplayActive ? () => navigateTo({ screen: "VHSND", childId: null }) : null}
+          onOpenPoochhiye={canOpenPoochhiye ? openPoochhiye : null}
           onRefresh={(opts) => refreshAndSync(session, opts)}
+        />
+      )}
+      {canOpenPoochhiye && poochhiyeOpen && (
+        <PoochhiyeModal
+          session={session}
+          wardInfo={wardInfo}
+          asof={appAsof}
+          readOnly={isReplayActive}
+          evaluatedChildren={evaluatedChildren}
+          detailsMap={detailsMap}
+          onOpenChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
+          onClose={() => setPoochhiyeOpen(false)}
         />
       )}
       </RouteErrorBoundary>

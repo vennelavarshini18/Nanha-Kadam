@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
+from app.services.referrals import REFERRAL_CONTEXTS, referral_status_allowed
 
 from app.models.core import (
     Action,
@@ -677,10 +678,14 @@ def sync_push(
         previous_referral_status = existing.status if rec.table == "referrals" and existing else None
         if rec.table == "referrals" and rec.deleted_at is None:
             next_status = data.get("status", previous_referral_status or ReferralStatus.GENERATED.value)
-            if not isinstance(next_status, str) or next_status not in {item.value for item in ReferralStatus} or (
+            criteria = data.get("criteria", getattr(existing, "criteria", None))
+            facility_id = data.get("facility_id", getattr(existing, "facility_id", None))
+            if not isinstance(criteria, str) or not isinstance(next_status, str) or next_status not in {item.value for item in ReferralStatus} or (
                 next_status == ReferralStatus.SENT.value
                 and previous_referral_status != next_status
                 and data.get("sent_confirmed") is not True
+            ) or not referral_status_allowed(
+                db, criteria, facility_id, child.ward_id if child else data.get("ward_id"), next_status, previous_referral_status,
             ):
                 rejected_indices.append(index)
                 continue
@@ -1464,14 +1469,21 @@ def get_rag_action_advice(
 def post_poochhiye_qa(
     payload: PoochhiyeQaRequest,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> PoochhiyeQaResponse:
     if not is_feature_enabled("poochhiye", default=True):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "feature_disabled", "feature": "poochhiye"},
         )
+    if current_user.role not in {Role.AWW.value, Role.MUKHYA_SEVIKA.value, Role.ADMIN.value}:
+        raise HTTPException(status_code=403, detail="Poochhiye requires worker or supervisor access")
+    ward_id = enforce_ward_scope(current_user, payload.ward_id)
     q = (payload.question or payload.question_hi or "").strip()
-    return PoochhiyeQaResponse(**answer_poochhiye(q, age_band=payload.age_band))
+    return PoochhiyeQaResponse(**answer_poochhiye(
+        q, age_band=payload.age_band, db=db, ward_id=ward_id, asof=payload.asof,
+        child_id=payload.child_id,
+    ))
 
 
 @api_router.get("/actions", response_model=list[ActionRead], tags=["actions"])
@@ -1587,6 +1599,8 @@ def create_referral(
 
     now_utc = datetime.now(timezone.utc)
     ref_id = f"ref_{uuid.uuid4().hex[:10]}"
+    if not referral_status_allowed(db, payload.criteria, payload.facility_id, child.ward_id, payload.status.value):
+        raise HTTPException(status_code=422, detail="Referral destination or status does not fit this referral")
     ref = Referral(
         ref_id=ref_id,
         child_id=child.child_id,
@@ -1624,6 +1638,8 @@ def update_referral_status(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Referral not found")
     enforce_ward_scope(current_user, ref.ward_id)
 
+    if not referral_status_allowed(db, ref.criteria, ref.facility_id, ref.ward_id, payload.status.value, ref.status):
+        raise HTTPException(status_code=422, detail="Status does not fit this referral")
     now_utc = datetime.now(timezone.utc)
     ref.status = payload.status.value
     if payload.admitted_on is not None:
@@ -1673,7 +1689,18 @@ def get_referral_slip(
     child_name = html.escape((child.name_hi or child.name or ref.child_id) if child else ref.child_id)
     sex_hi = "बालिका" if (child and child.sex == "F") else "बालक"
     age_m = round(max(0, (ref.created.date() - child.dob).days) / 30.4375, 1) if child else 0
-    fac_name = html.escape((facility.name_hi or facility.name) if facility else "जिला पोषण पुनर्वास केंद्र (NRC)")
+    context = REFERRAL_CONTEXTS.get(ref.criteria, {})
+    nrc = facility.type == "NRC" if facility else context.get("type", "NRC") == "NRC"
+    fallback_facility = "जिला पोषण पुनर्वास केंद्र (NRC)" if nrc else "ANM / PHC"
+    fac_name = html.escape((facility.name_hi or facility.name) if facility else fallback_facility)
+    title = html.escape(context.get("title_hi") or (
+        "पोषण पुनर्वास केंद्र (NRC) रेफरल पर्ची" if nrc else "स्वास्थ्य रेफरल पर्ची"
+    ))
+    reason = html.escape(context.get("reason_hi") or ref.criteria)
+    guidance = html.escape(context.get("step_hi") or (
+        "NRC में आकलन की व्यवस्था के लिए स्वास्थ्य टीम से संपर्क करें।" if nrc
+        else "स्वास्थ्य केंद्र से समीक्षा की व्यवस्था करें।"
+    ))
     meas_line = (
         f"वजन: {latest_meas.weight_kg} किग्रा | लंबाई/ऊंचाई: {latest_meas.len_ht_cm} सेमी"
         + (f" | MUAC: {latest_meas.muac_cm} सेमी" if latest_meas.muac_cm is not None else "")
@@ -1686,6 +1713,7 @@ def get_referral_slip(
         "SENT": "भेजा गया",
         "ADMITTED": "भर्ती",
         "DISCHARGED": "छुट्टी",
+        "COMPLETED": "समीक्षा पूरी",
     }
     status_hi = status_hi_map.get(ref.status, ref.status)
 
@@ -1693,7 +1721,7 @@ def get_referral_slip(
 <html lang="hi">
 <head>
   <meta charset="utf-8" />
-  <title>NRC रेफरल पर्ची — {child_name}</title>
+  <title>{title} — {child_name}</title>
   <style>
     body {{ font-family: 'Noto Sans Devanagari', sans-serif; max-width: 680px; margin: 24px auto; padding: 16px; color: #1f2937; }}
     .slip {{ border: 2px solid #991b1b; border-radius: 12px; padding: 20px; }}
@@ -1706,15 +1734,15 @@ def get_referral_slip(
 </head>
 <body>
   <div class="slip">
-    <h1>नन्हा कदम — पोषण पुनर्वास केंद्र (NRC) रेफरल पर्ची</h1>
+    <h1>नन्हा कदम — {title}</h1>
     <div class="meta">रेफरल आईडी: {html.escape(ref.ref_id)} · दिनांक: {ref.created.date().isoformat()} · स्थिति: <span class="badge">{status_hi}</span></div>
     <div class="row"><strong>बच्चे का नाम:</strong> {child_name} ({sex_hi}, {age_m} माह)</div>
     <div class="row"><strong>वार्ड:</strong> {html.escape(ref.ward_id or "-")}</div>
     <div class="row"><strong>रेफरल केंद्र:</strong> {fac_name}</div>
     <div class="row"><strong>माप विवरण:</strong> {html.escape(meas_line)}</div>
-    <div class="row"><strong>रेफरल कारण:</strong> {html.escape(ref.criteria)}</div>
+    <div class="row"><strong>रेफरल कारण:</strong> {reason}</div>
     <div class="row" style="margin-top:16px; font-size:14px; color:#374151;">
-      NRC में 14 दिन का विशेष इलाज, पोषण और माँ के रहने-खाने की निःशुल्क सुविधा उपलब्ध है।
+      {guidance}
     </div>
     <div class="no-print" style="margin-top:16px;">
       <button onclick="window.print()" style="padding:10px 18px; font-size:15px; cursor:pointer;">प्रिंट / PDF सहेजें</button>
@@ -1951,6 +1979,9 @@ def get_supervisor_summary(
     ref_q = db.query(Referral).filter(
         Referral.deleted_at.is_(None),
         Referral.status.in_([ReferralStatus.GENERATED.value, ReferralStatus.SENT.value]),
+        Referral.facility_id.is_(None) | Referral.facility_id.in_(
+            db.query(Facility.facility_id).filter(Facility.type == "NRC")
+        ),
     )
     if ward_id:
         ref_q = ref_q.filter(Referral.ward_id == ward_id)

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { createSpeechToggleController } from "../src/lib/speechToggle.js";
+import { createSpeechToggleController, selectLocalSpeechVoice } from "../src/lib/speechToggle.js";
 
 function createMockSpeechEnv() {
   const calls = { speak: [], cancel: 0 };
@@ -98,6 +98,62 @@ test("Listen toggle: stop() on unmount cancels active playback and resets state"
   assert.equal(calls.cancel, 2);
   assert.equal(controller.getActiveId(), null);
   assert.deepEqual(states, ["scr_1", null]);
+});
+
+test("Answer audio chooses a local voice in the requested language", () => {
+  const voices = [
+    { lang: "hi-IN", localService: false },
+    { lang: "en-GB", localService: true },
+    { lang: "en-IN", localService: true },
+    { lang: "hi", localService: true },
+  ];
+  assert.equal(selectLocalSpeechVoice(voices, "hi-IN"), voices[3]);
+  assert.equal(selectLocalSpeechVoice(voices, "en-IN"), voices[2]);
+  assert.equal(selectLocalSpeechVoice(voices.slice(0, 3), "hi-IN"), undefined);
+});
+
+test("Answer audio resumes a paused engine and plays at full volume", () => {
+  const calls = [];
+  const voice = { lang: "hi-IN", localService: true };
+  const synth = {
+    paused: true,
+    resume() { calls.push("resumed"); this.paused = false; },
+    speak(utterance) { calls.push(utterance); },
+  };
+  const audio = createSpeechToggleController({
+    getSpeechSynthesis: () => synth,
+    createUtterance: (text) => ({ text }),
+  });
+  assert.equal(audio.toggle("answer", "यह जवाब है।", { voice }), true);
+  assert.equal(calls[0], "resumed");
+  assert.equal(calls[1].voice, voice);
+  assert.equal(calls[1].volume, 1);
+});
+
+test("Answer audio recovers when the engine never starts or rejects playback", async () => {
+  let utterance;
+  let cancelCount = 0;
+  const synth = { speak: (utter) => { utterance = utter; }, cancel: () => { cancelCount += 1; } };
+  const errors = [];
+  let reportError;
+  const firstError = new Promise((resolve) => { reportError = resolve; });
+  const audio = createSpeechToggleController({
+    getSpeechSynthesis: () => synth,
+    createUtterance: (text) => ({ text }),
+    onError: (error) => { errors.push(error); reportError(); },
+    startTimeoutMs: 10,
+  });
+  audio.toggle("answer", "Playback never starts");
+  await firstError;
+  assert.equal(audio.getActiveId(), null);
+  assert.equal(cancelCount, 2);
+  assert.deepEqual(errors, ["start-timeout"]);
+
+  audio.toggle("answer", "The engine can be retried");
+  utterance.onstart();
+  utterance.onerror({ error: "audio-hardware" });
+  assert.equal(audio.getActiveId(), null);
+  assert.deepEqual(errors, ["start-timeout", "audio-hardware"]);
 });
 
 test("AbhyasView wires speechToggle controller, aria-pressed, and unmount cleanup", () => {
