@@ -1288,6 +1288,7 @@ function AppInner() {
           session={session}
           asof={appAsof}
           readOnly={isReplayActive}
+          isOnline={isOnline}
           replayFrames={replayServerFrames}
           onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
           onRefresh={(opts) => refreshAndSync(session, opts)}
@@ -1300,6 +1301,7 @@ function AppInner() {
           session={session}
           asof={appAsof}
           readOnly={isReplayActive}
+          isOnline={isOnline}
         />
       ) : (
         <AwwHome

@@ -1,6 +1,12 @@
+import guidelineKb from "../../../content/guideline_kb.json" with { type: "json" };
+import coaching from "../../../content/impact_coaching.json" with { type: "json" };
+import { indiaDate } from "./calendarDate.js";
 import { THRESHOLDS } from "./thresholds.js";
 
 const TIER_SEVERITY = { GREEN: 0, YELLOW: 1, RED: 2 };
+const URGENT_FOCUS = { DANGER_SIGN: 0, SAM: 1, REFERRAL_OPEN: 2, NRC_REFERRAL: 3 };
+const impactKb = new Map(guidelineKb.map((row) => [row.chunk_id, row]));
+export const IMPACT_PRAISE_FALLBACK = coaching.praise;
 
 export const IMPACT_BADGES = {
   TIMELY_FOLLOWUP: ["समय पर फॉलो-अप", "Timely Follow-up"],
@@ -20,6 +26,111 @@ function daysBetweenIso(startIso, endIso) {
   const t2 = Date.parse(`${endIso}T00:00:00Z`);
   if (!Number.isFinite(t1) || !Number.isFinite(t2)) return 0;
   return Math.round((t2 - t1) / 86400000);
+}
+
+export function firstImpactSentence(text) {
+  const end = /[।!?]+|\.(?!\d)/u.exec(text);
+  return (end ? text.slice(0, end.index + end[0].length) : text).trim();
+}
+
+export function describeImpactFocus(feedback) {
+  const code = feedback.top_triggers?.[0];
+  const count = feedback.focus_signals?.[code];
+  if (!Number.isInteger(count) || count <= 0) return null;
+  const rule = coaching.focus[code];
+  const pair = count === 1 ? rule?.singular_signal || rule?.signal : rule?.signal;
+  return pair?.map((text) => text.replace("{count}", String(count))) || null;
+}
+
+function retrieveImpactSnippets(rule, snippets) {
+  const tokenize = (text) => new Set(text.toLowerCase().split(/[^\p{L}\p{M}\p{N}_]+/u).filter((word) => word.length >= 2));
+  const queryWords = [...tokenize(rule.query)];
+  const ids = new Set(snippets.map((row) => row?.chunk_id || row?.snippet_id));
+  return [...ids].flatMap((id) => {
+    const row = impactKb.get(id);
+    if (!row || !rule.topics.includes(row.topic)) return [];
+    const words = tokenize(`${row.chunk_id} ${row.topic} ${row.title_hi} ${row.content_hi}`);
+    return [{ ...row, score: queryWords.filter((word) => words.has(word)).length }];
+  }).sort((a, b) => b.score - a.score || rule.topics.indexOf(a.topic) - rule.topics.indexOf(b.topic) ||
+    a.chunk_id.localeCompare(b.chunk_id)).slice(0, 2);
+}
+
+export function computeLocalImpactFeedback({
+  stats, evaluatedChildren = [], detailsMap = {}, snippets = guidelineKb, asof = indiaDate(), worker = null,
+  wardId = stats?.ward_id,
+} = {}) {
+  const day = isoDate(asof) || indiaDate();
+  const inMonth = day.slice(0, 7);
+  const recent = new Date(Date.parse(`${day}T00:00:00Z`) - 13 * 86_400_000).toISOString().slice(0, 10);
+  const signalCounts = new Map();
+  let openReferrals = 0;
+  const focus = coaching.focus;
+  const available = (row, field) => !row.deleted_at && (!isoDate(row[field]) || isoDate(row[field]) <= day);
+  const children = evaluatedChildren.filter(({ child }) => child && !child.is_practice &&
+    (!wardId || child.ward_id === wardId) && available(child, "dob") && available(child, "enrolled_at"));
+  const records = stats || computeLocalWorkerImpact({ evaluatedChildren: children, detailsMap, asof: day });
+
+  for (const { child, risk } of children) {
+    const detail = detailsMap[child.child_id] || {};
+    const triggers = new Set();
+    const record = (trigger) => {
+      if (typeof trigger !== "string") return;
+      let code = trigger.toUpperCase();
+      if (code.startsWith("SAM_")) code = "SAM";
+      if (code.startsWith("MAM_")) code = "MAM";
+      if (Object.hasOwn(focus, code)) triggers.add(code);
+    };
+
+    if (risk && available(risk, "asof")) {
+      for (const code of [risk.trigger, risk.l1Class || risk.l1_class, ...(risk.l2Flags || risk.l2_flags || [])]) record(code);
+    }
+    for (const action of detail.actions || []) {
+      if (available(action, "created") && !action.override_not_applicable &&
+          (action.status === "OPEN" || isoDate(action.resolved_at) > day)) record(action.trigger);
+    }
+    for (const ration of detail.thr || []) {
+      if (ration.deleted_at || ration.entitled === false || ration.period !== inMonth ||
+          (ration.collected && !(isoDate(ration.collected_on) > day))) continue;
+      if (ration.miss_reason === "STOCKOUT") record("STOCKOUT");
+      if (ration.miss_reason === "FAMILY_ABSENT") record("SILENT_DROPOFF");
+    }
+    for (const row of detail.referrals || []) {
+      if (available(row, "created") && (["GENERATED", "SENT", "ADMITTED"].includes(row.status) ||
+        isoDate(row.discharged_on) > day)) openReferrals += 1;
+    }
+    if ((detail.illness || []).some((row) => row.type === "DIARRHOEA" &&
+      available(row, "start") && isoDate(row.start) >= recent)) record("DIARRHOEA");
+    if ((detail.measurements || []).some((row) => !row.is_practice && available(row, "date") && row.dq_flagged)) record("DQ_REVIEW");
+    for (const code of triggers) signalCounts.set(code, (signalCounts.get(code) || 0) + 1);
+  }
+  signalCounts.set("REFERRAL_OPEN", openReferrals);
+  if (worker?.status === "IN_TRAINING" || (!worker?.status && worker?.abhyas_completed === false)) signalCounts.set("ABHYAS", 1);
+
+  const topTriggers = Object.keys(focus).filter((code) => signalCounts.get(code) > 0).sort((a, b) =>
+    (URGENT_FOCUS[a] ?? 4) - (URGENT_FOCUS[b] ?? 4) || signalCounts.get(b) - signalCounts.get(a),
+  ).slice(0, 3);
+  const rule = focus[topTriggers[0] || "ROUTINE"];
+  const citations = retrieveImpactSnippets(rule, snippets);
+  const achievements = coaching.feedback_priority.filter((metric) => Number.isFinite(records[metric]) && records[metric] > 0 &&
+    (metric !== "actions_closed" || !(records.on_time_followups > 0))).slice(0, 2).map((metric) => {
+    const count = records[metric];
+    const pair = count === 1 ? coaching.singular_achievements[metric] : coaching.achievements[metric];
+    return pair.map((text) => text.replace("{count}", String(count)));
+  });
+  const [feedbackHi, feedbackEn] = achievements.length
+    ? [0, 1].map((index) => achievements.map((pair) => pair[index]).join(" "))
+    : coaching.empty;
+  const excerpts = rule.read_summary && citations.length
+    ? ["summary_hi", "summary_en"].map((field) => firstImpactSentence(citations[0][field] || ""))
+    : [];
+  const nextFocus = excerpts.length && excerpts.every((sentence) => sentence && !/\p{N}/u.test(sentence))
+    ? rule.text.map((text, index) => `${text} ${excerpts[index]}`)
+    : rule.text;
+  return {
+    top_triggers: topTriggers, focus_signals: Object.fromEntries(topTriggers.map((code) => [code, signalCounts.get(code)])),
+    feedback_hi: feedbackHi, feedback_en: feedbackEn,
+    next_focus_hi: nextFocus[0], next_focus_en: nextFocus[1], citations, feedback_mode: "DETERMINISTIC_RAG",
+  };
 }
 
 /**
@@ -45,10 +156,10 @@ export function computeLocalWorkerImpact({
   let counsellingPlaysCount = 0;
 
   for (const { child, risk } of evaluatedChildren) {
-    if (!child || child.is_practice) continue;
+    if (!child || child.is_practice || child.deleted_at) continue;
     const detail = detailsMap[child.child_id] || {};
     const cleanMeas = (detail.measurements || [])
-      .filter((m) => !m.deleted_at && !m.dq_flagged && (isoDate(m.date || m.measured_at) || "") <= asofStr)
+      .filter((m) => !m.deleted_at && !m.is_practice && !m.dq_flagged && (isoDate(m.date || m.measured_at) || "") <= asofStr)
       .sort((a, b) =>
         String(a.date || a.measured_at || "").localeCompare(String(b.date || b.measured_at || "")),
       );

@@ -1,0 +1,129 @@
+{
+  "feedback_priority": [
+    "on_time_followups",
+    "actions_closed",
+    "flagged_early",
+    "improved",
+    "verified_visits_month",
+    "referrals_completed",
+    "counselling_plays",
+    "children_followed"
+  ],
+  "achievements": {
+    "children_followed": ["आपने {count} बच्चों की देखभाल का रिकॉर्ड रखा।", "You kept a care record for {count} children."],
+    "on_time_followups": ["आपने {count} फॉलो-अप समय पर पूरे किए।", "You completed {count} follow-ups on time."],
+    "flagged_early": ["आपने {count} बच्चों में शुरुआती संकेत दर्ज किए।", "You recorded early signals for {count} children."],
+    "verified_visits_month": ["आपने {count} सत्यापित गृह भेंट दर्ज कीं।", "You recorded {count} verified home visits."],
+    "counselling_plays": ["आपने {count} बार परामर्श ऑडियो पूरा चलाया।", "You played {count} counselling audios to completion."],
+    "actions_closed": ["आपने {count} दर्ज फॉलो-अप पूरे किए।", "You completed {count} recorded follow-ups."],
+    "improved": ["{count} बच्चों के दर्ज मापों में सुधार दिखा।", "Recorded measurements showed improvement for {count} children."],
+    "referrals_completed": ["{count} रेफरल में भर्ती या छुट्टी की जानकारी दर्ज हुई।", "Admission or discharge was recorded for {count} referrals."]
+  },
+  "singular_achievements": {
+    "children_followed": ["आपने {count} बच्चे की देखभाल का रिकॉर्ड रखा।", "You kept a care record for {count} child."],
+    "on_time_followups": ["आपने {count} फॉलो-अप समय पर पूरा किया।", "You completed {count} follow-up on time."],
+    "flagged_early": ["आपने {count} बच्चे में शुरुआती संकेत दर्ज किए।", "You recorded early signals for {count} child."],
+    "verified_visits_month": ["आपने {count} सत्यापित गृह भेंट दर्ज की।", "You recorded {count} verified home visit."],
+    "counselling_plays": ["आपने {count} बार परामर्श ऑडियो पूरा चलाया।", "You played {count} counselling audio to completion."],
+    "actions_closed": ["आपने {count} दर्ज फॉलो-अप पूरा किया।", "You completed {count} recorded follow-up."],
+    "improved": ["{count} बच्चे के दर्ज मापों में सुधार दिखा।", "Recorded measurements showed improvement for {count} child."],
+    "referrals_completed": ["{count} रेफरल में भर्ती या छुट्टी की जानकारी दर्ज हुई।", "Admission or discharge was recorded for {count} referral."]
+  },
+  "empty": ["छोटी शुरुआत भी मायने रखती है। अगली भेंट का रिकॉर्ड रखना अच्छा पहला कदम है।", "Small steps count. Recording your next visit is a good place to start."],
+  "praise": "नियमित फॉलो-अप के लिए शाबाश।",
+  "focus": {
+    "DANGER_SIGN": {
+      "topics": ["NRC_ADMISSION_APPETITE", "WHO_OEDEMA_ASSESSMENT"],
+      "query": "nrc referral danger sign खतरे रेफरल",
+      "signal": ["{count} बच्चों के रिकॉर्ड में खतरे का संकेत है।", "Danger-sign flags are recorded for {count} children."],
+      "singular_signal": ["{count} बच्चे के रिकॉर्ड में खतरे का संकेत है।", "A danger-sign flag is recorded for {count} child."],
+      "text": ["खतरे के संकेत वाले रिकॉर्ड स्वास्थ्य टीम के साथ देखें और अगला कदम पक्का करें। संपर्क की स्थिति और अगली समीक्षा की तारीख दर्ज करें।", "Review the flagged records with the health team and confirm the next step. Record the contact status and the next review date."]
+    },
+    "SAM": {
+      "topics": ["NRC_ADMISSION_APPETITE", "SAM_ADMISSION_CRITERIA"],
+      "query": "sam nrc referral गंभीर रेफरल",
+      "signal": ["{count} बच्चों के रिकॉर्ड में गंभीर कुपोषण का संकेत है।", "Records flag severe malnutrition for {count} children."],
+      "singular_signal": ["{count} बच्चे के रिकॉर्ड में गंभीर कुपोषण का संकेत है।", "Records flag severe malnutrition for {count} child."],
+      "text": ["गंभीर कुपोषण के संकेत वाले बच्चों के लिए स्वास्थ्य टीम के साथ तय करें कि अगला संपर्क या रेफरल अपडेट कौन करेगा। तय तारीख और ज़िम्मेदार व्यक्ति का नाम फॉलो-अप में दर्ज करें।", "Agree with the health team on who will contact each child with a severe malnutrition flag or update their referral. Record the agreed date and who will follow up."]
+    },
+    "REFERRAL_OPEN": {
+      "topics": ["NRC_ADMISSION_APPETITE", "NRC_POST_DISCHARGE_FOLLOWUP"],
+      "query": "nrc referral follow-up रेफरल फॉलो अप",
+      "signal": ["वार्ड में {count} रेफरल अब भी खुले हैं।", "There are {count} open referrals in the ward records."],
+      "singular_signal": ["वार्ड में {count} रेफरल अब भी खुला है।", "There is {count} open referral in the ward records."],
+      "text": ["स्वास्थ्य टीम से खुले रेफरल की स्थिति पक्की करें। हर रेफरल में अगली तय तारीख और किससे बात करनी है, यह दर्ज करें।", "Confirm the status of open referrals with the health team. Record the next agreed date and who to contact for each referral."]
+    },
+    "NRC_REFERRAL": {
+      "topics": ["NRC_ADMISSION_APPETITE", "NRC_POST_DISCHARGE_FOLLOWUP"],
+      "query": "nrc referral follow-up रेफरल फॉलो अप",
+      "signal": ["{count} बच्चों के लिए रेफरल से जुड़ा काम बाकी है।", "Referral tasks are pending for {count} children."],
+      "singular_signal": ["{count} बच्चे के लिए रेफरल से जुड़ा काम बाकी है।", "A referral task is pending for {count} child."],
+      "text": ["रेफरल के बाकी काम स्वास्थ्य टीम के साथ देखें। तय संपर्क और अगली समीक्षा की तारीख रिकॉर्ड में दर्ज करें।", "Review pending referral tasks with the health team. Record who will make contact and the next review date."]
+    },
+    "DIARRHOEA": {
+      "topics": ["DIARRHOEA_MANAGEMENT"],
+      "query": "diarrhoea ors zinc दस्त ओआरएस जिंक",
+      "read_summary": true,
+      "signal": ["{count} बच्चों के हाल के रिकॉर्ड में दस्त दर्ज है।", "Recent records show diarrhoea for {count} children."],
+      "singular_signal": ["{count} बच्चे के हाल के रिकॉर्ड में दस्त दर्ज है।", "Recent records show diarrhoea for {count} child."],
+      "text": ["दस्त के हाल के मामलों में परिवार से संपर्क करें और परामर्श के लिए गाइडबुक खोलें।", "Check in with families with recent diarrhoea entries and open the guidebook for counselling."]
+    },
+    "DQ_REVIEW": {
+      "topics": ["DATA_QUALITY_ANTHROPOMETRY"],
+      "query": "data quality guardian दशमलव लंबाई",
+      "signal": ["वार्ड के माप रिकॉर्ड की जाँच की ज़रूरत दर्ज हुई है।", "The ward’s measurement records have been flagged for a quality check."],
+      "text": ["संदिग्ध मापों की सूची देखकर तय करें कि अगली भेंट में किन मापों की दोबारा जाँच होगी। नए माप की तारीख और जाँच का नतीजा रिकॉर्ड में दर्ज करें।", "Review the flagged readings and decide which measurements to repeat at the next visit. Record the date and result of each recheck."]
+    },
+    "STOCKOUT": {
+      "topics": ["ICDS_THR_ENTITLEMENT"],
+      "query": "icds thr ration राशन पोषाहार",
+      "signal": ["राशन रिकॉर्ड में स्टॉक की कमी दर्ज है।", "The ration records show a supply shortage."],
+      "text": ["राशन की कमी वाली प्रविष्टियाँ आपूर्ति टीम से साझा करें और अगली वितरण तारीख पक्की करें। तारीख परिवारों को बताकर वितरण का रिकॉर्ड अपडेट करें।", "Share recorded ration shortages with the supply team and confirm the next distribution date. Tell families the date and update the distribution record."]
+    },
+    "FLATLINE": {
+      "topics": ["WHO_GROWTH_VELOCITY", "IYCF_COMPLEMENTARY_FEEDING"],
+      "query": "growth velocity flatline वृद्धि ठहराव",
+      "signal": ["{count} बच्चों के रिकॉर्ड में वजन की बढ़त रुकी हुई दर्ज है।", "Growth stagnation is recorded for {count} children."],
+      "singular_signal": ["{count} बच्चे के रिकॉर्ड में वजन की बढ़त रुकी हुई दर्ज है।", "Growth stagnation is recorded for {count} child."],
+      "text": ["पिछले मापों की तारीखें और वजन देखकर गृह भेंट तय करें। भेंट पर वृद्धि चार्ट साथ रखें और परिवार के सवाल दर्ज करें।", "Review the dates and weights on the previous measurements before scheduling a home visit. Bring the growth chart and record the family’s questions."]
+    },
+    "MISSED_VACCINE": {
+      "topics": ["UIP_6_10_14_WEEKS", "UIP_JE_MEASLES_UP", "UIP_BIRTH_VACCINES"],
+      "query": "uip immunisation vaccine टीकाकरण",
+      "signal": ["{count} बच्चों के रिकॉर्ड में टीकाकरण बकाया है।", "Overdue vaccination is recorded for {count} children."],
+      "singular_signal": ["{count} बच्चे के रिकॉर्ड में टीकाकरण बकाया है।", "Overdue vaccination is recorded for {count} child."],
+      "text": ["बकाया टीकों की सूची बच्चे के कार्ड से मिलाएं और अगली तारीख स्वास्थ्य टीम से पक्की करें। पक्की तारीख परिवार को बताएं और फॉलो-अप दर्ज करें।", "Check the overdue vaccination list against the child’s card and confirm the next date with the health team. Share the confirmed date with the family and record the follow-up."]
+    },
+    "MAM": {
+      "topics": ["MAM_CRITERIA", "CMAM_MANAGEMENT"],
+      "query": "mam community nutrition मध्यम कुपोषण",
+      "signal": ["{count} बच्चों के रिकॉर्ड में मध्यम कुपोषण का संकेत है।", "Records flag moderate malnutrition for {count} children."],
+      "singular_signal": ["{count} बच्चे के रिकॉर्ड में मध्यम कुपोषण का संकेत है।", "Records flag moderate malnutrition for {count} child."],
+      "text": ["मध्यम कुपोषण वाले दर्ज मामलों की अगली भेंट तय करें। मुलाकात के बाद पूरा हुआ काम और अगली तारीख फॉलो-अप में दर्ज करें।", "Schedule the next visit for recorded moderate malnutrition cases. After the visit, log what was done and the next agreed date."]
+    },
+    "HCM_DROPOFF": {
+      "topics": ["ICDS_HCM_ENTITLEMENT"],
+      "query": "hcm attendance absence भोजन अनुपस्थिति",
+      "signal": ["{count} बच्चों के लिए केंद्र का भोजन छूटने का संकेत दर्ज है।", "Missed centre meals are flagged for {count} children."],
+      "singular_signal": ["{count} बच्चे के लिए केंद्र का भोजन छूटने का संकेत दर्ज है।", "Missed centre meals are flagged for {count} child."],
+      "text": ["भोजन छूटने की तारीखें देखें और परिवार से बात करने का समय तय करें। परिवार से पूछें कि आने में क्या मदद लगेगी और उसका जवाब दर्ज करें।", "Check which centre meals were missed and agree on a time to speak with the family. Ask what would help them attend and record their response."]
+    },
+    "SILENT_DROPOFF": {
+      "topics": ["ICDS_THR_ENTITLEMENT"],
+      "query": "thr ration pickup पोषाहार राशन",
+      "signal": ["वार्ड के रिकॉर्ड में राशन पिकअप छूटने का संकेत है।", "Ward records show missed ration pickups to follow up."],
+      "text": ["छूटे राशन की वजह रिकॉर्ड में देखें और परिवार के साथ सुविधाजनक पिकअप तय करें। तय तारीख और परिवार से हुई बात दर्ज करें।", "Check the recorded reason for missed ration pickups and agree on a convenient pickup with the family. Record the agreed date and the outcome of the conversation."]
+    },
+    "ABHYAS": {
+      "topics": ["DATA_QUALITY_ANTHROPOMETRY"],
+      "query": "data quality measurement माप दशमलव",
+      "signal": ["प्रशिक्षण रिकॉर्ड में अभ्यास जारी है।", "The worker’s training record shows practice is still in progress."],
+      "text": ["समय मिलने पर अगला अभ्यास केस पूरा करें। जिस कदम में मदद चाहिए उसे लिखकर टीम से बात करें।", "When you have time, complete the next practice case. Note any step you want help with and discuss it with the team."]
+    },
+    "ROUTINE": {
+      "topics": ["WHO_MEASUREMENT_RULES"],
+      "query": "growth measurement length height लंबाई",
+      "text": ["अगली तय भेंट से पहले पिछले फॉलो-अप का रिकॉर्ड देखें। भेंट के बाद पूरा हुआ काम और जहाँ मदद चाहिए, उसे दर्ज करें।", "Review the previous follow-up before the next scheduled visit. After the visit, record what was completed and where support is needed."]
+    }
+  }
+}

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Literal, Optional
+from typing import Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import SupplyReportKind
 from app.schemas.entities import ReferralRead
+from app.schemas.risk import GuidelineSnippetRead
 
 
 class TierCounts(BaseModel):
@@ -245,6 +246,21 @@ class ClusterInvestigateResponse(BaseModel):
     provider_used: str
 
 
+class ImpactStoryRead(BaseModel):
+    story_type: Literal["RECOVERY", "EARLY_CATCH", "FOLLOW_THROUGH", "EFFORT_UNDER_CONSTRAINT", "STEADY_WORK", "FRESH_START"]
+    facts: dict[str, Union[int, str]] = Field(default_factory=dict)
+    window_start: date
+    window_end: date
+    next_action: str
+    next_child: Optional[str] = None
+    praise_hi: str
+    praise_en: str
+    next_step_hi: str
+    next_step_en: str
+    citations: list[GuidelineSnippetRead] = Field(default_factory=list)
+    feedback_mode: Literal["DETERMINISTIC_RAG", "ONLINE_LLM_RAG"]
+
+
 class WorkerImpactRead(BaseModel):
     id: str
     user_id: Optional[str] = None
@@ -261,12 +277,22 @@ class WorkerImpactRead(BaseModel):
     badges: list[str] = Field(default_factory=list)
     actions_closed: int = 0
     actions_opened: int = 0
+    on_time_followups: int = 0
     referrals_completed: int = 0
     visits_confirmed: int = 0
     counselling_plays: int = 0
     verified_at: Optional[datetime] = None
     verified_by: Optional[str] = None
     praise_note: Optional[str] = None
+    top_triggers: list[str] = Field(default_factory=list)
+    focus_signals: dict[str, int] = Field(default_factory=dict)
+    feedback_hi: str = ""
+    feedback_en: str = ""
+    next_focus_hi: str = ""
+    next_focus_en: str = ""
+    citations: list[GuidelineSnippetRead] = Field(default_factory=list)
+    feedback_mode: Optional[str] = None
+    story: Optional[ImpactStoryRead] = None
 
 
 class SupervisorImpactResponse(BaseModel):

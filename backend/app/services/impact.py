@@ -3,21 +3,234 @@
 from __future__ import annotations
 
 import calendar
+from collections import Counter
+from decimal import Decimal
 import json
-from datetime import date, datetime, timezone
-from typing import Any, Optional
+import logging
+from datetime import date, datetime, time, timedelta, timezone
+from functools import lru_cache
+from pathlib import Path
+import re
+from threading import Lock
+from time import monotonic
+from typing import Any, Callable, Optional
+import unicodedata
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from app.models.core import Action, Child, Measurement, MeasurementAudit, Referral, User, Visit, Ward, Risk
-from app.models.derived import DqEvent, ImpactVerification, WorkerImpactMonthly
+from app.models.core import Action, Child, Illness, Measurement, MeasurementAudit, Referral, Risk, Thr, User, Visit, Ward
+from app.models.derived import DqEvent, ImpactVerification, ReadinessStatus, WorkerImpactMonthly
 from app.models.hero import CounsellingPlay
+from app.services.cluster_agent import BANNED_TERMS
+from app.services.rag import _load_kb, retrieve_guidelines
 from app.services.thresholds import load_thresholds
 from app.services.dq_detectors import common_weight_rounding_share, detect_heaping_share
-from app.services.llm_gateway import llm_json
+from app.services.llm_gateway import TIMEOUTS, llm_json
 
 _TIER_SEVERITY = {"GREEN": 0, "YELLOW": 1, "RED": 2}
+_IST = ZoneInfo("Asia/Kolkata")
+_COACH_FIELDS = ("feedback_hi", "feedback_en", "next_focus_hi", "next_focus_en")
+_NUMBER = re.compile(r"[−+-]?\d+(?:\.\d+)?(?:,\d+)*")
+_SENTENCE_END = re.compile(r"[।!?]+|\.(?!\d)")
+_REJECTED_LANGUAGE = re.compile(
+    r"\b(?:best|worst|top[- ]?perform\w*|rank\w*|percent\w*|underperform\w*|blam\w*|fault|failed|"
+    r"(?:better|worse|higher|lower) than|compared to|other (?:wards|workers))\b|"
+    + "|".join(map(re.escape, (*BANNED_TERMS, "सबसे अच्छा", "सबसे अच्छी", "सबसे खराब", "रैंक", "प्रतिशत",
+                               "दोष", "गलती आपकी", "दूसरे वार्ड", "की तुलना में", "%"))),
+    re.IGNORECASE,
+)
+_CACHE_LOCK = Lock()
+_FEEDBACK_CACHE: dict[tuple[str, date], tuple[str, dict[str, Any] | None]] = {}
+_CACHE_CAPACITY = 256
+log = logging.getLogger(__name__)
+
+
+@lru_cache(maxsize=1)
+def _coach_templates() -> dict[str, Any]:
+    path = Path(__file__).resolve().parents[3] / "content" / "impact_coaching.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _coach_metrics(metrics: dict[str, Any]) -> dict[str, int | float]:
+    keys = (*_coach_templates()["achievements"], "yellow_to_green", "red_to_yellow",
+            "on_time_pct", "on_time_streak", "actions_opened", "visits_confirmed")
+    return {key: metrics[key] for key in keys if type(metrics.get(key)) in (int, float)}
+
+
+def _valid_coach_text(text: Any, metrics: dict[str, Any]) -> bool:
+    if not isinstance(text, str):
+        return False
+    normalized = unicodedata.normalize("NFKC", text).strip()
+    if not normalized or len(normalized) > 480 or "\n" in normalized or _REJECTED_LANGUAGE.search(normalized):
+        return False
+    if len([part for part in _SENTENCE_END.split(normalized) if part.strip()]) > 2:
+        return False
+    allowed = {Decimal(str(value)) for value in _coach_metrics(metrics).values()}
+    return all(
+        "," not in number and Decimal(number.replace("−", "-")) in allowed
+        for number in _NUMBER.findall(normalized)
+    )
+
+
+def _coach_citations(top_triggers: list[str]) -> list[dict[str, Any]]:
+    primary = top_triggers[0] if top_triggers else "ROUTINE"
+    focus = _coach_templates()["focus"][primary]
+    known = {row["chunk_id"]: row for row in _load_kb()}
+    rows = []
+    for row in retrieve_guidelines(trigger=primary, query=focus["query"], top_k=2, topics=focus["topics"]):
+        original = known.get(row["chunk_id"])
+        if original and original["topic"] in focus["topics"]:
+            rows.append({**original, **row})
+    return rows
+
+
+def _achievement_choices(metrics: dict[str, Any]) -> list[tuple[str, str]]:
+    templates = _coach_templates()
+    choices = []
+    for key in templates["feedback_priority"]:
+        count = metrics.get(key) or 0
+        if key == "actions_closed" and (metrics.get("on_time_followups") or 0) > 0:
+            continue
+        if count > 0:
+            standard = templates["achievements"][key]
+            pair = templates["singular_achievements"].get(key, standard) if count == 1 else standard
+            choices.append(tuple(text.format(count=count) for text in pair))
+    return choices or [tuple(templates["empty"])]
+
+
+def _first_sentence(text: str) -> str:
+    end = _SENTENCE_END.search(text)
+    return text[:end.end()].strip() if end else text.strip()
+
+
+def generate_impact_feedback(
+    metrics: dict[str, Any], ward_context: dict[str, Any], citations: list[dict[str, Any]], use_llm: bool = True,
+) -> dict[str, Any]:
+    focus = _coach_templates()["focus"]
+    triggers = ward_context.get("top_triggers") or []
+    signal_counts = ward_context.get("trigger_counts", {})
+    focus_signals = {code: signal_counts[code] for code in triggers if signal_counts.get(code, 0) > 0}
+    primary = triggers[0] if triggers else "ROUTINE"
+    achievements = _achievement_choices(metrics)
+    focus_line = tuple(focus[primary]["text"])
+    focus_choices = [focus_line]
+    if focus[primary].get("read_summary") and citations:
+        excerpt = tuple(_first_sentence(citations[0].get(f"summary_{lang}") or "") for lang in ("hi", "en"))
+        if all(_valid_coach_text(line, metrics) for line in excerpt):
+            focus_choices.insert(0, tuple(f"{intro} {quote}" for intro, quote in zip(focus_line, excerpt)))
+
+    def build(feedback: tuple[str, str], next_focus: tuple[str, str], ids: list[str], mode: str) -> dict[str, Any]:
+        return {
+            "top_triggers": triggers, "focus_signals": focus_signals,
+            "feedback_hi": feedback[0], "feedback_en": feedback[1],
+            "next_focus_hi": next_focus[0], "next_focus_en": next_focus[1],
+            "citations": [row for row in citations if row["chunk_id"] in ids], "feedback_mode": mode,
+        }
+
+    citation_ids = [row["chunk_id"] for row in citations]
+    summary = tuple(" ".join(sentences) for sentences in zip(*achievements[:2]))
+    fallback = build(summary, focus_choices[0], citation_ids, "DETERMINISTIC_RAG")
+    if not use_llm:
+        return fallback
+
+    feedback_choices = achievements + [
+        tuple(f"{left} {right}" for left, right in zip(first, second))
+        for first in achievements for second in achievements if first != second
+    ]
+    # Only server-authored operational lines and exact KB excerpts are eligible. Selecting
+    # bilingual pairs also prevents the two translations from reporting different facts.
+    fields = (*_COACH_FIELDS, "citation_ids")
+    schema = {"type": "object", "additionalProperties": False, "required": list(fields), "properties": {
+        **{key: {"type": "string", "maxLength": 480} for key in _COACH_FIELDS},
+        "citation_ids": {"type": "array", "items": {"enum": citation_ids} if citation_ids else {"type": "string"},
+                         "maxItems": len(citation_ids), "uniqueItems": True},
+    }}
+
+    def grounded_fields(raw: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(raw, dict) or raw.keys() != set(fields):
+            raise ValueError("Invalid impact coaching fields")
+        if not all(_valid_coach_text(raw[key], metrics) for key in _COACH_FIELDS):
+            raise ValueError("Unsafe or ungrounded impact coaching text")
+        feedback = (raw["feedback_hi"].strip(), raw["feedback_en"].strip())
+        next_focus = (raw["next_focus_hi"].strip(), raw["next_focus_en"].strip())
+        ids = raw["citation_ids"]
+        if (feedback not in feedback_choices or next_focus not in focus_choices or not isinstance(ids, list)
+                or any(not isinstance(key, str) or key not in citation_ids for key in ids)
+                or len(ids) != len(set(ids)) or bool(ids) != bool(citation_ids)
+                or (next_focus != focus_line and citation_ids[0] not in ids)):
+            raise ValueError("Impact coaching falls outside the supplied evidence")
+        return {**dict(zip(_COACH_FIELDS, (*feedback, *next_focus))), "citation_ids": ids}
+
+    rejected = False
+
+    def validate(raw: dict[str, Any]) -> dict[str, Any]:
+        nonlocal rejected
+        try:
+            return grounded_fields(raw)
+        except ValueError:
+            rejected = True
+            raise
+
+    prompt = (
+        "Select supportive ward coaching using the supplied bilingual pairs. Prefer completed follow-ups and early signals "
+        "when available. Copy one achievement pair, or join two distinct pairs in the same order in both languages. Copy one next focus pair. "
+        "Return only feedback_hi, feedback_en, next_focus_hi, next_focus_en and citation_ids in JSON. "
+        "Use only supplied citation IDs. Never add claims, advice, identifiers, comparisons or numbers.\n"
+        + json.dumps({"metrics": _coach_metrics(metrics), "ward_context": ward_context,
+                      "achievement_pairs": achievements, "next_focus_pairs": focus_choices,
+                      "citation_ids": citation_ids}, ensure_ascii=False)
+    )
+    started = monotonic()
+    try:
+        result = llm_json("impact_coach", prompt, schema, validate)
+        if result is not None and not rejected and monotonic() - started <= TIMEOUTS["impact_coach"]:
+            values = validate(result.out)
+            feedback = (values["feedback_hi"], values["feedback_en"])
+            if feedback in achievements and len(achievements) > 1:
+                additional = next(pair for pair in achievements if pair != feedback)
+                feedback = tuple(f"{first} {second}" for first, second in zip(feedback, additional))
+            return build(feedback,
+                         (values["next_focus_hi"], values["next_focus_en"]), values["citation_ids"], "ONLINE_LLM_RAG")
+    except Exception as exc:
+        log.info("Impact coaching fell back after %s", type(exc).__name__)
+    return fallback
+
+
+def _feedback_for_request(
+    ward_id: str, metrics: dict[str, Any], context: dict[str, Any], use_llm: bool, schedule: Callable[..., Any] | None,
+) -> dict[str, Any]:
+    citations = _coach_citations(context["top_triggers"])
+    fallback = generate_impact_feedback(metrics, context, citations, use_llm=False)
+    if not use_llm or schedule is None:
+        return fallback
+    counts = _coach_metrics(metrics)
+    if not context["top_triggers"] and not any(counts.values()):
+        return fallback
+    today = datetime.now(_IST).date()
+    key = (ward_id, today)
+    signature = json.dumps([metrics["month"], counts, context, [row["chunk_id"] for row in citations]], sort_keys=True)
+
+    def warm_cache() -> None:
+        result = generate_impact_feedback(counts, context, citations)
+        with _CACHE_LOCK:
+            if _FEEDBACK_CACHE.get(key) == (signature, None):
+                _FEEDBACK_CACHE[key] = (signature, result)
+
+    with _CACHE_LOCK:
+        cached = _FEEDBACK_CACHE.get(key)
+        if cached is not None:
+            cached_signature, result = cached
+            return result if result is not None and signature == cached_signature else fallback
+        for expired in [entry for entry in _FEEDBACK_CACHE if entry[1] < today]:
+            del _FEEDBACK_CACHE[expired]
+        if len(_FEEDBACK_CACHE) >= _CACHE_CAPACITY:
+            return fallback
+        _FEEDBACK_CACHE[key] = (signature, None)
+    schedule(warm_cache)
+    return fallback
 
 
 def _ensure_impact_table(db: Session) -> None:
@@ -48,11 +261,94 @@ def _meas_tier_rank(m: Measurement) -> Optional[int]:
     return None
 
 
+def _ward_context(
+    db: Session, ward_id: str, worker_id: str | None, month: str, cutoff: date,
+    child_ids: list[str], risk_rows: list[Risk], actions: list[Action], heaping: bool, counselling_plays: int,
+) -> dict[str, Any]:
+    asof = min(cutoff, datetime.now(_IST).date())
+    end = datetime.combine(asof, time.max, _IST).astimezone(timezone.utc)
+    active_children: dict[str, set[str]] = {}
+    priorities = _coach_templates()["focus"]
+
+    def record(trigger: str, child_id: str) -> None:
+        code = trigger.upper()
+        code = "SAM" if code.startswith("SAM_") else code
+        code = "MAM" if code.startswith("MAM_") else code
+        if code in priorities:
+            active_children.setdefault(code, set()).add(child_id)
+
+    def recorded_by(ts: datetime) -> bool:
+        return (ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)) <= end
+
+    seen_risks = set()
+    for risk in risk_rows:  # Newest first as in the existing impact metric query.
+        if risk.asof > asof or risk.child_id in seen_risks:
+            continue
+        seen_risks.add(risk.child_id)
+        for trigger in [risk.l1_class, *(risk.l2_flags or [])]:
+            record(trigger, risk.child_id)
+    for action in actions:
+        if (recorded_by(action.created) and not action.override_not_applicable
+                and (action.status == "OPEN" or (action.resolved_at and not recorded_by(action.resolved_at)))):
+            record(action.trigger, action.child_id)
+
+    recent_illness = db.query(Illness.child_id).filter(
+        Illness.child_id.in_(child_ids), Illness.deleted_at.is_(None), Illness.type == "DIARRHOEA",
+        Illness.start.between(asof - timedelta(days=13), asof),
+    ).distinct().all()
+    for (child_id,) in recent_illness:
+        record("DIARRHOEA", child_id)
+
+    open_referrals = db.query(Referral.ref_id).filter(
+        Referral.child_id.in_(child_ids), Referral.deleted_at.is_(None), Referral.created <= end,
+        or_(Referral.status.in_(("GENERATED", "SENT", "ADMITTED")), Referral.discharged_on > asof),
+    ).count()
+    misses = dict(db.query(Thr.miss_reason, func.count()).filter(
+        Thr.child_id.in_(child_ids), Thr.period == month, Thr.entitled.is_(True),
+        or_(Thr.collected.is_(False), Thr.collected_on > asof),
+        Thr.miss_reason.in_(("STOCKOUT", "FAMILY_ABSENT")),
+    ).group_by(Thr.miss_reason).all())
+    eligible_measurements = db.query(Measurement.meas_id).filter(
+        Measurement.child_id.in_(child_ids), Measurement.deleted_at.is_(None),
+        Measurement.is_practice.is_(False), Measurement.date <= asof,
+    )
+    dq_events = db.query(DqEvent.type, func.count()).filter(
+        DqEvent.ward_id == ward_id, DqEvent.resolved.is_(False), DqEvent.detected_at <= end,
+        or_(DqEvent.meas_id.is_(None), DqEvent.meas_id.in_(eligible_measurements)),
+    ).group_by(DqEvent.type).all()
+    unresolved_dq = sum(count for _, count in dq_events)
+    heaping = heaping or any(kind == "HEAPING" for kind, _ in dq_events)
+    abhyas_completed = db.query(User.abhyas_completed).filter(User.user_id == worker_id).scalar() if worker_id else None
+    readiness = db.query(ReadinessStatus.status).filter(
+        ReadinessStatus.user_id == worker_id, ReadinessStatus.asof <= asof,
+    ).order_by(ReadinessStatus.asof.desc()).limit(1).scalar() if worker_id else None
+
+    signals = Counter({code: len(children) for code, children in active_children.items()})
+    signals["REFERRAL_OPEN"] = open_referrals
+    signals["STOCKOUT"] = misses.get("STOCKOUT", 0)
+    signals["SILENT_DROPOFF"] = max(signals["SILENT_DROPOFF"], misses.get("FAMILY_ABSENT", 0))
+    signals["DQ_REVIEW"] = max(unresolved_dq, int(heaping))
+    signals["ABHYAS"] = int(readiness == "IN_TRAINING" or (readiness is None and abhyas_completed is False))
+    urgent = {"DANGER_SIGN": 0, "SAM": 1, "REFERRAL_OPEN": 2, "NRC_REFERRAL": 3}
+    top = sorted((code for code in priorities if signals[code]), key=lambda code: (urgent.get(code, 4), -signals[code]))[:3]
+    return {
+        "top_triggers": top, "trigger_counts": {code: signals[code] for code in top},
+        "referrals_open": open_referrals, "thr_stockout": misses.get("STOCKOUT", 0),
+        "thr_family_absent": misses.get("FAMILY_ABSENT", 0), "unresolved_dq": unresolved_dq,
+        "heaping_warning": heaping, "counselling_plays": counselling_plays,
+        "abhyas_completed": abhyas_completed, "readiness": readiness if readiness in {"FIELD_READY", "IN_TRAINING"} else None,
+    }
+
+
 def compute_ward_impact(
     db: Session,
     ward_id: str,
     user_id: Optional[str] = None,
     month: Optional[str] = None,
+    *,
+    include_feedback: bool = False,
+    use_llm: bool = False,
+    schedule_feedback: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
     """Compute clean non-ranking F6 impact metrics for a ward (excluding practice children)."""
     _ensure_impact_table(db)
@@ -83,7 +379,7 @@ def compute_ward_impact(
             ImpactVerification.ward_id == ward_id, ImpactVerification.month == month_str,
             ImpactVerification.user_id == target_uid,
         ).first()
-        return {
+        metrics = {
             "id": ver.id if ver else rec_id,
             "user_id": target_uid,
             "ward_id": ward_id,
@@ -100,12 +396,17 @@ def compute_ward_impact(
             "verified_by": ver.verified_by if ver else None,
             "praise_note": ver.praise_note if ver else None,
         }
+        if include_feedback:
+            context = _ward_context(db, ward_id, target_uid, month_str, cutoff_date, [], [], [], False, 0)
+            metrics.update(ward_context=context, **_feedback_for_request(ward_id, metrics, context, use_llm, schedule_feedback))
+        return metrics
 
     raw_meas_rows = (
         db.query(Measurement)
         .filter(
             Measurement.child_id.in_(child_ids),
             Measurement.deleted_at.is_(None),
+            Measurement.is_practice.is_(False),
             Measurement.date <= cutoff_date,
         )
         .order_by(Measurement.date.asc())
@@ -136,14 +437,14 @@ def compute_ward_impact(
         meas_by_child.setdefault(m.child_id, []).append(m)
 
     visit_rows = (
-        db.query(Visit)
+        db.query(Visit.child_id, Visit.type, Visit.actual, Visit.gps_status, Visit.gps_coaching)
         .filter(Visit.child_id.in_(child_ids), Visit.deleted_at.is_(None))
         .all()
     )
-    visits_by_child: dict[str, list[Visit]] = {}
+    visited_children: set[str] = set()
     visits_confirmed = 0
     for v in visit_rows:
-        visits_by_child.setdefault(v.child_id, []).append(v)
+        visited_children.add(v.child_id)
         if v.gps_status == "VERIFIED":
             visits_confirmed += 1
 
@@ -168,8 +469,7 @@ def compute_ward_impact(
     heaping = (rounding_share is not None and rounding_share >= 0.40) or detect_heaping_share(month_weights) is not None
     for cid in child_ids:
         clean_list = meas_by_child.get(cid, [])
-        v_list = visits_by_child.get(cid, [])
-        if clean_list or v_list:
+        if clean_list or cid in visited_children:
             children_followed += 1
         rk = latest_risk.get(cid)
         if rk and rk.l1_class == "NORMAL" and rk.tier != "GREEN":
@@ -258,7 +558,7 @@ def compute_ward_impact(
         )
         .first()
     )
-    return {
+    metrics = {
         "id": ver.id if ver else f"imp_{ward_id}_{month_str}",
         "user_id": target_uid,
         "ward_id": ward_id,
@@ -282,35 +582,53 @@ def compute_ward_impact(
         "verified_by": ver.verified_by if ver else None,
         "praise_note": ver.praise_note if ver else None,
     }
+    if include_feedback:
+        context = _ward_context(db, ward_id, target_uid, month_str, cutoff_date, child_ids, risk_rows,
+                                actions, heaping, counselling_plays)
+        metrics.update(ward_context=context, **_feedback_for_request(ward_id, metrics, context, use_llm, schedule_feedback))
+    return metrics
 
 
 def draft_worker_praise(metrics: dict[str, Any]) -> str:
-    counts = {key: metrics.get(key) for key in (
-        "yellow_to_green", "red_to_yellow", "on_time_pct", "verified_visits_month",
-    )}
-    fallback = "बच्चों की देखभाल और नियमित फॉलो-अप के लिए आपके प्रयासों की सराहना है।"
-    if counts["on_time_pct"] is not None and counts["on_time_pct"] > 0:
-        fallback += f" इस माह {counts['on_time_pct']}% फॉलो-अप समय पर हुए।"
+    encouragement = _coach_templates()["praise"]
+    achievements = [hi for hi, _ in _achievement_choices(metrics)]
+    candidates = [text for text in [
+        *(f"{achievement} {encouragement}" for achievement in achievements),
+        *achievements, encouragement,
+    ] if _valid_coach_text(text, metrics) and len(text) <= 300]
+    fallback = candidates[0]
+    counts = _coach_metrics(metrics)
+    counts.setdefault("on_time_pct", None)
+    counts.setdefault("red_to_yellow", 0)
     schema = {
         "type": "object",
+        "additionalProperties": False,
         "properties": {"praise_hi": {"type": "string", "minLength": 1, "maxLength": 300}},
         "required": ["praise_hi"],
     }
 
     def validate(out: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(out, dict) or out.keys() != {"praise_hi"}:
+            raise ValueError("Invalid praise draft fields")
         praise = out.get("praise_hi")
-        if not isinstance(praise, str) or not 1 <= len(praise.strip()) <= 300:
+        if not _valid_coach_text(praise, metrics) or praise.strip() not in candidates:
             raise ValueError("Invalid praise draft")
         return {"praise_hi": praise.strip()}
 
-    result = llm_json(
-        "impact_praise",
-        "Draft two short supportive Hindi sentences using only these anonymized counts. "
-        "Do not infer names, places, performance judgments, or medical advice. " + json.dumps(counts),
-        schema,
-        validate,
-    )
-    return result.out["praise_hi"] if result else fallback
+    try:
+        result = llm_json(
+            "impact_praise",
+            "Select one supportive Hindi praise draft from the provided options. "
+            "Use the anonymized context to choose, and return the chosen text unchanged as praise_hi.\n"
+            + json.dumps({"metrics": counts, "ward_context": metrics.get("ward_context", {}),
+                          "draft_options": candidates}, ensure_ascii=False),
+            schema,
+            validate,
+        )
+        return validate(result.out)["praise_hi"] if result else fallback
+    except Exception as exc:
+        log.info("Impact praise fell back after %s", type(exc).__name__)
+        return fallback
 
 
 def list_supervisor_impacts(
@@ -324,7 +642,10 @@ def list_supervisor_impacts(
     if ward_id:
         q = q.filter(Ward.ward_id == ward_id)
     wards = q.all()
-    items = [compute_ward_impact(db, w.ward_id, user_id=w.aww_user_id, month=month_str) for w in wards]
+    items = [
+        compute_ward_impact(db, w.ward_id, user_id=w.aww_user_id, month=month_str, include_feedback=True)
+        for w in wards
+    ]
     return month_str, items
 
 
@@ -415,4 +736,4 @@ def verify_ward_impact(
             wim.on_time_actions = metrics.get("on_time_followups", 0)
 
     db.commit()
-    return compute_ward_impact(db, target_ward_id, user_id=metrics["user_id"], month=month_str)
+    return compute_ward_impact(db, target_ward_id, user_id=metrics["user_id"], month=month_str, include_feedback=True)

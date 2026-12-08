@@ -2614,6 +2614,33 @@
               ],
               "title": "Ward Id"
             }
+          },
+          {
+            "name": "include_story",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Story"
+            }
+          },
+          {
+            "name": "asof",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Asof"
+            }
           }
         ],
         "responses": {
@@ -4704,6 +4731,105 @@
           "UNKNOWN"
         ],
         "title": "ImmunisationStatus"
+      },
+      "ImpactStoryRead": {
+        "properties": {
+          "story_type": {
+            "type": "string",
+            "enum": [
+              "RECOVERY",
+              "EARLY_CATCH",
+              "FOLLOW_THROUGH",
+              "EFFORT_UNDER_CONSTRAINT",
+              "STEADY_WORK",
+              "FRESH_START"
+            ],
+            "title": "Story Type"
+          },
+          "facts": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Facts"
+          },
+          "window_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Window Start"
+          },
+          "window_end": {
+            "type": "string",
+            "format": "date",
+            "title": "Window End"
+          },
+          "next_action": {
+            "type": "string",
+            "title": "Next Action"
+          },
+          "next_child": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Child"
+          },
+          "praise_hi": {
+            "type": "string",
+            "title": "Praise Hi"
+          },
+          "praise_en": {
+            "type": "string",
+            "title": "Praise En"
+          },
+          "next_step_hi": {
+            "type": "string",
+            "title": "Next Step Hi"
+          },
+          "next_step_en": {
+            "type": "string",
+            "title": "Next Step En"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/GuidelineSnippetRead"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "feedback_mode": {
+            "type": "string",
+            "enum": [
+              "DETERMINISTIC_RAG",
+              "ONLINE_LLM_RAG"
+            ],
+            "title": "Feedback Mode"
+          }
+        },
+        "type": "object",
+        "required": [
+          "story_type",
+          "window_start",
+          "window_end",
+          "next_action",
+          "praise_hi",
+          "praise_en",
+          "next_step_hi",
+          "next_step_en",
+          "feedback_mode"
+        ],
+        "title": "ImpactStoryRead"
       },
       "ImpactVerifyRequest": {
         "properties": {
@@ -7800,6 +7926,44 @@
             "title": "Improved",
             "default": 0
           },
+          "yellow_to_green": {
+            "type": "integer",
+            "title": "Yellow To Green",
+            "default": 0
+          },
+          "red_to_yellow": {
+            "type": "integer",
+            "title": "Red To Yellow",
+            "default": 0
+          },
+          "on_time_pct": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Time Pct"
+          },
+          "on_time_streak": {
+            "type": "integer",
+            "title": "On Time Streak",
+            "default": 0
+          },
+          "verified_visits_month": {
+            "type": "integer",
+            "title": "Verified Visits Month",
+            "default": 0
+          },
+          "badges": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Badges"
+          },
           "actions_closed": {
             "type": "integer",
             "title": "Actions Closed",
@@ -7808,6 +7972,11 @@
           "actions_opened": {
             "type": "integer",
             "title": "Actions Opened",
+            "default": 0
+          },
+          "on_time_followups": {
+            "type": "integer",
+            "title": "On Time Followups",
             "default": 0
           },
           "referrals_completed": {
@@ -7858,6 +8027,68 @@
               }
             ],
             "title": "Praise Note"
+          },
+          "top_triggers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Top Triggers"
+          },
+          "focus_signals": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Focus Signals"
+          },
+          "feedback_hi": {
+            "type": "string",
+            "title": "Feedback Hi",
+            "default": ""
+          },
+          "feedback_en": {
+            "type": "string",
+            "title": "Feedback En",
+            "default": ""
+          },
+          "next_focus_hi": {
+            "type": "string",
+            "title": "Next Focus Hi",
+            "default": ""
+          },
+          "next_focus_en": {
+            "type": "string",
+            "title": "Next Focus En",
+            "default": ""
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/GuidelineSnippetRead"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "feedback_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback Mode"
+          },
+          "story": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImpactStoryRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

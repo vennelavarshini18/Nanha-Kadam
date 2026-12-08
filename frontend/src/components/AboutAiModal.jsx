@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Cpu, Lock, ShieldCheck, X } from "lucide-react";
 import { useLang } from "../lib/i18n.js";
+import { apiUrl } from "../lib/syncClient.js";
 
 const FALLBACK_ABOUT_AI = {
   layered_authority: {
@@ -76,7 +77,7 @@ export default function AboutAiModal({ open, onClose }) {
   useEffect(() => {
     if (!open) return;
     let active = true;
-    fetch("/api/v1/about/ai")
+    fetch(apiUrl("/api/v1/about/ai"))
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (!active || !json) return;

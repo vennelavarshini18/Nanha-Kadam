@@ -1,0 +1,95 @@
+{
+  "window_days": 14,
+  "banned_terms": [
+    "outbreak", "महामारी", "प्रकोप", "best", "worst", "rank", "ranking", "percentile", "percent",
+    "percentage", "score", "points", "badge", "badges", "streak", "blame", "fault", "must", "failed",
+    "behind", "underperformed", "compared to", "better than", "worse than", "other wards", "other workers",
+    "सबसे अच्छा", "सबसे अच्छी", "सबसे खराब", "सबसे बेहतर", "रैंक", "प्रतिशत", "अंक", "स्कोर", "बैज",
+    "स्ट्रीक", "लगातार दिनों", "दोष", "आपकी गलती", "की तुलना में", "करना ही होगा", "असफल", "पीछे रह", "%"
+  ],
+  "tone": "Write like a respectful senior Anganwadi colleague. Lead with everyday Hindi and address her as आप. Notice the work and the child, and keep praise warm and concrete. English should say the same thing. Use at most two short sentences for praise and one for the next step. Do not praise the app, infer causation, add a fact, or add clinical advice.",
+  "style_examples": [
+    "घर जाकर बच्चे की माप लेना आसान काम नहीं होता। आपने समय निकालकर बच्चे की देखभाल की।",
+    "छोटा बदलाव समय पर देख लेना बहुत काम आता है। आपकी नज़र से बच्चे को समय पर मदद मिल सकी।",
+    "राशन केंद्र तक नहीं पहुँचा, फिर भी परिवार से बात करने का समय निकालना बहुत काम आया।",
+    "आज की भेंट से धीरे-धीरे शुरू कीजिए। जहाँ मदद चाहिए, हम साथ हैं।"
+  ],
+  "activity": {
+    "HOME_VISIT": ["घर पर आपकी मुलाकात", "your home visit"],
+    "REMEASURE": ["आपकी दोबारा ली गई माप", "the recheck you recorded"],
+    "COUNSELLING": ["परिवार के लिए दर्ज परामर्श", "the recorded counselling session"]
+  },
+  "recovery": {
+    "TIER": ["बाद की जाँच में {child_1} की स्थिति में सुधार दर्ज हुआ", "a later check recorded an improvement for {child_1}"],
+    "WEIGHT_GAIN": ["बाद की माप में {child_1} का वजन बढ़ा हुआ दर्ज हुआ", "a later reading recorded a weight increase for {child_1}"]
+  },
+  "praise": {
+    "RECOVERY": [
+      ["{activity} के बाद {outcome}। बच्चे का हाल फिर से देखने के लिए आपने समय निकाला।", "After {activity}, {outcome}. You made time to check how the child was doing."],
+      ["{activity} के बाद {outcome}। बच्चे की देखभाल में आपकी कोशिश दिखती है।", "After {activity}, {outcome}. Your care for this child comes through."]
+    ],
+    "EARLY_CATCH": [
+      ["{child_1} के रिकॉर्ड में शुरुआती बदलाव दिखा और उसी दौरान {activity} भी दर्ज हुई। समय पर ध्यान देना बच्चे की देखभाल में मदद करता है।", "{child_1} showed an early change, and the records also show {activity}. That attention matters in caring for a child."],
+      ["{child_1} में शुरुआती संकेत दिखा था। उस समय {activity} दर्ज करने से बच्चे का हाल समझने में मदद मिली।", "An early signal showed up for {child_1}. Recording {activity} at that time helped keep track of how the child was doing."]
+    ],
+    "EARLY_CATCH_DAYS": [
+      ["{child_1} का शुरुआती संकेत अगला बदलाव दर्ज होने से {days} दिन पहले दिखा। उस बीच {activity} दर्ज हुई।", "The early signal for {child_1} was recorded {days} days before the next change in the records. In between, we recorded {activity}."]
+    ],
+    "FOLLOW_THROUGH": [
+      ["{n} काम समय पर पूरे हुए, जिनमें {child_1} की देखभाल भी शामिल थी। काम पूरा करके बच्चे का हाल दर्ज रखना बहुत काम आता है।", "{n} follow-up tasks were completed on time, including one for {child_1}. Seeing the work through helps everyone keep track of the child’s care."],
+      ["इस बार समय पर पूरे हुए {n} कामों में {child_1} की देखभाल भी थी। आपका ध्यान बच्चे का साथ बनाए रखने में मदद करता है।", "{child_1} was among the children whose care was followed up in the {n} tasks completed on time. That attention helps keep care going."]
+    ],
+    "FOLLOW_THROUGH_ONE": [
+      ["{child_1} का काम समय पर पूरा हुआ। बच्चे का हाल फिर से देखने में आपका ध्यान काम आता है।", "The follow-up for {child_1} was completed on time. Your attention helps keep the child’s care on track."]
+    ],
+    "EFFORT_UNDER_CONSTRAINT": [
+      ["{gap}। इस बीच भी {work} दर्ज हुआ और परिवारों से संपर्क बना रहा।", "{gap}. In the meantime, we recorded {work}, so families still had contact with the centre."],
+      ["{gap}। फिर भी {work} दर्ज हुआ, परिवारों का साथ बनाए रखने की मेहनत दिखती है।", "{gap}. We still recorded {work}, and the effort to stay in touch with families shows."]
+    ],
+    "STEADY_WORK": [
+      ["बच्चों के {measurements} माप और हाज़िरी की {attendance} प्रविष्टियाँ दर्ज हुईं। इस ध्यान से अगली भेंट में बच्चे का हाल समझना आसान होता है।", "{measurements} measurements and {attendance} attendance entries were recorded. That care makes it easier to understand how a child is doing at the next visit."],
+      ["{measurements} माप और हाज़िरी की {attendance} प्रविष्टियाँ बच्चों के हाल का सिलसिला बनाए रखती हैं। रोज़ के इस काम में आपका ध्यान दिखता है।", "The {measurements} measurements and {attendance} attendance entries keep a picture of how the children are doing. Your attention to the everyday work shows."]
+    ],
+    "FRESH_START": [
+      ["अगली भेंट की तैयारी से शुरुआत कीजिए। जहाँ मदद चाहिए, हम साथ हैं।", "Start by getting ready for the next visit. We’re here to help with the steps you need."],
+      ["आज अपनी सुविधा से अगली भेंट का समय तय कीजिए। बच्चे का हाल समझने की यह अच्छी शुरुआत है।", "Decide on a time for the next visit that works for you. It’s a good place to start getting to know how the child is doing."]
+    ]
+  },
+  "effort": {
+    "VISITS": ["{n} घर की भेंटों का काम", "{n} home visits"],
+    "VISIT": ["घर की भेंट का काम", "a home visit"],
+    "COUNSELLING": ["{n} परिवारों के लिए परामर्श", "counselling for {n} families"],
+    "ONE_COUNSELLING": ["एक परिवार के लिए परामर्श", "counselling for a family"]
+  },
+  "supply_gap": {
+    "STOCKOUT": ["केंद्र के रिकॉर्ड में राशन की कमी दर्ज हुई", "A ration shortage was recorded at the centre"],
+    "LATE_DELIVERY": ["केंद्र तक राशन देर से पहुँचने की बात दर्ज हुई", "The centre recorded a delay in ration delivery"],
+    "SHORT_QUANTITY": ["केंद्र को कम राशन मिलने की बात दर्ज हुई", "The centre recorded a short ration delivery"]
+  },
+  "next_steps": {
+    "REFERRAL": {
+      "text": ["{child_1} के रेफरल की स्थिति स्वास्थ्य टीम से पूछ लें।", "Check the status of {child_1}’s referral with the health team."],
+      "topic": "NRC_ADMISSION_APPETITE",
+      "query": "referral NRC रेफरल"
+    },
+    "MEASUREMENT": {
+      "text": ["{child_1} की पिछली माप देखकर अगली माप का समय तय कर लें।", "Check {child_1}’s last measurement and arrange a time for the next one."],
+      "topic": "WHO_MEASUREMENT_RULES",
+      "query": "measure length height माप"
+    },
+    "VACCINATION": {
+      "text": ["{child_1} का टीकाकरण कार्ड अगली भेंट के लिए तैयार रख लें।", "Have {child_1}’s vaccination card ready for the next visit."]
+    },
+    "RATION": {
+      "text": ["राशन मिलने की अगली तारीख {child_1} के परिवार से पक्की कर लें।", "Confirm the next ration pickup date with {child_1}’s family."],
+      "topic": "ICDS_THR_ENTITLEMENT",
+      "query": "ration pickup राशन"
+    },
+    "CONTACT": {
+      "text": ["{child_1} के परिवार से अगली भेंट का समय पक्का कर लें।", "Confirm the next visit time with {child_1}’s family."]
+    },
+    "PREPARE": {
+      "text": ["अगली भेंट की तैयारी के लिए बच्चों की सूची देख लें।", "Review the children’s list to prepare for the next visit."]
+    }
+  }
+}

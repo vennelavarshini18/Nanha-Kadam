@@ -21,6 +21,8 @@ TIMEOUTS: dict[str, float] = {
     "poochhiye_qa": 10.0,
     "field_assist": 8.0,
     "followup_agent": 4.0,
+    "impact_coach": 10.0,
+    "impact_story": 10.0,
 }
 
 
@@ -236,14 +238,20 @@ def llm_json(
     """Call configured LLM providers in order with circuit breaker and JSON validation."""
     order = get_provider_order()
     timeout = TIMEOUTS.get(task, 10.0)
+    deadline = time.monotonic() + timeout if task in {"impact_coach", "impact_story"} else None
 
     for depth, name in enumerate(order):
         if breaker.is_open(name):
             continue
+        remaining = deadline - time.monotonic() if deadline is not None else timeout
+        if remaining <= 0:
+            return None
         t0 = time.perf_counter()
         try:
-            raw = _generate_json_for_provider(name, prompt, schema, timeout)
+            raw = _generate_json_for_provider(name, prompt, schema, remaining)
             out = validate(raw)
+            if deadline is not None and time.monotonic() > deadline:
+                return None
             latency_ms = int((time.perf_counter() - t0) * 1000)
             breaker.success(name)
             return LLMResult(

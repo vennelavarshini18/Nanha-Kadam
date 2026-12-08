@@ -78,6 +78,8 @@ def retrieve_guidelines(
     trigger: Optional[str] = None,
     query: Optional[str] = None,
     top_k: int = 3,
+    *,
+    topics: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Retrieve top-k MoHFW/MoWCD guideline chunks grounded in guideline_kb.json."""
     kb = _load_kb()
@@ -96,6 +98,8 @@ def retrieve_guidelines(
 
     scored: list[tuple[float, dict[str, Any]]] = []
     for chunk in kb:
+        if topics is not None and chunk.get("topic") not in topics:
+            continue
         score = _age_band_matches(str(chunk.get("age_band", "")), age_band)
         haystack = " ".join(
             [
