@@ -14,6 +14,7 @@ import LactatingMotherDetail from "./components/LactatingMotherDetail.jsx";
 import LoginView from "./components/LoginView.jsx";
 import MaternalProfile from "./components/MaternalProfile.jsx";
 import MeasurementForm from "./components/MeasurementForm.jsx";
+import { indiaDate } from "./lib/calendarDate.js";
 import PregnantWomanDetail from "./components/PregnantWomanDetail.jsx";
 import ReferralSlip from "./components/ReferralSlip.jsx";
 import SettingsSheet from "./components/SettingsSheet.jsx";
@@ -168,8 +169,7 @@ function AppInner() {
   }, [highContrast]);
 
   const replayEnabled = isFeatureEnabled("replay", true) && demoMode;
-  const localNow = new Date();
-  const today = new Date(localNow.getTime() - localNow.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+  const today = indiaDate();
   const realAsof = demoMode ? demoAsof : today;
   const replayDates = useMemo(
     () => buildReplayDates(realAsof, REPLAY_FRAME_COUNT),
@@ -917,7 +917,7 @@ function AppInner() {
               .map((d) => [d.household.household_id, d.household]),
           )}
           session={session}
-          asof={appAsof}
+          asof={today}
           readOnly={isReplayActive}
           backLabel={(() => {
             const o = getOriginLabel(
@@ -1109,9 +1109,9 @@ function AppInner() {
         <MeasurementForm
           child={selectedDetail.child}
           prevMeas={selectedDetail.risk.latestMeas}
+          measurements={selectedDetail.measurements}
           isOnline={isOnline}
           session={session}
-          asof={appAsof}
           readOnly={isReplayActive}
           backLabel={(() => {
             const o = getOriginLabel(

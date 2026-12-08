@@ -42,6 +42,7 @@ from app.models.hero import (
     VoiceLog,
 )
 from app.models.schema_meta import SchemaMeta
+from app.models.followups import FollowupEvent
 
 __all__ = [
     "Action",
@@ -53,6 +54,7 @@ __all__ = [
     "CounsellingPlay",
     "DqEvent",
     "Facility",
+    "FollowupEvent",
     "GpsPing",
     "Household",
     "Illness",

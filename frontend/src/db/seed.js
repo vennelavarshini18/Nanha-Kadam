@@ -86,12 +86,13 @@ export async function loadSeedBundle({
   const bundle = await response.json();
   const tables = bundle.tables || {};
 
-  const writeStores = [...SEED_TABLES, ...PRACTICE_TABLES, "kb_snippets", "sync_queue", "meta"];
+  const seedStores = [...SEED_TABLES, "followup_events"];
+  const writeStores = [...seedStores, ...PRACTICE_TABLES, "kb_snippets", "sync_queue", "meta"];
   await db.transaction("rw", writeStores.map((name) => db.table(name)), async () => {
     const pending = clearPending ? [] : await db.sync_queue.where("status").equals("PENDING").toArray();
     const restore = new Map();
     for (const item of pending) {
-      if (!item.payload || !SEED_TABLES.includes(item.table)) continue;
+      if (!item.payload || !seedStores.includes(item.table)) continue;
       const child = item.payload.child_id ? await db.children.get(item.payload.child_id) : null;
       const recordWard = item.ward_id || child?.ward_id || item.payload.ward_id;
       const store = db.table(item.table);
@@ -115,7 +116,7 @@ export async function loadSeedBundle({
         restore.get("measurement_audit").set(audit.meas_id, audit);
       }
     }
-    for (const name of SEED_TABLES) {
+    for (const name of seedStores) {
       await db.table(name).clear();
       const rows = tables[name];
       if (Array.isArray(rows) && rows.length > 0) {

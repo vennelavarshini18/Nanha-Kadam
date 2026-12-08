@@ -152,8 +152,12 @@ from app.services.vaccines import evaluate_child_schedule, load_uip_schedule
 from app.services.vhsnd import build_vhsnd_due_list
 from app.services.voice_extractor import extract_voice_measurement
 from app.services.whatif import compute_whatif_simulation
+from app.api.v1.field_assist import field_router
+from app.models.followups import FollowupEvent
+from app.services.followups import accept_followup_event
 
 api_router = APIRouter()
+api_router.include_router(field_router)
 
 _SYNC_MODEL_MAP: dict[str, tuple[Any, str]] = {
     "children": (Child, "child_id"),
@@ -167,6 +171,7 @@ _SYNC_MODEL_MAP: dict[str, tuple[Any, str]] = {
     "referrals": (Referral, "ref_id"),
     "vhsnd_session": (VhsndSession, "session_id"),
     "supply_reports": (SupplyReport, "report_id"),
+    "followup_events": (FollowupEvent, "event_id"),
 }
 
 
@@ -218,6 +223,13 @@ def sync_push(
     measurement_write_times: dict[str, datetime] = {}
 
     for rec in payload.records:
+        if rec.table == "followup_events":
+            if accept_followup_event(db, current_user, rec):
+                accepted += 1
+            else:
+                conflicts.append(rec.client_uuid)
+            continue
+
         if rec.table == "practice_case":
             case_id = str(rec.payload.get("case_id") or rec.payload.get("module") or "").strip()
             if not case_id:

@@ -3,7 +3,17 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { conformalInterval, kalmanTrajectory } from "../src/lib/kalmanGrowth.js";
+import { assessGrowthReading, conformalInterval, kalmanTrajectory } from "../src/lib/kalmanGrowth.js";
+
+test("guided recheck compares a proposed reading with prior clean measurements", () => {
+  const clean = ["2026-08-01", "2026-08-20", "2026-09-10"].map((date) => ({ date, z_wfh: -0.6 }));
+  const history = [...clean, { date: "2026-09-18", z_wfh: -4, dq_flagged: true }];
+  assert.equal(assessGrowthReading(history, "2026-09-20", -0.65).needsRecheck, false);
+  const anomalous = assessGrowthReading(history, "2026-09-20", -2.4);
+  assert.equal(anomalous.needsRecheck, true);
+  assert.ok(anomalous.observedZ < anomalous.expected - anomalous.recheckDelta);
+  assert.equal(assessGrowthReading(clean.slice(0, 2), "2026-09-20", -2.4), null);
+});
 import { evaluateChildRisk, scoreCompactL3 } from "../src/lib/riskEngine.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

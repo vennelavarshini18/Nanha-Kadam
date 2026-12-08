@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { resetFeatureFlags, setFeatureFlags } from "../src/lib/features.js";
 import {
+  computeWhoWeightAtZ,
   computeWhoWfhZ,
   evaluateChildRisk,
   forecastWeeksToMam,
@@ -11,6 +12,19 @@ import {
   normalizeLenHt,
   scoreCompactL3,
 } from "../src/lib/riskEngine.js";
+
+test("forecast z-scores convert to weights at the entered length or height", () => {
+  for (const reference of [
+    { sex: "F", ageDays: 250, lenHtCm: 71, measType: "LENGTH" },
+    { sex: "M", ageDays: 800, lenHtCm: 86, measType: "HEIGHT" },
+  ]) {
+    for (const z of [-4, -2, 0, 2, 4]) {
+      const weightKg = computeWhoWeightAtZ(z, reference);
+      assert.equal(computeWhoWfhZ({ ...reference, weightKg }), z);
+    }
+  }
+  assert.equal(computeWhoWeightAtZ(0, { ageDays: 250, lenHtCm: 130 }), null);
+});
 
 test("24-month switch: < 731 days uses LENGTH (WFL), >= 731 days uses HEIGHT (WFH)", () => {
   const under24 = normalizeLenHt(85.0, LENGTH_TO_HEIGHT_AGE_DAYS - 1, null);

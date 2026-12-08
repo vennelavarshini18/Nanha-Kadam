@@ -149,6 +149,10 @@ db.version(7).stores({
   maternal_beneficiaries: "id, ward_id, category, tier",
 });
 
+db.version(8).stores({
+  followup_events: `event_id, followup_id, child_id, ward_id, actor_id, ${SYNC_INDEXES}`,
+});
+
 /**
  * Ensure IndexedDB is opened and schema_version is recorded in meta.
  */

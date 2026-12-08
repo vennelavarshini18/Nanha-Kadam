@@ -16,6 +16,7 @@ const SYNCABLE_TABLES = new Set([
   "supply_reports",
   "practice_case",
   "counselling_plays",
+  "followup_events",
 ]);
 
 export const API_BASE = (import.meta.env?.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -106,6 +107,31 @@ export async function getAuthToken(session) {
   throw new Error("Missing access_token");
 }
 
+async function mergeCompoundRecords(table, incoming, legacyId, keyField) {
+  const keyFor = (row) => [row.child_id, row[keyField]];
+  const ids = incoming.map((row) => row[legacyId]).filter(Boolean);
+  const [byLegacyId, atDestination] = await Promise.all([
+    ids.length ? table.where(legacyId).anyOf(ids).toArray() : [],
+    table.bulkGet(incoming.map(keyFor)),
+  ]);
+  const localById = new Map(byLegacyId.map((row) => [row[legacyId], row]));
+  const replacedKeys = [];
+  const writes = [];
+  for (const [index, row] of incoming.entries()) {
+    const previous = localById.get(row[legacyId]);
+    if (resolveLastWriteWins(previous, row) !== row || resolveLastWriteWins(atDestination[index], row) !== row) {
+      continue;
+    }
+    if (previous && (previous.child_id !== row.child_id || previous[keyField] !== row[keyField])) {
+      replacedKeys.push(keyFor(previous));
+    }
+    writes.push(row);
+  }
+  // Remove moves together before inserting, so swapped compound keys cannot violate the unique index.
+  await table.bulkDelete(replacedKeys);
+  await table.bulkPut(writes);
+}
+
 /**
  * Push pending sync_queue items to FastAPI /api/v1/sync/push and pull latest changes.
  */
@@ -127,6 +153,7 @@ export async function syncNow(session) {
   const validRows = pendingRows.filter((r) => {
     if (!SYNCABLE_TABLES.has(r.table)) return false;
     if (r.table === "practice_case") return r.payload?.user_id === resolveUserId(session);
+    if (r.table === "followup_events") return r.payload?.actor_id === resolveUserId(session);
     const ward = r.ward_id || r.payload?.ward_id;
     return session?.scope !== "AWW" || !ward || ward === session.wardId;
   });
@@ -248,6 +275,12 @@ export async function syncNow(session) {
         if ((await db.meta.get("active_user_id"))?.value !== resolveUserId(session)) return false;
         for (const [tableName, incomingList] of grouped.entries()) {
           const tbl = db.table(tableName);
+          if (tableName === "attendance" || tableName === "immunisation") {
+            await (tableName === "attendance"
+              ? mergeCompoundRecords(tbl, incomingList, "attendance_id", "date")
+              : mergeCompoundRecords(tbl, incomingList, "imm_id", "vaccine"));
+            continue;
+          }
           const uuids = incomingList.map((r) => r.client_uuid).filter(Boolean);
           const existingRows = uuids.length > 0 ? await tbl.where("client_uuid").anyOf(uuids).toArray() : [];
           const existingByUuid = new Map(existingRows.map((r) => [r.client_uuid, r]));

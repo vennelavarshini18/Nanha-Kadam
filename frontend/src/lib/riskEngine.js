@@ -128,23 +128,44 @@ export function lmsZscore(x, L, M, S) {
   return z;
 }
 
-/**
- * Compute official WHO Weight-for-Length (<24m) or Weight-for-Height (>=24m) z-score.
- */
-export function computeWhoWfhZ({ sex = "M", ageDays = 365, weightKg, lenHtCm, measType = null }) {
-  if (!Number.isFinite(weightKg) || !Number.isFinite(lenHtCm) || weightKg <= 0 || lenHtCm <= 0) {
-    return null;
-  }
+function getWeightReference({ sex = "M", ageDays = 365, lenHtCm, measType = null }) {
+  if (!Number.isFinite(lenHtCm) || lenHtCm <= 0) return null;
   const { adjustedCm, expectedType } = normalizeLenHt(lenHtCm, ageDays, measType);
   const sexSuffix = String(sex).trim().toUpperCase() === "F" ? "girls" : "boys";
   const tableName = `${expectedType === "LENGTH" ? "wfl" : "wfh"}_${sexSuffix}`;
   const rows = whoLms[tableName];
   if (!rows) return null;
+  return {
+    lms: interpolateLms(rows, adjustedCm),
+    withinReference: adjustedCm >= rows[0][0] && adjustedCm <= rows.at(-1)[0],
+  };
+}
 
-  const [, L, M, S] = interpolateLms(rows, adjustedCm);
+/**
+ * Compute official WHO Weight-for-Length (<24m) or Weight-for-Height (>=24m) z-score.
+ */
+export function computeWhoWfhZ({ weightKg, ...measurement }) {
+  const reference = getWeightReference(measurement);
+  if (!reference || !Number.isFinite(weightKg) || weightKg <= 0) return null;
+  const [, L, M, S] = reference.lms;
   return Number(lmsZscore(weightKg, L, M, S).toFixed(4));
 }
 
+/** Convert a z-score back to kilograms at the entered length or height. */
+export function computeWhoWeightAtZ(z, measurement) {
+  const reference = getWeightReference(measurement);
+  if (!reference?.withinReference || !Number.isFinite(z)) return null;
+  const [, L, M, S] = reference.lms;
+  const weightAt = (score) => Math.abs(L) < 1e-12
+    ? M * Math.exp(score * S)
+    : M * Math.pow(1 + L * S * score, 1 / L);
+
+  // Invert the same linear tail extension used by lmsZscore.
+  const bound = Math.max(-3, Math.min(3, z));
+  const weight = weightAt(bound);
+  const kg = bound === z ? weight : weight + (z - bound) * Math.abs(weight - weightAt(Math.sign(bound) * 2));
+  return Number.isFinite(kg) && kg > 0 ? kg : null;
+}
 export function estimateApproxWfhZ(
   weightKg,
   lenHtCm,

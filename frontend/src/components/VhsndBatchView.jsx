@@ -109,7 +109,7 @@ export default function VhsndBatchView({
       const existing = await db.vhsnd_session
         .where("ward_id")
         .equals(wardId)
-        .filter((s) => !s.ended_at && !s.deleted_at)
+        .filter((s) => s.session_date === asof && !s.ended_at && !s.deleted_at)
         .first();
 
       if (existing) {
@@ -168,7 +168,7 @@ export default function VhsndBatchView({
     return () => {
       cancelled = true;
     };
-  }, [wardId]);
+  }, [wardId, asof]);
 
   useEffect(() => {
     if (currentSlot && !showSummary && weightInputRef.current) {

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import ClusterCopilotDrawer from "../features/supervisor/ClusterCopilotDrawer.jsx";
+import { PromisesKept } from "./FieldFollowups.jsx";
 import {
   buildWardEwmaHistory,
   compute3MonthThrBreakdown,
@@ -702,7 +703,7 @@ export default function SupervisorDashboard({
       </div>
 
       {/* Sub-navigation tabs */}
-      <div className="segmented-bar" style={{ gridTemplateColumns: "repeat(3, 1fr)" }} role="tablist">
+      <div className="segmented-bar" style={{ gridTemplateColumns: "repeat(4, 1fr)" }} role="tablist">
         <button
           type="button"
           role="tab"
@@ -730,7 +731,20 @@ export default function SupervisorDashboard({
         >
           {tr("डेटा व THR", "DQ & THR")}
         </button>
+        <button type="button" role="tab" aria-selected={supTab === "FOLLOWUPS"}
+          className={`seg-btn ${supTab === "FOLLOWUPS" ? "active" : ""}`}
+          onClick={() => setSupTab("FOLLOWUPS")}>
+          {tr("फॉलो-अप", "Follow-ups")}
+        </button>
       </div>
+
+      {supTab === "FOLLOWUPS" && !readOnly && (
+        <PromisesKept session={session} onRefresh={onRefresh}
+          names={Object.fromEntries(Object.entries(detailsMap).map(([id, detail]) => [
+            id, pickName(detail.child),
+          ]))} />
+      )}
+      {supTab === "FOLLOWUPS" && readOnly && <p>{tr("रीप्ले में फॉलो-अप उपलब्ध नहीं हैं।", "Follow-ups are unavailable in replay.")}</p>}
 
       {supTab === "SECTOR" && (
         <>

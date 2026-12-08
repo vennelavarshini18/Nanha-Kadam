@@ -157,6 +157,72 @@ def _login(client: TestClient, user_id: str) -> str:
     return resp.json()["access_token"]
 
 
+def test_field_followup_sync_and_ai_evidence(unit_client, monkeypatch):
+    from app.services.llm_gateway import LLMResult
+
+    client, _ = unit_client
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    outside = {"Authorization": f"Bearer {_login(client, 'usr_aww_4')}"}
+    supervisor = {"Authorization": f"Bearer {_login(client, 'usr_sup_01')}"}
+
+    def record(stage, followup_id=None, **fields):
+        key = str(uuid.uuid4())
+        return {
+            "table": "followup_events", "client_uuid": key, "updated_at": datetime.now(timezone.utc).isoformat(),
+            "payload": {
+                "followup_id": followup_id or key, "stage": stage, "child_id": "chd_e2e_1",
+                "note": "Field note", **fields,
+            },
+        }
+
+    def push(headers, event):
+        response = client.post("/api/v1/sync/push", headers=headers, json={"device_id": "test", "records": [event]})
+        assert response.status_code == 200, response.text
+        return response.json()["accepted"]
+
+    report = record("REPORTED", task="Check ration delivery", due="2026-10-22")
+    followup_id = report["client_uuid"]
+    assignment = record("ASSIGNED", followup_id, owner="SUPERVISOR", task="Check ration delivery", due="2026-10-22")
+    confirmation = record("CONFIRMED", followup_id, note="Family received the ration")
+    assert push(outside, report) == 0
+    assert push(worker, report) == push(worker, report) == 1
+    assert push(worker, confirmation) == 0
+    assert push(worker, assignment) == 0
+
+    outputs = iter([
+        {"observation": "Ration unavailable", "task": "Check ration delivery", "due": "2026-10-22"},
+        {"result": "CLARIFY", "script_quote": "सिर्फ माँ का दूध"},
+        {"tool": "THR"},
+        {"owner": "SUPERVISOR", "draft": "Please check ration availability."},
+    ])
+
+    def fake_llm(task, prompt, schema, validate):
+        return LLMResult(validate(next(outputs)), "test", 0, 0)
+
+    monkeypatch.setattr("app.api.v1.field_assist.llm_json", fake_llm)
+    draft = client.post("/api/v1/field-assist/visit-draft", headers=worker, json={
+        "transcript": "Ration unavailable. Check in a week.", "asof": "2026-10-15",
+    }).json()
+    assert draft["suggestion"]["due"] == "2026-10-22"
+    teach_back = client.post("/api/v1/field-assist/teach-back", headers=worker, json={
+        "script_id": "SUN_01_EBF_0_6M", "reply": "पानी पिलाएँ",
+    }).json()
+    assert teach_back["suggestion"]["script_quote"] == "सिर्फ माँ का दूध"
+    investigation = f"/api/v1/field-assist/followups/{followup_id}/investigate"
+    assert client.post(investigation, headers=worker).status_code == 403
+    result = client.post(investigation, headers=supervisor).json()
+    assert result["tool"] == "THR" and result["evidence"]["recorded_stockouts"] == 0
+    assert result["suggestion"]["owner"] == "SUPERVISOR"
+
+    assert push(supervisor, assignment) == 1
+    assert push(supervisor, record("ASSIGNED", followup_id, owner="AWW", task="Duplicate", due="2026-10-22")) == 0
+    assert push(outside, confirmation) == 0
+    assert push(worker, confirmation) == 1
+    for headers, expected in [(worker, 3), (supervisor, 3), (outside, 0)]:
+        records = client.get("/api/v1/sync/pull", headers=headers).json()["records"]
+        assert len([row for row in records if row["table"] == "followup_events"]) == expected
+
+
 def test_l0_plausibility_and_measurement_audit(unit_client) -> None:
     client, SessionLocal = unit_client
     headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
