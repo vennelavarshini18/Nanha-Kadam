@@ -475,6 +475,20 @@ class VhsndSession(SyncMixin, Base):
     n_measured: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     n_absent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     mode: Mapped[str] = mapped_column(String(16), nullable=False, default="LIVE")
+    scale_label: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+
+
+class VhsndWeightCheck(SyncMixin, Base):
+    __tablename__ = "vhsnd_weight_checks"
+
+    session_id: Mapped[str] = mapped_column(ForeignKey("vhsnd_session.session_id"), primary_key=True)
+    ward_id: Mapped[str] = mapped_column(ForeignKey("ward.ward_id"), nullable=False, index=True)
+    eligible_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    shifted_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    direction: Mapped[str] = mapped_column(String(5), nullable=False)
+    samples: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    completed_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
 
 
 class SupplyReport(SyncMixin, Base):

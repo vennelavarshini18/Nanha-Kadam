@@ -34,6 +34,7 @@ from app.models.core import (
     TrainingProgress,
     User,
     VhsndSession,
+    VhsndWeightCheck,
     Visit,
     Ward,
 )
@@ -45,6 +46,7 @@ from app.schemas.supervisor import (
     ClusterInvestigateResponse,
     ClusterSignalStatusItem,
 )
+from app.schemas.vhsnd import VhsndWeightCheckWrite
 from app.schemas import (
     ActionDoneRequest,
     ActionRead,
@@ -166,6 +168,7 @@ _SYNC_MODEL_MAP: dict[str, tuple[Any, str]] = {
     "actions": (Action, "action_id"),
     "referrals": (Referral, "ref_id"),
     "vhsnd_session": (VhsndSession, "session_id"),
+    "vhsnd_weight_checks": (VhsndWeightCheck, "session_id"),
     "supply_reports": (SupplyReport, "report_id"),
 }
 
@@ -345,10 +348,35 @@ def sync_push(
             if rec.client_uuid == existing.client_uuid and rec.version == existing.version and incoming_ts == existing_ts:
                 accepted += 1
                 continue
+            if rec.table in {"vhsnd_session", "vhsnd_weight_checks"} and (
+                rec.client_uuid == existing.client_uuid and rec.version < existing.version
+            ):
+                accepted += 1  # An older outbox retry is already superseded.
+                continue
             # LWW conflict resolution: higher version wins, tie-break on later UTC updated_at
             if rec.version < existing.version or (
                 rec.version == existing.version and incoming_ts <= existing_ts
             ):
+                conflicts.append(rec.client_uuid)
+                continue
+
+        if rec.table == "vhsnd_session" and "scale_label" in data:
+            label = data["scale_label"]
+            if label is not None and (not isinstance(label, str) or not label.strip() or len(label.strip()) > 32):
+                conflicts.append(rec.client_uuid)
+                continue
+            data["scale_label"] = label.strip() if label is not None else None
+            if existing is not None and data["scale_label"] != existing.scale_label:
+                if existing.ended_at or db.query(Measurement.meas_id).filter(
+                    Measurement.session_id == existing.session_id,
+                    Measurement.deleted_at.is_(None),
+                ).first():
+                    conflicts.append(rec.client_uuid)
+                    continue
+
+        if rec.table == "vhsnd_weight_checks":
+            data = _validated_weight_check(db, current_user, rec, existing)
+            if data is None:
                 conflicts.append(rec.client_uuid)
                 continue
 
@@ -448,6 +476,56 @@ def sync_push(
     )
 
 
+def _validated_weight_check(
+    db: Session, user: User, rec: SyncRecord, existing: Optional[VhsndWeightCheck],
+) -> Optional[dict[str, Any]]:
+    if user.role != Role.AWW.value or rec.deleted_at or (existing and existing.client_uuid != rec.client_uuid):
+        return None
+    try:
+        check = VhsndWeightCheckWrite.model_validate(rec.payload)
+    except ValidationError:
+        return None
+    session = db.get(VhsndSession, check.session_id)
+    if (
+        not session or session.deleted_at or session.mode != "LIVE" or not session.scale_label
+        or session.ward_id != user.ward_id or (existing and existing.session_id != check.session_id)
+    ):
+        return None
+    originals = db.query(Measurement).filter(
+        Measurement.session_id == session.session_id,
+        Measurement.ward_id == session.ward_id,
+        Measurement.deleted_at.is_(None),
+        Measurement.is_practice.is_(False),
+    ).all()
+    by_id = {row.meas_id: row for row in originals}
+    if check.eligible_count > len({row.child_id for row in originals}):
+        return None
+    if any(
+        sample.meas_id not in by_id or sample.original_kg != by_id[sample.meas_id].weight_kg
+        for sample in check.samples
+    ) or len({by_id[sample.meas_id].child_id for sample in check.samples}) != len(check.samples):
+        return None
+    data = check.model_dump()
+    for sample in data["samples"]:
+        sample["child_id"] = by_id[sample["meas_id"]].child_id
+    complete = check.samples[0].repeat_kg is not None
+    if existing:
+        if existing.completed_by or not complete:
+            return None
+        if any(data[key] != getattr(existing, key) for key in ("eligible_count", "shifted_count", "direction")):
+            return None
+        original_fields = ("meas_id", "expected_kg", "original_kg")
+        if any(
+            any(old[key] != new[key] for key in original_fields)
+            for old, new in zip(existing.samples, data["samples"], strict=True)
+        ):
+            return None
+    return {
+        **data, "ward_id": session.ward_id, "completed_by": user.user_id if complete else None,
+        "received_at": datetime.now(timezone.utc),
+    }
+
+
 @api_router.get("/sync/pull", response_model=SyncPullResponse, tags=["sync"])
 def sync_pull(
     since: Optional[datetime] = Query(default=None),
@@ -456,37 +534,51 @@ def sync_pull(
 ) -> SyncPullResponse:
     records: list[SyncRecord] = []
     since_utc = _to_utc(since) if since else None
-
+    check_session_ids: list[str] = []
     for table_name, (model_cls, _) in _SYNC_MODEL_MAP.items():
-        q = db.query(model_cls)
+        if table_name == "vhsnd_session":
+            continue
+        q = _scoped_sync_query(db, model_cls, current_user)
         if since_utc is not None:
-            q = q.filter(model_cls.updated_at > since_utc)
-        if current_user.role == "AWW" and hasattr(model_cls, "ward_id"):
-            q = q.filter(model_cls.ward_id == current_user.ward_id)
-        for row in q.all():
-            row_payload: dict[str, Any] = {}
-            for col in model_cls.__table__.columns:
-                if col.name in {"client_uuid", "updated_at", "version", "deleted_at"}:
-                    continue
-                val = getattr(row, col.name)
-                if isinstance(val, (date, datetime)):
-                    val = val.isoformat()
-                row_payload[col.name] = val
-            records.append(
-                SyncRecord(
-                    table=table_name,  # type: ignore[arg-type]
-                    client_uuid=row.client_uuid,
-                    updated_at=_to_utc(row.updated_at),
-                    version=row.version,
-                    deleted_at=_to_utc(row.deleted_at) if row.deleted_at else None,
-                    payload=row_payload,
-                )
-            )
+            change_time = VhsndWeightCheck.received_at if model_cls is VhsndWeightCheck else model_cls.updated_at
+            q = q.filter(change_time > since_utc)
+        rows = q.all()
+        if model_cls is VhsndWeightCheck:
+            check_session_ids.extend(row.session_id for row in rows)
+        records.extend(_to_sync_record(table_name, row) for row in rows)
+
+    sessions = _scoped_sync_query(db, VhsndSession, current_user)
+    if since_utc is not None:
+        sessions = sessions.filter(
+            (VhsndSession.updated_at > since_utc) | VhsndSession.session_id.in_(check_session_ids)
+        )
+    records.extend(_to_sync_record("vhsnd_session", row) for row in sessions.all())
 
     return SyncPullResponse(
         since=since,
         records=records,
         server_ts=datetime.now(timezone.utc),
+    )
+
+
+def _scoped_sync_query(db, model_cls, current_user):
+    q = db.query(model_cls)
+    if current_user.role == "AWW" and hasattr(model_cls, "ward_id"):
+        q = q.filter(model_cls.ward_id == current_user.ward_id)
+    return q
+
+
+def _to_sync_record(table_name, row):
+    payload = {}
+    for col in row.__table__.columns:
+        if col.name in {"client_uuid", "updated_at", "version", "deleted_at", "received_at"}:
+            continue
+        val = getattr(row, col.name)
+        payload[col.name] = val.isoformat() if isinstance(val, (date, datetime)) else val
+    return SyncRecord(
+        table=table_name, client_uuid=row.client_uuid, updated_at=_to_utc(row.updated_at),
+        version=row.version, deleted_at=_to_utc(row.deleted_at) if row.deleted_at else None,
+        payload=payload,
     )
 
 
