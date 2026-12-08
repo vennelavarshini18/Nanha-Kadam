@@ -137,6 +137,53 @@ def test_action_done_endpoint_rbac_and_on_time_impact(db_client) -> None:
         assert impact.on_time_actions == 1
 
 
+def test_offline_action_completion_preserves_override_and_awards_credit_once(db_client):
+    client, sessions = db_client
+    headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    completed = datetime(2026, 10, 15, 10, tzinfo=timezone.utc)
+    records = []
+    with sessions() as db:
+        for suffix, child_id in (("done", "chd_test_1"), ("override", "chd_test_2")):
+            row = Action(
+                action_id=f"act_offline_{suffix}", child_id=child_id, tier="YELLOW",
+                created=completed - timedelta(days=1), trigger="MAM", action_code="ACT_YELLOW_COUNSEL",
+                due=completed.date(), status="OPEN", client_uuid=str(uuid.uuid4()),
+            )
+            db.add(row)
+            records.append({
+                "table": "actions", "client_uuid": row.client_uuid, "version": 2,
+                "updated_at": completed.isoformat(),
+                "payload": {"action_id": row.action_id, "child_id": child_id, "status": "DONE"},
+            })
+        db.commit()
+
+    cursor = client.get("/api/v1/sync/pull", headers=headers).json()["server_ts"]
+    records[1]["payload"].update(
+        override_not_applicable=True, override_reason="CONTEXT_NOT_APPLICABLE",
+        override_note="Already addressed during the visit", override_by="usr_aww_4",
+    )
+    for _ in range(2):
+        response = client.post(
+            "/api/v1/sync/push", headers=headers, json={"device_id": "offline-worker", "records": records},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["accepted"] == 2
+
+    after = client.get("/api/v1/sync/pull", headers=headers, params={"since": cursor})
+    assert after.status_code == 200, after.text
+    actions = {record["payload"]["action_id"]: record["payload"] for record in after.json()["records"]
+               if record["table"] == "actions"}
+    assert actions["act_offline_done"]["resolved_at"] == completed.replace(tzinfo=None).isoformat()
+    override = actions["act_offline_override"]
+    assert override["status"] == "DONE"
+    assert override["override_reason"] == "CONTEXT_NOT_APPLICABLE"
+    assert override["override_note"] == "Already addressed during the visit"
+    assert override["override_by"] == "usr_aww_3"
+    assert override["override_at"] == override["resolved_at"]
+    with sessions() as db:
+        assert db.get(WorkerImpactMonthly, ("usr_aww_3", "2026-10")).on_time_actions == 1
+
+
 def test_sync_measurements_score_once_and_audit_idempotently(db_client, monkeypatch) -> None:
     from app.api.v1 import router
 

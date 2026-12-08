@@ -381,9 +381,12 @@ def sync_push(
             rejected_indices.append(index)
             continue
 
-        existing = db.query(model_cls).filter(model_cls.client_uuid == rec.client_uuid).first()
+        existing_query = db.query(model_cls)
+        if rec.table == "actions":
+            existing_query = existing_query.with_for_update()
+        existing = existing_query.filter(model_cls.client_uuid == rec.client_uuid).first()
         if existing is None and pk_field in rec.payload:
-            existing = db.query(model_cls).filter(getattr(model_cls, pk_field) == rec.payload[pk_field]).first()
+            existing = existing_query.filter(getattr(model_cls, pk_field) == rec.payload[pk_field]).first()
         if existing is None and rec.table in {"attendance", "immunisation"}:
             key_name = "date" if rec.table == "attendance" else "vaccine"
             if rec.payload.get("child_id") and rec.payload.get(key_name):
@@ -438,9 +441,25 @@ def sync_push(
             else:
                 rejected_indices.append(index)
             continue
+        done_request = None
+        if rec.table == "actions" and rec.deleted_at is None and data.get("status") == ActionStatus.DONE.value:
+            try:
+                done_request = ActionDoneRequest(
+                    override_not_applicable=data.get("override_not_applicable", False),
+                    override_reason=data.get("override_reason"),
+                    override_note=data.get("override_note"),
+                )
+            except ValidationError:
+                rejected_indices.append(index)
+                continue
+            if child is None or (existing and existing.status == ActionStatus.RE_MEASURED.value):
+                rejected_indices.append(index)
+                continue
         if existing is not None:
             existing_ts = _to_utc(existing.updated_at)
-            if rec.client_uuid == existing.client_uuid and rec.version == existing.version and incoming_ts == existing_ts:
+            same_write = rec.client_uuid == existing.client_uuid and rec.version == existing.version and incoming_ts == existing_ts
+            repair_completion = same_write and done_request is not None and existing.resolved_at is None
+            if same_write and not repair_completion:
                 accepted += 1
                 continue
             if rec.table in {"vhsnd_session", "vhsnd_weight_checks"} and (
@@ -449,9 +468,9 @@ def sync_push(
                 accepted += 1  # An older outbox retry is already superseded.
                 continue
             # LWW conflict resolution: higher version wins, tie-break on later UTC updated_at
-            if rec.version < existing.version or (
+            if not repair_completion and (rec.version < existing.version or (
                 rec.version == existing.version and incoming_ts <= existing_ts
-            ):
+            )):
                 rejected_indices.append(index)
                 continue
 
@@ -521,6 +540,14 @@ def sync_push(
                 ))
                 audited_measurements.add(measurement.meas_id)
 
+        if rec.table == "actions":
+            for field in ("override_not_applicable", "override_reason", "override_note", "override_by", "override_at", "received_at"):
+                data.pop(field, None)
+            if done_request is not None:
+                if existing:
+                    data = {}
+                else:
+                    data.update(status=ActionStatus.OPEN.value, resolved_at=None)
         if rec.table == "measurements":
             data.pop("received_at", None)
         previous_referral_status = existing.status if rec.table == "referrals" and existing else None
@@ -553,6 +580,14 @@ def sync_push(
         row.version = rec.version
         row.updated_at = incoming_ts
         row.deleted_at = _to_utc(rec.deleted_at) if rec.deleted_at else None
+        if done_request is not None:
+            completion_time = min(max(incoming_ts, _to_utc(row.created)), datetime.now(timezone.utc))
+            mark_action_done(
+                db, row, child.ward_id, completion_time, actor_id=current_user.user_id,
+                override_reason=done_request.override_reason, override_note=done_request.override_note,
+            )
+            row.updated_at = incoming_ts
+            row.version = rec.version
         if rec.table == "measurements":
             measurement_writes[row.meas_id] = (row, incoming_ts)
             if existing is None and rec.deleted_at is None:
@@ -661,7 +696,10 @@ def sync_pull(
                 model_cls.received_at if model_cls in {Measurement, VhsndWeightCheck, FollowupEvent}
                 else model_cls.updated_at
             )
-            q = q.filter(change_time > since_utc)
+            if model_cls is Action:
+                q = q.filter((Action.received_at > since_utc) | (Action.updated_at > since_utc))
+            else:
+                q = q.filter(change_time > since_utc)
         rows = q.all()
         if model_cls is VhsndWeightCheck:
             check_session_ids.extend(row.session_id for row in rows)
@@ -1227,7 +1265,7 @@ def complete_action(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ActionRead:
-    action = db.get(Action, action_id)
+    action = db.get(Action, action_id, with_for_update=True)
     if action is None or action.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Action not found")
 
@@ -1235,7 +1273,11 @@ def complete_action(
     if child is not None:
         enforce_ward_scope(current_user, child.ward_id)
 
-    mark_action_done(db, action, ward_id=child.ward_id if child else None)
+    completion = payload or ActionDoneRequest()
+    mark_action_done(
+        db, action, ward_id=child.ward_id if child else None, actor_id=current_user.user_id,
+        override_reason=completion.override_reason, override_note=completion.override_note,
+    )
     db.commit()
     db.refresh(action)
     return ActionRead.model_validate(action)

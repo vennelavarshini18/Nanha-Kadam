@@ -90,7 +90,7 @@ export default function ActionDetail({
         action_code: risk.action.action_code,
         due: activeAction?.due || due,
         status: "DONE",
-        resolved_at: null,
+        resolved_at: nowIso,
         ...meta,
       };
 
@@ -152,7 +152,7 @@ export default function ActionDetail({
         action_code: risk.action.action_code,
         due: activeAction?.due || due,
         status: "DONE",
-        resolved_at: null,
+        resolved_at: nowIso,
         override_not_applicable: true,
         override_reason: overrideReason,
         override_note: overrideNote.trim() || null,

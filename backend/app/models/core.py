@@ -389,6 +389,12 @@ class Action(SyncMixin, Base):
     resolved_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    override_not_applicable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    override_reason: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    override_note: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    override_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    override_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    received_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
 
 
 class Referral(SyncMixin, Base):

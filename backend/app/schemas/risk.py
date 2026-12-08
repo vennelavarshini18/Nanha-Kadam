@@ -1,6 +1,6 @@
-from typing import Optional
+from typing import Literal, Optional
 from datetime import date, datetime
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.enums import ActionStatus, L1Class, L2Flag, Tier
 
@@ -99,6 +99,18 @@ class RiskEvaluateResponse(BaseModel):
 
 class ActionDoneRequest(BaseModel):
     notes: Optional[str] = Field(default=None, max_length=500)
+    override_not_applicable: bool = False
+    override_reason: Literal[
+        "MIGRATED_TEMPORARILY", "ALREADY_IN_NRC_HOSPITAL",
+        "REFERRAL_DECLINED_COUNSELLED", "CONTEXT_NOT_APPLICABLE",
+    ] | None = None
+    override_note: Optional[str] = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def check_override(self):
+        if self.override_not_applicable != (self.override_reason is not None):
+            raise ValueError("Not-applicable actions require an override reason")
+        return self
 
 
 class ActionRead(BaseModel):
@@ -115,6 +127,11 @@ class ActionRead(BaseModel):
     due: date
     status: ActionStatus
     resolved_at:Optional[datetime] = None
+    override_not_applicable: bool = False
+    override_reason: Optional[str] = None
+    override_note: Optional[str] = None
+    override_by: Optional[str] = None
+    override_at: Optional[datetime] = None
     client_uuid: str
     updated_at: datetime
     version: int

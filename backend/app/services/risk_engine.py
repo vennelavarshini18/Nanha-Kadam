@@ -11,6 +11,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
@@ -491,6 +492,7 @@ def evaluate_child_risk(
                 Action.child_id == child_id,
                 Action.status.in_(followup_statuses),
                 Action.deleted_at.is_(None),
+                Action.override_not_applicable.is_(False),
             )
             .all()
         )
@@ -598,23 +600,37 @@ def mark_action_done(
     action: Action,
     ward_id: Optional[str],
     now_utc: Optional[datetime] = None,
+    *,
+    actor_id: Optional[str] = None,
+    override_reason: Optional[str] = None,
+    override_note: Optional[str] = None,
 ) -> Action:
     """Mark an action as DONE and record on-time worker impact if completed by due date."""
     ts = now_utc or datetime.now(timezone.utc)
     previous_status = action.status
-    if previous_status in (ActionStatus.DONE.value, ActionStatus.RE_MEASURED.value):
+    if previous_status == ActionStatus.RE_MEASURED.value or (
+        previous_status == ActionStatus.DONE.value and action.resolved_at is not None
+    ):
         return action
 
     action.status = ActionStatus.DONE.value
     action.resolved_at = ts
     action.updated_at = ts
+    action.received_at = datetime.now(timezone.utc)
     action.version = (action.version or 1) + 1
+    if override_reason:
+        action.override_not_applicable = True
+        action.override_reason = override_reason
+        action.override_note = override_note
+        action.override_by = actor_id
+        action.override_at = ts
 
-    if previous_status == ActionStatus.OPEN.value and ts.date() <= action.due:
+    completion_date = ts.astimezone(ZoneInfo("Asia/Kolkata")).date()
+    if not override_reason and previous_status == ActionStatus.OPEN.value and completion_date <= action.due:
         _increment_worker_impact(
             db=db,
             ward_id=ward_id,
-            month_date=ts.date(),
+            month_date=completion_date,
             on_time_delta=1,
         )
     return action
