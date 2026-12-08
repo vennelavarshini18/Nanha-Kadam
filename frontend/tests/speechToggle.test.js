@@ -89,6 +89,27 @@ test("Listen toggle: switching scripts ignores stale onend from cancelled uttera
   assert.equal(controller.getActiveId(), "scr_2");
 });
 
+test("Listen toggle: uses the selected local voice and reports only the active utterance's error", () => {
+  const errors = [];
+  const spoken = [];
+  const controller = createSpeechToggleController({
+    getSpeechSynthesis: () => ({ speak: (utterance) => spoken.push(utterance) }),
+    createUtterance: (text) => ({ text }),
+    onError: (event) => errors.push(event),
+  });
+  const voice = { lang: "hi-IN", localService: true };
+  controller.toggle("previous", "पहला संदेश");
+  controller.toggle("referral", "रेफरल संदेश", { voice });
+  assert.equal(spoken[1].voice, voice);
+  assert.equal(spoken[1].lang, "hi-IN");
+  assert.equal(spoken[1].rate, 0.92);
+  spoken[0].onerror({ error: "interrupted" });
+  assert.deepEqual(errors, []);
+  spoken[1].onerror({ error: "voice-unavailable" });
+  assert.deepEqual(errors, [{ error: "voice-unavailable" }]);
+  assert.equal(controller.getActiveId(), null);
+});
+
 test("Listen toggle: stop() on unmount cancels active playback and resets state", () => {
   const { controller, calls, states } = createMockSpeechEnv();
   controller.toggle("scr_1", "संदेश");

@@ -9,6 +9,7 @@ export function createSpeechToggleController({
       : null,
   createUtterance = (text) => new SpeechSynthesisUtterance(text),
   onStateChange = () => {},
+  onError = () => {},
 } = {}) {
   let activeId = null;
   let activeUtterance = null;
@@ -23,7 +24,7 @@ export function createSpeechToggleController({
     onStateChange(null);
   }
 
-  function toggle(scriptId, text, { lang = "hi-IN", rate = 0.92 } = {}) {
+  function toggle(scriptId, text, { lang = "hi-IN", rate = 0.92, voice } = {}) {
     const synth = getSpeechSynthesis();
     if (!synth) return false;
 
@@ -39,6 +40,7 @@ export function createSpeechToggleController({
     const utter = createUtterance(text);
     utter.lang = lang;
     utter.rate = rate;
+    if (voice) utter.voice = voice;
 
     const handleFinish = () => {
       if (activeUtterance !== utter) return;
@@ -48,13 +50,22 @@ export function createSpeechToggleController({
     };
 
     utter.onend = handleFinish;
-    utter.onerror = handleFinish;
+    utter.onerror = (event) => {
+      if (activeUtterance !== utter) return;
+      handleFinish();
+      onError(event);
+    };
 
     activeId = scriptId;
     activeUtterance = utter;
     onStateChange(scriptId);
-    synth.speak(utter);
-    return true;
+    try {
+      synth.speak(utter);
+      return true;
+    } catch (error) {
+      utter.onerror(error);
+      return false;
+    }
   }
 
   return {
