@@ -972,24 +972,19 @@ def test_impact_poochhiye_counselling_plays_and_audio_manifest(
     assert qa_feeding["citations"][0]["chunk_id"] == "KB_15_IYCF_EBF"
     assert "breast milk" in qa_feeding["answer_en"]
 
-    from app.services.llm_gateway import LLMResult
+    def unexpected_provider(*args, **kwargs):
+        pytest.fail("Out-of-scope questions must not reach the provider")
 
-    def answer_general(task, prompt, schema, validate):
-        assert "What is photosynthesis?" in prompt
-        answer = validate({
-            "answer_hi": "पौधे सूर्य के प्रकाश से अपना भोजन बनाते हैं।",
-            "answer_en": "Plants use sunlight to make sugars.",
-        })
-        return LLMResult(out=answer, provider="test", fallback_depth=0, latency_ms=1)
-
-    monkeypatch.setattr("app.services.llm_gateway.llm_json", answer_general)
-    general = client.post(
+    monkeypatch.setattr("app.services.llm_gateway.llm_json", unexpected_provider)
+    r_general = client.post(
         "/api/v1/qa/poochhiye",
         headers=aww_headers,
         json={"question": "What is photosynthesis?"},
-    ).json()
-    assert general["mode"] == "GENERAL_AI"
-    assert general["refused"] is False
+    )
+    assert r_general.status_code == 200, r_general.text
+    general = r_general.json()
+    assert general["mode"] == "REFUSED"
+    assert general["refused"] is True
     assert general["grounded"] is False
     assert general["citations"] == []
 
@@ -1225,3 +1220,336 @@ def test_practice_completion_reaches_supervisor_readiness(unit_client):
     trained = next(row for row in rows if row["user_id"] == "usr_aww_3")
     assert trained["abhyas_completed"] and trained["badge_on"]
     assert trained["modules_completed"] >= len(PRACTICE_CASE_IDS)
+
+
+@pytest.mark.parametrize(("question", "operational", "clinical"), [
+    ("मेरे वार्ड में कितने लाल बच्चे हैं?", {"queue"}, set()),
+    ("Mere ward mein kitne bachche laal hain?", {"queue"}, set()),
+    ("Which children have overdue vaccinations?", {"vaccines"}, set()),
+    ("Kis bachche ka teeka bakaya hai?", {"vaccines"}, set()),
+    ("Mere ward mein ration ka stockout kya hai?", {"thr"}, set()),
+    ("कितने रेफरल बाकी हैं?", {"referrals"}, set()),
+    ("दस्त में क्या करें?", set(), {"diarrhoea"}),
+    ("Ward mein dast ke cases kitne hain aur kya kare?", {"diarrhoea"}, {"diarrhoea"}),
+    ("What is photosynthesis?", set(), set()),
+    ("Why is the sky red?", set(), set()),
+])
+def test_poochhiye_multilingual_intents(question, operational, clinical):
+    from app.services.poochhiye_intent import detect_poochhiye_intent
+
+    intent = detect_poochhiye_intent(question)
+    assert intent.operational == operational
+    assert intent.clinical == clinical
+
+
+def test_poochhiye_weight_count_uses_latest_scoped_measurements(unit_client, monkeypatch):
+    client, sessions = unit_client
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    supervisor = {"Authorization": f"Bearer {_login(client, 'usr_sup_01')}"}
+    cutoff = date(2026, 10, 15)
+    llm_calls = []
+    monkeypatch.setattr("app.services.llm_gateway.llm_json", lambda task, *args: llm_calls.append(task))
+
+    with sessions() as db:
+        db.add(Household(household_id="hh_weight_4", ward_id="ward_4", wealth_q=2))
+        db.add(Child(child_id="chd_weight_other", ward_id="ward_4", household_id="hh_weight_4", dob=date(2025, 1, 1), sex="F"))
+        for index, (child, day, hour, weight, practice, deleted) in enumerate((
+            ("chd_e2e_1", 1, 9, 3.5, False, False),
+            ("chd_e2e_1", 15, 9, 7, False, False),
+            ("chd_e2e_1", 15, 10, 4.5, False, False),
+            ("chd_e2e_1", 16, 9, 7.5, False, False),
+            ("chd_e2e_2", 15, 9, 5, False, False),
+            ("chd_e2e_2", 15, 10, 3, True, False),
+            ("chd_e2e_2", 15, 11, 3, False, True),
+            ("chd_e2e_3", 15, 9, 6, False, False),
+            ("chd_weight_other", 15, 9, 4, False, False),
+        )):
+            at = datetime(2026, 10, day, hour, tzinfo=timezone.utc)
+            db.add(Measurement(
+                meas_id=f"qa_weight_{index}", child_id=child, date=at.date(), measured_at=at,
+                age_days=620, weight_kg=weight, len_ht_cm=68, meas_type="LENGTH",
+                is_practice=practice, deleted_at=at if deleted else None,
+            ))
+        db.commit()
+
+    def ask(question, headers=worker, **params):
+        response = client.post("/api/v1/qa/poochhiye", headers=headers, json={
+            "question": question, "asof": cutoff.isoformat(), **params,
+        })
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    for question, op, threshold, matched in (
+        ("कितने बच्चों का वजन 5 किलो से कम है?", "lt", 5, 1),
+        ("मेरे वार्ड में कितने बच्चों का वज़न ५ किलो या उससे कम है?", "lte", 5, 2),
+        ("Mere ward mein kitne bachchon ka vajan paanch kilo se kam hai?", "lt", 5, 1),
+        ("How many children in my ward weigh under 4.5kg?", "lt", 4.5, 0),
+        ("How many children weigh at least 5000 grams?", "gte", 5, 2),
+        ("How many children weigh more than 5 kg?", "gt", 5, 1),
+    ):
+        data = ask(question)
+        assert data["mode"] == "WARD_FACTS", data
+        assert data["trace"] == [{"tool": "weight_count", "asof": cutoff.isoformat()}]
+        assert data["ward_facts"] == {"weight_count": {
+            "comparison": op, "threshold_kg": threshold, "active_children": 4,
+            "measured_children": 3, "matching_children": matched,
+        }}
+        count_phrase = "1 child weighs" if matched == 1 else f"{matched} children weigh"
+        assert count_phrase in data["answer_en"]
+        assert "3 of 4" in data["answer_en"]
+
+    sector = ask("How many children weigh under 5 kg in the sector?", supervisor)
+    assert sector["ward_facts"]["weight_count"]["matching_children"] == 2
+    empty = ask("How many children weigh under 5 kg?", supervisor, asof="2026-09-01", ward_id="ward_4")
+    assert "None of the 1 active children" in empty["answer_en"]
+    for transcript, corrected in (
+        ("कितने बच्चों का वजन 5 क से कम है", "कितने बच्चों का वजन 5 किलो से कम है"),
+        ("कितने बच्चों का वजन ५ से कम है?", "कितने बच्चों का वजन 5 किलो से कम है"),
+        ("How many children weigh under 5 k?", "how many children weigh under 5 kg"),
+    ):
+        confirm = ask(transcript)
+        assert confirm["mode"] == "CLARIFY_WEIGHT"
+        assert not confirm["refused"]
+        assert not confirm["grounded"]
+        assert confirm["suggested_question"] == corrected
+        assert confirm["ward_facts"] == {}
+        assert confirm["trace"] == []
+        assert ask(corrected)["ward_facts"]["weight_count"]["matching_children"] == 1
+
+    for question in (
+        "कितने बच्चों का वजन कम है?",
+        "How many children under two weigh under 5 kg?",
+        "How many children are under 5kg and have overdue vaccines?",
+        "How many children weigh under -5 kg?",
+        "How many children weigh under .5 kg?",
+        "How many children weigh under 5 pounds?",
+        "How many children weigh under 5 k and have overdue vaccines?",
+    ):
+        data = ask(question)
+        assert data["refused"], data
+        assert "Ask for a count with one weight limit" in data["answer_en"]
+        assert not data["ward_facts"]
+        assert not data["suggested_question"]
+    assert ask("कितने बच्चों की लंबाई 70 से कम है?")["refused"]
+    assert not llm_calls
+    assert ask("How many children are in my ward?")["ward_facts"]["ward_snapshot"]["active_children"] == 4
+
+
+@pytest.mark.parametrize("question", [
+    "तीन महीने के बच्चे को क्या खिलाएँ?",
+    "teen mahine ke bachche ko kya khilaye?",
+    "व्हाट टू फीड एट 3 मंथ्स",
+    "What to feed at 3 months?",
+])
+def test_poochhiye_feeding_paraphrases_preserve_age_guidance(question, monkeypatch):
+    from app.services.rag import answer_poochhiye
+
+    monkeypatch.setenv("LLM_PROVIDER_ORDER", "")
+    result = answer_poochhiye(question)
+    assert result["citations"][0]["chunk_id"] == "KB_15_IYCF_EBF"
+    assert "breast milk" in result["answer_en"]
+
+
+def test_poochhiye_ward_scope_and_historical_population(unit_client, monkeypatch):
+    from app.models.core import Risk
+
+    monkeypatch.setenv("LLM_PROVIDER_ORDER", "")
+    client, sessions = unit_client
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    supervisor = {"Authorization": f"Bearer {_login(client, 'usr_sup_01')}"}
+    asof = date(2026, 10, 15)
+    at = datetime(2026, 10, 15, 10, tzinfo=timezone.utc)
+    with sessions() as db:
+        db.add(Ward(ward_id="ward_empty", village_id="vil_1", ward_no=8))
+        db.add(Household(household_id="hh_4_1", ward_id="ward_4", wealth_q=2))
+        for key, ward, dob, practice, deleted, enrolled in (
+            ("sector", "ward_4", date(2025, 1, 1), False, None, None),
+            ("practice", "ward_3", date(2025, 1, 1), True, None, None),
+            ("deleted", "ward_3", date(2025, 1, 1), False, at, None),
+            ("future_dob", "ward_3", date(2026, 10, 20), False, None, None),
+            ("future_enrolment", "ward_3", date(2025, 1, 1), False, None, datetime(2026, 11, 1, tzinfo=timezone.utc)),
+        ):
+            child = Child(child_id=f"chd_qa_{key}", ward_id=ward, household_id=f"hh_{ward[-1]}_1",
+                          name=f"Audit {key}", dob=dob, sex="F", deleted_at=deleted,
+                          is_practice=practice, enrolled_at=enrolled)
+            db.add(child)
+            db.add(Risk(child_id=child.child_id, asof=asof, tier="RED", l1_class="NORMAL",
+                        p30=0.4, p60=0.4, action_code="ACT_RED_1"))
+            db.add(Action(action_id=f"action_{key}", child_id=child.child_id, created=at, due=asof,
+                          action_code="ACT_RED_1", trigger="SAM", tier="RED", status="OPEN"))
+        for day, tier in ((date(2026, 10, 1), "YELLOW"), (asof, "RED"), (date(2026, 10, 20), "GREEN")):
+            db.add(Risk(child_id="chd_e2e_1", asof=day, tier=tier, l1_class="NORMAL",
+                        p30=0.4, p60=0.4, action_code="ACT_RED_1"))
+        db.add(Action(action_id="future_action", child_id="chd_e2e_1", created=datetime(2026, 10, 16, tzinfo=timezone.utc),
+                      due=asof, action_code="ACT_RED_1", trigger="SAM", tier="RED", status="OPEN"))
+        db.commit()
+
+    query = {"question": "मेरे वार्ड में कितने RED बच्चे हैं?", "asof": asof.isoformat()}
+    ward = client.post("/api/v1/qa/poochhiye", headers=worker, json=query)
+    assert ward.status_code == 200, ward.text
+    data = ward.json()
+    assert data["ward_id"] == "ward_3"
+    assert data["mode"] == "WARD_FACTS"
+    assert data["trace"] == [{"tool": "ward_snapshot", "asof": asof.isoformat()}]
+    facts = data["ward_facts"]["ward_snapshot"]
+    assert facts["active_children"] == 4
+    assert facts["tier_counts"] == {"RED": 1, "YELLOW": 0, "GREEN": 0}
+    assert facts["unassessed_children"] == 3
+    assert facts["open_actions"] == 4
+    assert [row["child_name"] for row in facts["top_actions"]] == ["Child 2", "Child 3", "Child 1"]
+    assert client.post("/api/v1/qa/poochhiye", headers=worker, json={**query, "ward_id": "ward_4"}).status_code == 403
+
+    sector = client.post("/api/v1/qa/poochhiye", headers=supervisor, json={**query, "question": "How many red children are in the sector?"}).json()
+    assert sector["ward_id"] is None
+    assert sector["ward_facts"]["ward_snapshot"]["active_children"] == 5
+    assert sector["ward_facts"]["ward_snapshot"]["tier_counts"]["RED"] == 2
+    empty = client.post("/api/v1/qa/poochhiye", headers=supervisor, json={**query, "ward_id": "ward_empty"}).json()
+    assert empty["refused"] is False
+    assert empty["ward_facts"]["ward_snapshot"]["active_children"] == 0
+    assert "No active children" in empty["answer_en"]
+
+
+def test_poochhiye_mixed_agent_and_grounded_fallback(unit_client, monkeypatch):
+    from app.models.core import AshaNote, Illness, Immunisation
+    from app.services.llm_gateway import LLMResult
+
+    client, sessions = unit_client
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    asof = date(2026, 10, 15)
+    with sessions() as db:
+        child = db.get(Child, "chd_e2e_1")
+        child.name = "PRIVATE_CHILD_NAME"
+        child.name_hi = "PRIVATE_HINDI_NAME"
+        db.add(AshaNote(note_id="qa_note", child_id=child.child_id, ward_id=child.ward_id,
+                        date=asof, text_hi="FREE_TEXT_HANDOFF", author="usr_aww_3"))
+        db.add_all([
+            Immunisation(child_id=child.child_id, vaccine="TEST_DOSE", due=date(2026, 10, 1), status="OVERDUE"),
+            Immunisation(child_id=child.child_id, vaccine="FUTURE_DOSE", due=date(2026, 11, 1), status="OVERDUE"),
+            Illness(ill_id="qa_fever", child_id=child.child_id, start=asof, type="FEVER", severity="MILD"),
+            Illness(ill_id="qa_future", child_id=child.child_id, start=date(2026, 11, 1), type="DIARRHOEA", severity="MILD"),
+        ])
+        db.commit()
+    question = "Which children have overdue vaccines in my ward and what is the schedule at 10 months? PRIVATE_CHILD_NAME 0000000000"
+    response = {"evidence_ids": ["overdue_vaccines", "overdue_names"]}
+    called = []
+
+    def provider(task, prompt, schema, validate):
+        called.append(task)
+        assert "{child_1}" in prompt
+        assert "KB_20_UIP_UP_JE" in prompt
+        assert all(value not in prompt for value in ("PRIVATE_CHILD_NAME", "PRIVATE_HINDI_NAME", "chd_e2e_1", "FREE_TEXT_HANDOFF", "0000000000"))
+        return LLMResult(out=dict(response), provider="mock", fallback_depth=0, latency_ms=0)
+
+    monkeypatch.setattr("app.services.llm_gateway.llm_json", provider)
+    query = {"question": question, "asof": asof.isoformat()}
+    data = client.post("/api/v1/qa/poochhiye", headers=worker, json=query).json()
+    assert data["mode"] == "WARD_KB"
+    assert data["provider_used"] == "mock"
+    assert data["ward_facts"]["vaccine_illness"]["overdue_doses"] == 1
+    assert data["ward_facts"]["vaccine_illness"]["recent_fever"] == 1
+    assert data["ward_facts"]["vaccine_illness"]["recent_diarrhoea"] == 0
+    assert data["citations"][0]["chunk_id"] == "KB_20_UIP_UP_JE"
+    assert "PRIVATE_CHILD_NAME" in data["answer_en"]
+    assert "PRIVATE_HINDI_NAME" in data["answer_hi"]
+    assert "{child_1}" not in data["answer_en"]
+
+    for bad in ({"answer_en": "An outbreak affected 999 children", "answer_hi": "महामारी में 999 बच्चे"},
+                {"evidence_ids": ["overdue_vaccines", "overdue_999"]}):
+        response.clear()
+        response.update(bad)
+        fallback = client.post("/api/v1/qa/poochhiye", headers=worker, json=query).json()
+        assert fallback["provider_used"] == "deterministic"
+        assert fallback["answer_en"] == data["answer_en"]
+        for lang in ("answer_en", "answer_hi"):
+            assert all(term not in fallback[lang] for term in ("999", "outbreak", "महामारी", "प्रकोप"))
+
+    refused = client.post("/api/v1/qa/poochhiye", headers=worker, json={"question": "What is photosynthesis?"}).json()
+    assert refused["mode"] == "REFUSED"
+    assert refused["refused"] is True and not refused["grounded"]
+    assert refused["citations"] == [] and refused["ward_facts"] == {}
+    assert called == ["poochhiye_qa"] * 3
+
+
+def test_poochhiye_danger_sign_ends_with_matching_referral_step(monkeypatch):
+    from app.services.rag import answer_poochhiye
+
+    def unexpected_provider(*args, **kwargs):
+        pytest.fail("A clinical excerpt or a refusal must not call the provider")
+
+    monkeypatch.setattr("app.services.llm_gateway.llm_json", unexpected_provider)
+    result = answer_poochhiye("दोनों पैरों में सूजन के खतरे के संकेत हों तो क्या करें?")
+    assert result["citations"][0]["chunk_id"] == "KB_11_WHO_OEDEMA_CHECK"
+    assert result["answer_hi"].endswith(result["citations"][0]["referral_hi"])
+    assert result["answer_en"].endswith(result["citations"][0]["referral_en"])
+    assert answer_poochhiye("दस्त के खतरे के संकेत क्या हैं?")["mode"] == "REFUSED"
+
+
+def test_poochhiye_thr_uses_asof_and_excludes_free_text(unit_client, monkeypatch):
+    from app.models.core import SupplyReport, Thr
+
+    monkeypatch.setenv("LLM_PROVIDER_ORDER", "")
+    client, sessions = unit_client
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    recorded_at = datetime(2026, 10, 10, tzinfo=timezone.utc)
+    with sessions() as db:
+        db.add_all([
+            Thr(child_id="chd_e2e_1", period="2026-10", collected=True, collected_on=recorded_at.date()),
+            Thr(child_id="chd_e2e_2", period="2026-10", collected=False, miss_reason="STOCKOUT"),
+            Thr(child_id="chd_e2e_3", period="2026-10", collected=False, miss_reason="FAMILY_ABSENT"),
+            Thr(child_id="chd_e2e_4", period="2026-10", collected=True, collected_on=date(2026, 10, 30)),
+            Thr(child_id="chd_e2e_1", period="2026-11", collected=False, miss_reason="STOCKOUT"),
+            SupplyReport(report_id="qa_open", ward_id="ward_3", month="2026-10", kind="STOCKOUT",
+                         note="UNSHARED_NOTE", reported_by="usr_aww_3", reported_at=recorded_at),
+            SupplyReport(report_id="qa_future", ward_id="ward_3", month="2026-10", kind="LATE_DELIVERY",
+                         reported_by="usr_aww_3", reported_at=datetime(2026, 10, 20, tzinfo=timezone.utc)),
+            SupplyReport(report_id="qa_other", ward_id="ward_4", month="2026-10", kind="STOCKOUT",
+                         reported_by="usr_aww_4", reported_at=recorded_at),
+        ])
+        db.commit()
+    response = client.post("/api/v1/qa/poochhiye", headers=worker, json={
+        "question": "Mere ward mein THR ration ka stockout kya hai?", "asof": "2026-10-15",
+    })
+    assert response.status_code == 200, response.text
+    data = response.json()
+    facts = data["ward_facts"]["thr_supply"]
+    assert {key: facts[key] for key in ("collected", "stockout", "family_absent", "open_report_count")} == {
+        "collected": 1, "stockout": 1, "family_absent": 1, "open_report_count": 1,
+    }
+    assert facts["open_reports"][0]["kind"] == "STOCKOUT"
+    assert "UNSHARED_NOTE" not in response.text
+    assert [event["tool"] for event in data["trace"]] == ["thr_supply"]
+
+
+def test_poochhiye_named_child_requires_confirmation_for_a_spoken_near_match(unit_client, monkeypatch):
+    from app.models.core import Risk
+
+    client, sessions = unit_client
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    with sessions() as db:
+        child = db.get(Child, "chd_e2e_1")
+        child.name, child.name_hi = "Vihaan Chauhan", "विहान चौहान"
+        db.add(Household(household_id="hh_qa_ward4", ward_id="ward_4", wealth_q=2))
+        db.add(Child(child_id="chd_qa_outside", name="Bihan Barma", name_hi="बिहान बर्मा", sex="M",
+                     household_id="hh_qa_ward4", ward_id="ward_4", dob=date(2025, 1, 1)))
+        db.add(Risk(child_id=child.child_id, asof=date(2026, 10, 15), tier="YELLOW", l1_class="NORMAL",
+                    l2_flags=["FLATLINE"], p30=0.4, p60=0.4, action_code="ACT_YELLOW_1"))
+        db.add(Risk(child_id=child.child_id, asof=date(2026, 11, 1), tier="RED", l1_class="SAM",
+                    p30=0.9, p60=0.9, action_code="ACT_RED_1"))
+        db.commit()
+
+    def unexpected_provider(*args, **kwargs):
+        pytest.fail("Named child lookups must stay on the server")
+
+    monkeypatch.setattr("app.services.llm_gateway.llm_json", unexpected_provider)
+    url = "/api/v1/qa/poochhiye"
+    query = {"question": "बिहान बर्मा को क्या परेशानी है", "asof": "2026-10-15"}
+    result = client.post(url, headers=worker, json=query).json()
+    assert result["mode"] == "CLARIFY_CHILD"
+    assert result["ward_facts"]["child_matches"] == [{"child_id": "chd_e2e_1", "child_name": "Vihaan Chauhan", "child_name_hi": "विहान चौहान"}]
+    exact = client.post(url, headers=worker, json={**query, "question": "विहान चौहान को क्या परेशानी है"}).json()
+    confirmed = client.post(url, headers=worker, json={**query, "child_id": "chd_e2e_1"}).json()
+    assert confirmed == exact
+    assert exact["ward_facts"]["child_record"]["tier"] == "YELLOW"
+    assert "growth stagnation" in exact["answer_en"]
+    outside = client.post(url, headers=worker, json={**query, "child_id": "chd_qa_outside"}).json()
+    assert outside["refused"] and outside["ward_facts"] == {"child_matches": []}

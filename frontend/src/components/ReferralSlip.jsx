@@ -3,8 +3,6 @@ import { useState } from "react";
 import { ArrowLeft, Check, Copy, MessageCircle, Printer } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { useLang } from "../lib/i18n.js";
-import { referralVoiceText } from "../lib/referralVoice.js";
-import ReferralVoice from "./ReferralVoice.jsx";
 
 export default function ReferralSlip({
   child,
@@ -71,7 +69,6 @@ export default function ReferralSlip({
     .join("\n");
 
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(summaryText)}`;
-  const voiceText = referralVoiceText({ child, ward: wardInfo, facility: destination, context });
 
   async function saveReferralStatus(nextStatus) {
     if (!canSave) return;
@@ -216,8 +213,6 @@ export default function ReferralSlip({
           <MessageCircle size={18} aria-hidden="true" />
           <span>{tr("WhatsApp से भेजें (आशा / परिवार)", "Share via WhatsApp (ASHA / Family)")}</span>
         </a>
-
-        <ReferralVoice key={`${child.child_id}:${voiceText}`} text={voiceText} />
 
         {canSave && status === "GENERATED" && (
           <button type="button" className="secondary-btn" onClick={() => saveReferralStatus("SENT")}>

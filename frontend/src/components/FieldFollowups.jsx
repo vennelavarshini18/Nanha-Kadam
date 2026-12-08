@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLang } from "../lib/i18n.js";
 import { askFieldAssistant, saveFollowupEvent, useFieldSpeech, useFollowups } from "../lib/fieldAssist.js";
+import { createSpeechToggleController } from "../lib/speechToggle.js";
+import { buildVisitBriefing } from "../lib/visitBriefing.js";
 
-export function NextVisit({ child, visits = [], measurements = [], actions = [], session, onRefresh }) {
+export function NextVisit({ child, visits = [], measurements = [], risk, actions = [], session, onRefresh }) {
   const { lang, tr } = useLang();
   const { items, conflicts } = useFollowups(child.child_id);
   const [expanded, setExpanded] = useState(false);
@@ -10,24 +12,40 @@ export function NextVisit({ child, visits = [], measurements = [], actions = [],
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [activeBriefing, setActiveBriefing] = useState(null);
+  const [audioMessage, setAudioMessage] = useState("");
+  const [audio] = useState(() => createSpeechToggleController({ onStateChange: setActiveBriefing }));
+  const briefing = buildVisitBriefing(child, measurements, risk, items, { lang, visits, actions });
   const speech = useFieldSpeech(lang, (text) => {
     setNote(text);
     setDraft(null);
   }, () => setMessage(tr("आवाज़ दर्ज नहीं हुई। लिखकर जारी रखें।", "Voice capture failed. Continue by typing.")));
-  const latestVisit = visits.filter((row) => row.actual && !row.deleted_at)
-    .sort((a, b) => b.actual.localeCompare(a.actual))[0];
-  const latestMeasurement = measurements.filter((row) => row.date && !row.deleted_at && !row.dq_flagged)
-    .sort((a, b) => b.date.localeCompare(a.date))[0];
-  const pending = items.find((item) => !item.CONFIRMED);
-  const pendingTask = pending?.ASSIGNED || pending?.REPORTED;
-  const openAction = actions.find((row) => row.status === "OPEN" && !row.deleted_at);
-  const briefing = [
-    latestVisit && tr(`पिछली भेंट ${latestVisit.actual.slice(0, 10)} को हुई।`, `Last visit on ${latestVisit.actual.slice(0, 10)}.`),
-    latestMeasurement && tr(`पिछला वजन ${latestMeasurement.weight_kg} किलो था।`, `Last weight was ${latestMeasurement.weight_kg} kilograms.`),
-    pendingTask
-      ? tr(`बाकी काम: ${pendingTask.task}। तारीख ${pendingTask.due}।`, `Open follow-up: ${pendingTask.task}. Due ${pendingTask.due}.`)
-      : openAction && tr(`एक खुला काम ${openAction.due} तक बाकी है।`, `An action is due on ${openAction.due}.`),
-  ].filter(Boolean).join(" ");
+
+  useEffect(() => {
+    if (expanded) window.speechSynthesis?.getVoices();
+  }, [expanded]);
+
+  useEffect(() => () => {
+    if (audio.getActiveId() !== null) audio.stop();
+  }, [audio, briefing.speechText, lang]);
+
+  function toggleBriefing() {
+    if (audio.getActiveId() !== null) {
+      audio.stop();
+      return;
+    }
+    const locale = `${lang}-in`;
+    const voices = window.speechSynthesis.getVoices().filter((voice) => voice.localService);
+    const voice = voices.find((candidate) => candidate.lang.toLowerCase() === locale)
+      || voices.find((candidate) => candidate.lang.toLowerCase().split("-")[0] === lang);
+    if (!voice) {
+      setAudioMessage(tr("इस डिवाइस पर ऑफ़लाइन हिंदी आवाज़ उपलब्ध नहीं है। ऊपर जानकारी पढ़ें।",
+        "An offline English voice is unavailable on this device. You can read the briefing above."));
+      return;
+    }
+    setAudioMessage("");
+    audio.toggle("visit-briefing", briefing.speechText, { lang: voice.lang, rate: 0.92, voice });
+  }
 
   async function buildDraft() {
     setBusy(true);
@@ -69,20 +87,28 @@ export function NextVisit({ child, visits = [], measurements = [], actions = [],
   }
 
   return (
-    <section className="card stack">
-      <button type="button" className="secondary-btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+    <section className="card stack" style={{ background: "#FAF8F5" }}>
+      <button type="button" className="secondary-btn" aria-expanded={expanded} onClick={() => {
+        if (expanded && audio.getActiveId() !== null) audio.stop();
+        setAudioMessage("");
+        setExpanded(!expanded);
+      }}>
         {tr("अगली गृह भेंट", "The Next Visit")}
       </button>
       {expanded && <>
-        <p>{briefing || tr("अभी कोई पिछली जानकारी उपलब्ध नहीं है।", "No previous visit or measurement is available yet.")}</p>
-        {briefing && globalThis.speechSynthesis && (
-          <button type="button" className="text-link-btn" onClick={() => {
-            const utterance = new SpeechSynthesisUtterance(briefing);
-            utterance.lang = lang === "en" ? "en-IN" : "hi-IN";
-            speechSynthesis.cancel();
-            speechSynthesis.speak(utterance);
-          }}>{tr("भेंट की जानकारी सुनें", "Listen to visit briefing")}</button>
+        <p>{briefing.displayText || tr("अभी कोई पिछली जानकारी उपलब्ध नहीं है।", "No previous visit or measurement is available yet.")}</p>
+        {briefing.sources.length > 0 && (
+          <ul className="pill-row m-0 list-none p-0" aria-label={tr("जानकारी के स्रोत", "Briefing sources")}>
+            {briefing.sources.map(({ id, label }) => <li key={id} className="info-pill visit-briefing-source">{label}</li>)}
+          </ul>
         )}
+        {briefing.speechText && globalThis.speechSynthesis && globalThis.SpeechSynthesisUtterance && (
+          <button type="button" className="text-link-btn visit-briefing-listen"
+            aria-pressed={Boolean(activeBriefing)} onClick={toggleBriefing}>
+            {activeBriefing ? tr("आवाज़ रोकें", "Stop audio") : tr("भेंट की जानकारी सुनें", "Listen to visit briefing")}
+          </button>
+        )}
+        {audioMessage && <p className="muted" role="status">{audioMessage}</p>}
         <label className="field">
           {tr("भेंट का नोट", "Visit note")}
           <textarea className="plain-input" maxLength={500} value={note} disabled={busy || speech.listening}
@@ -93,7 +119,7 @@ export function NextVisit({ child, visits = [], measurements = [], actions = [],
           {speech.available && <button type="button" className="secondary-btn" onClick={speech.start} disabled={busy || speech.listening}>
             {speech.listening ? tr("सुन रहे हैं…", "Listening…") : tr("बोलें", "Speak note")}
           </button>}
-          <button type="button" className="primary-btn" disabled={busy || speech.listening || !note.trim()} onClick={buildDraft}>
+          <button type="button" className="primary-btn visit-briefing-draft" disabled={busy || speech.listening || !note.trim()} onClick={buildDraft}>
             {busy ? tr("कृपया प्रतीक्षा करें…", "Please wait…") : tr("फॉलो-अप का मसौदा बनाएँ", "Draft follow-up")}
           </button>
         </div>

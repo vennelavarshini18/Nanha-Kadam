@@ -5,7 +5,8 @@
     "age_band": "6_59M",
     "title_hi": "गंभीर तीव्र कुपोषण (SAM) की पहचान मानदंड",
     "content_hi": "6 से 59 महीने के बच्चों में निम्न में से कोई भी एक लक्षण होने पर गंभीर तीव्र कुपोषण (SAM) माना जाता है: (1) वजन-से-लंबाई/ऊंचाई (WHZ) <-3 SD, (2) बांह की मध्य गोलाई (MUAC) < 11.5 सेमी, या (3) दोनों पैरों में पिटिंग सूजन (bilateral pitting oedema)।",
-    "source": "MoHFW Operational Guidelines on Facility Based Management of Children with Severe Acute Malnutrition"
+    "source": "MoHFW Operational Guidelines on Facility Based Management of Children with Severe Acute Malnutrition",
+    "content_en": "The guidebook lists three SAM criteria for children aged 6–59 months: weight-for-length or height below −3 SD, MUAC below 11.5 cm, or bilateral pitting oedema."
   },
   {
     "chunk_id": "KB_02_MAM_CRITERIA",
@@ -13,7 +14,8 @@
     "age_band": "6_59M",
     "title_hi": "मध्यम तीव्र कुपोषण (MAM) की पहचान मानदंड",
     "content_hi": "6 से 59 महीने के बच्चों में यदि सूजन नहीं है, और WHZ -3 SD से -2 SD के बीच है या MUAC 11.5 सेमी से 12.4 सेमी के बीच है, तो इसे मध्यम तीव्र कुपोषण (MAM) कहा जाता है। ऐसे बच्चों का समुदाय स्तर पर अतिरिक्त पोषण और 15-दिवसीय फॉलो-अप से प्रबंधन किया जाता है।",
-    "source": "Protocol for Management of Malnutrition in Children, MoWCD & MoHFW"
+    "source": "Protocol for Management of Malnutrition in Children, MoWCD & MoHFW",
+    "content_en": "For children aged 6–59 months without oedema, the guidebook lists a WHZ between −3 and −2 SD or MUAC between 11.5 and 12.4 cm for MAM. It describes community nutrition support and follow-up every 15 days."
   },
   {
     "chunk_id": "KB_03_SAM_0_6M",
@@ -21,7 +23,8 @@
     "age_band": "0_6M",
     "title_hi": "6 महीने से छोटे शिशुओं में SAM पहचान",
     "content_hi": "6 महीने से कम उम्र के शिशुओं में MUAC का उपयोग नहीं किया जाता है। इनमें SAM की पहचान लंबाई के अनुसार वजन (WFL) <-3 SD, दोनों पैरों में सूजन, या स्तनपान करने में असमर्थता व लगातार वजन घटने से की जाती है।",
-    "source": "MoHFW Operational Guidelines on Facility Based Management of Children with Severe Acute Malnutrition"
+    "source": "MoHFW Operational Guidelines on Facility Based Management of Children with Severe Acute Malnutrition",
+    "content_en": "MUAC is not used for infants under 6 months in this guidebook. It lists weight-for-length below −3 SD, swelling in both feet, or inability to breastfeed with continued weight loss as SAM criteria."
   },
   {
     "chunk_id": "KB_04_NRC_ADMISSION",
@@ -29,7 +32,10 @@
     "age_band": "6_59M",
     "title_hi": "एनआरसी (NRC) में भर्ती और भूख परीक्षण (Appetite Test)",
     "content_hi": "एनआरसी में भर्ती उन SAM बच्चों की जाती है जिनमें मेडिकल जटिलताएं (जैसे तेज बुखार, हाइपोथर्मिया, सांस तेज चलना, गंभीर निर्जलीकरण, सुस्ती) हों, दोनों पैरों में सूजन (+++) हो, या जो भूख परीक्षण (Appetite Test) में असफल हों।",
-    "source": "MoHFW Operational Guidelines on Facility Based Management of Children with Severe Acute Malnutrition"
+    "source": "MoHFW Operational Guidelines on Facility Based Management of Children with Severe Acute Malnutrition",
+    "content_en": "The guidebook lists NRC admission for children with SAM who have medical complications, severe bilateral oedema or a failed appetite test.",
+    "referral_hi": "SAM वाले बच्चे में मेडिकल जटिलताएं, गंभीर द्विपक्षीय सूजन या भूख परीक्षण में असफलता होने पर गाइडबुक एनआरसी में भर्ती का निर्देश देती है।",
+    "referral_en": "The guidebook lists NRC admission for children with SAM who have medical complications, severe bilateral oedema or a failed appetite test."
   },
   {
     "chunk_id": "KB_05_NRC_DISCHARGE",
@@ -37,7 +43,8 @@
     "age_band": "6_59M",
     "title_hi": "एनआरसी से छुट्टी (Discharge) के मानदंड",
     "content_hi": "एनआरसी से बच्चे को तब छुट्टी दी जाती है जब: (1) लगातार 10 दिनों तक सूजन (oedema) पूरी तरह समाप्त हो जाए, (2) मेडिकल जटिलताएं ठीक हो जाएं, (3) लगातार 3 दिनों तक वजन में कम से कम 5 ग्राम/किलो/दिन की वृद्धि हो या लक्ष्य वजन (15% वजन वृद्धि) प्राप्त हो, और (4) बच्चा पूरा आहार खुशी से खा रहा हो।",
-    "source": "MoHFW Operational Guidelines on Facility Based Management of Children with Severe Acute Malnutrition"
+    "source": "MoHFW Operational Guidelines on Facility Based Management of Children with Severe Acute Malnutrition",
+    "content_en": "The guidebook describes NRC discharge when oedema has been gone for 10 consecutive days, complications have resolved, and the child eats the full diet. It also requires at least 5 grams per kilogram per day of weight gain for 3 consecutive days or the target gain of 15%."
   },
   {
     "chunk_id": "KB_06_NRC_FOLLOWUP",
@@ -45,7 +52,8 @@
     "age_band": "6_59M",
     "title_hi": "एनआरसी से छुट्टी के बाद फॉलो-अप नियम",
     "content_hi": "एनआरसी से घर लौटने के बाद आंगनवाड़ी कार्यकर्ता और आशा द्वारा 15, 30, 45 और 60 दिनों पर कुल 4 फॉलो-अप जांच की जाती हैं ताकि बच्चा दोबारा कुपोषण में न जाए।",
-    "source": "MoHFW Operational Guidelines on Facility Based Management of Children with Severe Acute Malnutrition"
+    "source": "MoHFW Operational Guidelines on Facility Based Management of Children with Severe Acute Malnutrition",
+    "content_en": "After NRC discharge, the guidebook schedules AWW and ASHA follow-ups on days 15, 30, 45 and 60."
   },
   {
     "chunk_id": "KB_07_CMAM_COMMUNITY",
@@ -53,7 +61,8 @@
     "age_band": "6_59M",
     "title_hi": "समुदाय आधारित कुपोषण प्रबंधन (CMAM)",
     "content_hi": "जिन SAM बच्चों में कोई मेडिकल जटिलता नहीं है और उनका भूख परीक्षण सफल (Pass) रहता है, उनका प्रबंधन समुदाय स्तर पर घर के ऊर्जा-सघन आहार, साप्ताहिक आंगनवाड़ी जांच, और आशा/AWW गृह भेंट द्वारा किया जाता है।",
-    "source": "Protocol for Management of Malnutrition in Children, MoWCD & MoHFW"
+    "source": "Protocol for Management of Malnutrition in Children, MoWCD & MoHFW",
+    "content_en": "For children with SAM who pass the appetite test and have no medical complications, the guidebook describes energy-dense food at home, weekly centre checks, and AWW or ASHA home visits."
   },
   {
     "chunk_id": "KB_08_WHO_LENGTH_VS_HEIGHT",
@@ -61,7 +70,8 @@
     "age_band": "ALL",
     "title_hi": "लिटाकर लंबाई (<24 माह) बनाम खड़े होकर ऊंचाई (>=24 माह)",
     "content_hi": "WHO मानकों के अनुसार 24 महीने (731 दिन) से छोटे बच्चे की लंबाई इन्फैंटोमीटर पर लिटाकर (Recumbent Length) मापी जाती है। 24 महीने या उससे बड़े बच्चे की ऊंचाई स्टैडियोमीटर पर खड़ा करके (Standing Height) मापी जाती है।",
-    "source": "WHO Training Course on Child Growth Assessment — Module B: Measuring a Child's Growth"
+    "source": "WHO Training Course on Child Growth Assessment — Module B: Measuring a Child's Growth",
+    "content_en": "Measure recumbent length on an infantometer before 24 months (731 days). At 24 months and above, measure standing height with a stadiometer."
   },
   {
     "chunk_id": "KB_09_WHO_0_7_ADJUSTMENT",
@@ -69,7 +79,8 @@
     "age_band": "ALL",
     "title_hi": "लंबाई और ऊंचाई के बीच 0.7 सेमी का समायोजन",
     "content_hi": "लिटाकर ली गई लंबाई खड़े होकर ली गई ऊंचाई से लगभग 0.7 सेमी अधिक होती है। यदि 24 महीने से छोटे बच्चे को गलती से खड़ा करके मापा जाए तो 0.7 सेमी जोड़ें; और यदि 24 महीने से बड़े बच्चे को लिटाकर मापा जाए तो 0.7 सेमी घटाएँ।",
-    "source": "WHO Child Growth Standards 2006 / WHO Training Course on Child Growth Assessment"
+    "source": "WHO Child Growth Standards 2006 / WHO Training Course on Child Growth Assessment",
+    "content_en": "Recumbent length is about 0.7 cm greater than standing height. If a child under 24 months was measured standing, add 0.7 cm. If an older child was measured lying down, subtract 0.7 cm."
   },
   {
     "chunk_id": "KB_10_WHO_MUAC_AGE",
@@ -77,7 +88,8 @@
     "age_band": "6_59M",
     "title_hi": "MUAC मापने की उम्र और सही तरीका",
     "content_hi": "बांह की मध्य गोलाई (MUAC) केवल 6 महीने (180 दिन) या उससे बड़े बच्चों में ही मापी जाती है। इसे हमेशा बाईं बांह के कंधे और कोहनी के ठीक बीच के बिंदु पर मापा जाता है; टेप न तो ज्यादा कसा हो और न ही ढीला।",
-    "source": "WHO Child Growth Standards 2009 & MoHFW Protocol for Management of Malnutrition"
+    "source": "WHO Child Growth Standards 2009 & MoHFW Protocol for Management of Malnutrition",
+    "content_en": "The guidebook measures MUAC from 6 months (180 days). Place the tape midway between the shoulder and elbow on the left arm, without pulling it too tight or leaving it loose."
   },
   {
     "chunk_id": "KB_11_WHO_OEDEMA_CHECK",
@@ -85,7 +97,10 @@
     "age_band": "ALL",
     "title_hi": "दोनों पैरों में सूजन (Bilateral Pitting Oedema) की जांच",
     "content_hi": "दोनों पैरों के ऊपरी हिस्से पर अंगूठे से 3 सेकंड तक हल्का दबाव डालें। यदि अंगूठा हटाने के बाद दोनों पैरों में गड्ढा बना रहे, तो यह द्विपक्षीय पिटिंग ओडीमा है। सूजन होने पर WHZ या MUAC चाहे जो भी हो, बच्चे को तुरंत SAM (RED) मानकर रेफर करें।",
-    "source": "WHO Training Course on Child Growth Assessment — Module B"
+    "source": "WHO Training Course on Child Growth Assessment — Module B",
+    "content_en": "Press gently on the tops of both feet for 3 seconds and check whether an indentation remains on both sides. The guidebook calls for immediate referral for bilateral pitting oedema regardless of WHZ or MUAC.",
+    "referral_hi": "दोनों पैरों में पिटिंग सूजन होने पर बच्चे को तुरंत रेफर करें।",
+    "referral_en": "The guidebook calls for immediate referral when both feet have pitting oedema."
   },
   {
     "chunk_id": "KB_12_WHO_VELOCITY_FLATLINE",
@@ -93,7 +108,8 @@
     "age_band": "0_24M",
     "title_hi": "वजन वृद्धि वेग (Weight Velocity) और फ्लैटलाइन चेतावनी",
     "content_hi": "24 महीने से छोटे बच्चों में लगातार दो मासिक माप में वजन न बढ़ना या WHO 2-माह के न्यूनतम वजन वेग (-2 SD) से कम बढ़ोतरी होना वृद्धि ठहराव (Growth Faltering / Flatline) का प्रारंभिक संकेत है।",
-    "source": "WHO Child Growth Standards: Growth Velocity Based on Weight 2009"
+    "source": "WHO Child Growth Standards: Growth Velocity Based on Weight 2009",
+    "content_en": "For children under 24 months, the guidebook flags no weight gain between consecutive monthly measurements or gain below the WHO two-month weight velocity of −2 SD as early growth faltering."
   },
   {
     "chunk_id": "KB_13_ICDS_THR_NORMS",
@@ -101,7 +117,8 @@
     "age_band": "6_36M",
     "title_hi": "ICDS टेक-होम राशन (THR) पात्रता और नियम",
     "content_hi": "पोषण 2.0 के अंतर्गत 6 महीने से 3 वर्ष तक के सामान्य बच्चों को प्रति माह टेक-होम राशन (500 कैलोरी, 12–15 ग्राम प्रोटीन प्रतिदिन के समतुल्य) और गंभीर कुपोषित (SAM) बच्चों को अतिरिक्त 800 कैलोरी व 20–25 ग्राम प्रोटीन प्रतिदिन का विशेष राशन मिलता है।",
-    "source": "Mission Saksham Anganwadi and Poshan 2.0 Scheme Guidelines, MoWCD"
+    "source": "Mission Saksham Anganwadi and Poshan 2.0 Scheme Guidelines, MoWCD",
+    "content_en": "The guidebook describes monthly take-home rations from 6 months to 3 years, equivalent to 500 calories and 12–15 grams of protein daily. It lists a special ration for SAM of 800 calories and 20–25 grams of protein daily."
   },
   {
     "chunk_id": "KB_14_ICDS_HCM_NORMS",
@@ -109,7 +126,8 @@
     "age_band": "36_72M",
     "title_hi": "आंगनवाड़ी केंद्र पर गर्म पका भोजन (HCM) मानदंड",
     "content_hi": "3 से 6 वर्ष के सभी बच्चों को आंगनवाड़ी केंद्र पर प्रतिदिन सुबह का नाश्ता और ताजा गर्म पका भोजन (HCM) दिया जाता है। लगातार 5 दिन की अनुपस्थिति पर आंगनवाड़ी कार्यकर्ता को गृह भेंट कर कारण की जांच करनी चाहिए।",
-    "source": "Mission Saksham Anganwadi and Poshan 2.0 Scheme Guidelines, MoWCD"
+    "source": "Mission Saksham Anganwadi and Poshan 2.0 Scheme Guidelines, MoWCD",
+    "content_en": "The centre provides a morning snack and a freshly cooked hot meal daily for children aged 3–6 years. The guidebook calls for a home visit after five consecutive days of absence."
   },
   {
     "chunk_id": "KB_15_IYCF_EBF",
@@ -126,7 +144,8 @@
     "age_band": "6_24M",
     "title_hi": "6 माह से ऊपरी आहार की आवृत्ति और गाढ़ापन",
     "content_hi": "6–8 महीने में दिन में 2–3 बार आधी कटोरी गाढ़ा मसला आहार, 9–11 महीने में 3–4 बार आधी कटोरी, और 12–23 महीने में 3–4 बार पूरी कटोरी (250 मिली) आहार व 1–2 पौष्टिक नाश्ते देने चाहिए।",
-    "source": "National Guidelines on Infant and Young Child Feeding (IYCF), MoHFW"
+    "source": "National Guidelines on Infant and Young Child Feeding (IYCF), MoHFW",
+    "content_en": "The guidebook lists half a bowl of thick mashed food 2–3 times daily at 6–8 months, and half a bowl 3–4 times daily at 9–11 months. At 12–23 months it lists a full 250 ml bowl 3–4 times daily and 1–2 nutritious snacks."
   },
   {
     "chunk_id": "KB_17_DIARRHOEA_ORS_ZINC",
@@ -134,7 +153,10 @@
     "age_band": "ALL",
     "title_hi": "दस्त प्रबंधन: ORS और 14 दिन जिंक",
     "content_hi": "दस्त होने पर कम ऑस्मोलैरिटी ORS घोल के साथ 2–6 माह के शिशु को 10 मिलीग्राम और 6 माह से बड़े बच्चे को 20 मिलीग्राम जिंक की गोली लगातार 14 दिनों तक दी जाती है। साथ में स्तनपान व भोजन जारी रखना अनिवार्य है।",
-    "source": "MoHFW Operational Guidelines on Childhood Diarrhoea Management"
+    "source": "MoHFW Operational Guidelines on Childhood Diarrhoea Management",
+    "content_en": "The guidebook describes low-osmolarity ORS and zinc for childhood diarrhoea. Continue breastfeeding and feeding during the illness.",
+    "summary_hi": "गाइडबुक बच्चों में दस्त के लिए कम ऑस्मोलैरिटी वाले ORS और जिंक का वर्णन करती है। स्तनपान और भोजन जारी रखें।",
+    "summary_en": "The guidebook describes low-osmolarity ORS and zinc for childhood diarrhoea. Continue breastfeeding and feeding during the illness."
   },
   {
     "chunk_id": "KB_18_UIP_BIRTH_DOSE",
@@ -142,7 +164,8 @@
     "age_band": "0_6M",
     "title_hi": "जन्म के समय लगने वाले टीके (Birth Dose)",
     "content_hi": "जन्म के तुरंत बाद (या 14 दिनों के भीतर) BCG, OPV-0 और Hepatitis-B (Birth Dose) टीके लगाए जाते हैं। Hepatitis-B जन्म के 24 घंटे के भीतर और OPV-0 पहले 15 दिनों में देना आवश्यक है।",
-    "source": "National Immunization Schedule (NIS), Universal Immunization Programme (UIP), MoHFW"
+    "source": "National Immunization Schedule (NIS), Universal Immunization Programme (UIP), MoHFW",
+    "content_en": "The guidebook lists BCG, OPV-0 and hepatitis B birth doses. It specifies hepatitis B within 24 hours of birth and OPV-0 within the first 15 days."
   },
   {
     "chunk_id": "KB_19_UIP_PRIMARY_SERIES",
@@ -150,7 +173,8 @@
     "age_band": "0_6M",
     "title_hi": "6, 10 और 14 सप्ताह के प्राथमिक टीके",
     "content_hi": "6, 10 और 14 सप्ताह पर बच्चे को OPV (1,2,3), पेंटावैलेंट (1,2,3) और रोटावायरस (1,2,3) के टीके लगते हैं। 6 और 14 सप्ताह पर fIPV (1,2) तथा PCV (1,2) भी दिए जाते हैं।",
-    "source": "National Immunization Schedule (NIS), Universal Immunization Programme (UIP), MoHFW"
+    "source": "National Immunization Schedule (NIS), Universal Immunization Programme (UIP), MoHFW",
+    "content_en": "The guidebook lists OPV, pentavalent and rotavirus doses at 6, 10 and 14 weeks. It also lists fIPV and PCV at 6 and 14 weeks."
   },
   {
     "chunk_id": "KB_20_UIP_UP_JE",
@@ -158,7 +182,8 @@
     "age_band": "9_24M",
     "title_hi": "9–12 माह व 16–24 माह: खसरा-रूबेला (MR) और जापानी इंसेफेलाइटिस (JE)",
     "content_hi": "उत्तर प्रदेश के स्थानिक जिलों में 9–12 महीने पर MR-1, fIPV-3, PCV-Booster के साथ JE-1 और 16–24 महीने पर MR-2, DPT Booster-1, OPV Booster के साथ JE-2 का टीका लगाना अनिवार्य है।",
-    "source": "National Immunization Schedule (NIS), Universal Immunization Programme (UIP), MoHFW"
+    "source": "National Immunization Schedule (NIS), Universal Immunization Programme (UIP), MoHFW",
+    "content_en": "In endemic Uttar Pradesh districts, the guidebook lists JE-1 at 9–12 months with MR-1, fIPV-3 and the PCV booster. It lists JE-2 at 16–24 months with MR-2 and the first DPT and OPV boosters."
   },
   {
     "chunk_id": "KB_21_DATA_QUALITY_GUARDIAN",
@@ -166,6 +191,7 @@
     "age_band": "ALL",
     "title_hi": "वजन और लंबाई माप में त्रुटि जांच (Data Quality)",
     "content_hi": "पिछले माप की तुलना में बच्चे की लंबाई कभी कम नहीं हो सकती (Shrinking Height)। साथ ही दशमलव की गलती (जैसे 7.5 किलो की जगह 75.0 किलो) होने पर तुरंत दोबारा माप लेकर सत्यापित करें।",
-    "source": "WHO Training Course on Child Growth Assessment & Poshan Tracker Data Quality Norms"
+    "source": "WHO Training Course on Child Growth Assessment & Poshan Tracker Data Quality Norms",
+    "content_en": "Recheck readings when recorded height decreases or a decimal looks wrong. The guidebook gives 75.0 kg entered in place of 7.5 kg as an example of a decimal error."
   }
 ]
