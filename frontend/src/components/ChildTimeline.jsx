@@ -1,3 +1,4 @@
+import { canPrepareChildReferral, referralContext } from "../lib/referrals.js";
 import { useMemo, useState } from "react";
 import { NextVisit } from "./FieldFollowups.jsx";
 import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, FileText, MapPin, Pencil, SlidersHorizontal, Trash2 } from "lucide-react";
@@ -62,6 +63,7 @@ export default function ChildTimeline({
 }) {
   const { lang, tr, pickName } = useLang();
   const vaccinesEnabled = isVaccinesEnabled();
+  const referral = referralContext(risk);
   const [detailTab, setDetailTab] = useState("HISTORY");
   const [visitBadge, setVisitBadge] = useState("");
   const [loggingVisit, setLoggingVisit] = useState(false);
@@ -253,15 +255,15 @@ export default function ChildTimeline({
                 {tr("कार्रवाई की स्थिति देखें", "View Action Status")}
               </button>
             )}
-            {(risk.tier === "RED" || risk.action?.requires_referral) && onOpenReferral && (
+            {canPrepareChildReferral(child) && onOpenReferral && (
               <button
                 type="button"
                 className="text-link-btn"
-                style={{ display: "inline-flex", alignItems: "center", gap: "4px", color: "var(--tier-red)" }}
+                style={{ display: "inline-flex", alignItems: "center", gap: "4px", color: referral.tier === "RED" ? "var(--tier-red)" : undefined }}
                 onClick={() => onOpenReferral(child.child_id)}
               >
                 <FileText size={15} aria-hidden="true" />
-                <span>{tr("NRC रेफरल पर्ची", "NRC Referral Slip")}</span>
+                <span>{tr(referral.title_hi, referral.title_en)}</span>
               </button>
             )}
           </div>

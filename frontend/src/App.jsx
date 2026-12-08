@@ -362,6 +362,7 @@ function AppInner() {
 
       const [
         wards,
+        facilities,
         households,
         children,
         measurements,
@@ -380,6 +381,7 @@ function AppInner() {
         maternalRows,
       ] = await Promise.all([
         db.ward.toArray(),
+        db.facility.toArray(),
         db.households.toArray(),
         db.children.toArray(),
         db.measurements.toArray(),
@@ -411,6 +413,7 @@ function AppInner() {
 
       const nextSnapshot = {
         wards,
+        facilities,
         households,
         children,
         measurements,
@@ -1172,10 +1175,11 @@ function AppInner() {
         <ReferralSlip
           child={selectedDetail.child}
           household={selectedDetail.household}
-          wardInfo={wardInfo}
+          wardInfo={rawSnapshot?.wards.find((ward) => ward.ward_id === selectedDetail.child.ward_id)}
+          facilities={rawSnapshot?.facilities}
           risk={selectedDetail.risk}
           referrals={selectedDetail.referrals}
-          readOnly={isReplayActive}
+          readOnly={isReplayActive || selectedDetail.child.status === "MIGRATED_OUT"}
           backLabel={(() => {
             const o = getOriginLabel(
               navStack[navStack.length - 1] || {
@@ -1233,6 +1237,7 @@ function AppInner() {
           evaluatedChildren={evaluatedChildren}
           detailsMap={detailsMap}
           referrals={sectorMeta.referrals}
+          facilities={rawSnapshot?.facilities}
           thrStock={sectorMeta.thrStock}
           users={sectorMeta.users}
           session={session}

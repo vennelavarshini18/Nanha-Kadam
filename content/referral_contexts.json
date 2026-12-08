@@ -1,0 +1,52 @@
+{
+  "NRC_ASSESSMENT": {
+    "type": "NRC",
+    "tier": "RED",
+    "title_hi": "NRC रेफरल पर्ची",
+    "title_en": "NRC Referral Slip",
+    "reason_hi": "गंभीर कुपोषण के संकेतों का आकलन",
+    "reason_en": "Assessment of severe acute malnutrition signs",
+    "step_hi": "परिवार और आशा कार्यकर्ता से NRC में आकलन की व्यवस्था के लिए संपर्क करें।",
+    "step_en": "Coordinate with the family and ASHA worker to arrange an NRC assessment."
+  },
+  "URGENT_ASSESSMENT": {
+    "type": "PHC",
+    "tier": "RED",
+    "title_hi": "तत्काल स्वास्थ्य रेफरल पर्ची",
+    "title_en": "Urgent Health Referral Slip",
+    "reason_hi": "तत्काल स्वास्थ्य आकलन की आवश्यकता",
+    "reason_en": "Urgent health assessment requested",
+    "step_hi": "आज ही ANM या PHC से स्वास्थ्य आकलन के लिए संपर्क करें।",
+    "step_en": "Arrange a same-day assessment with the ANM or PHC."
+  },
+  "IMMUNISATION_REVIEW": {
+    "type": "PHC",
+    "tier": "YELLOW",
+    "title_hi": "टीकाकरण फॉलो-अप पर्ची",
+    "title_en": "Immunisation Follow-up Slip",
+    "reason_hi": "निर्धारित टीका बाकी है",
+    "reason_en": "A scheduled immunisation is overdue",
+    "step_hi": "टीकाकरण कार्ड लेकर ANM या PHC से बाकी खुराक की समीक्षा कराएँ।",
+    "step_en": "Bring the immunisation card to the ANM or PHC to review the outstanding dose."
+  },
+  "GROWTH_REVIEW": {
+    "type": "PHC",
+    "tier": "YELLOW",
+    "title_hi": "वृद्धि समीक्षा रेफरल पर्ची",
+    "title_en": "Growth Review Referral Slip",
+    "reason_hi": "वृद्धि या पोषण की समीक्षा",
+    "reason_en": "Growth or nutrition review requested",
+    "step_hi": "माप का रिकॉर्ड लेकर ANM या PHC में वृद्धि की समीक्षा कराएँ।",
+    "step_en": "Bring the measurement record to the ANM or PHC for a growth review."
+  },
+  "ROUTINE_REVIEW": {
+    "type": "PHC",
+    "tier": "GREEN",
+    "title_hi": "नियमित स्वास्थ्य समीक्षा पर्ची",
+    "title_en": "Routine Health Review Slip",
+    "reason_hi": "कार्यकर्ता द्वारा नियमित स्वास्थ्य समीक्षा का अनुरोध",
+    "reason_en": "Routine health review requested by the worker",
+    "step_hi": "परिवार की ज़रूरत के अनुसार ANM या PHC से नियमित समीक्षा का समय लें।",
+    "step_en": "Arrange a routine ANM or PHC review when the family or worker requests one."
+  }
+}

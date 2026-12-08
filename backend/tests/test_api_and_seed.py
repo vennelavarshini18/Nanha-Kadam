@@ -560,3 +560,46 @@ def test_rag_grounded_guidelines(test_client_and_session) -> None:
     )
     assert r_eval.status_code == 200, r_eval.text
     assert len(r_eval.json()["citations"]) >= 1
+
+
+def test_all_ward_referral_contexts_sync_and_print(test_client_and_session):
+    client, _ = test_client_and_session
+    supervisor = {"Authorization": f"Bearer {_login(client, 'usr_sup_01')}"}
+    initial_nrc_count = client.get("/api/v1/supervisor/summary", headers=supervisor).json()["unconfirmed_nrc_count"]
+    cases = [
+        ("ROUTINE_REVIEW", "fac_phc_01"),
+        ("GROWTH_REVIEW", "fac_phc_01"),
+        ("IMMUNISATION_REVIEW", "fac_phc_01"),
+        ("URGENT_ASSESSMENT", "fac_phc_01"),
+        ("NRC_ASSESSMENT", "fac_nrc_01"),
+    ]
+    for number in range(1, 6):
+        ward = f"ward_{number}"
+        headers = {"Authorization": f"Bearer {_login(client, f'usr_aww_{number}')}"}
+        child_id = client.get("/api/v1/children", headers=headers).json()[0]["child_id"]
+        for criterion, facility in cases:
+            ref_id = f"ref_zone_{number}_{criterion.lower()}"
+            record = {
+                "table": "referrals",
+                "client_uuid": str(uuid.uuid4()),
+                "updated_at": "2026-10-16T10:00:00Z",
+                "payload": {
+                    "ref_id": ref_id, "child_id": child_id, "ward_id": ward, "facility_id": facility,
+                    "created": "2026-10-16T10:00:00Z", "criteria": criterion,
+                    "status": "SENT", "sent_confirmed": True,
+                },
+            }
+            push = client.post("/api/v1/sync/push", headers=headers, json={"device_id": "pwa-referral", "records": [record]})
+            assert push.status_code == 200 and push.json()["accepted"] == 1, push.text
+            slip = client.get(f"/api/v1/referral/{ref_id}/slip", headers=headers)
+            assert slip.status_code == 200, slip.text
+            assert ("NRC" in slip.text) == (facility == "fac_nrc_01")
+            if facility == "fac_phc_01":
+                route = f"/api/v1/referral/{ref_id}/status"
+                assert client.patch(route, headers=supervisor, json={"status": "ADMITTED"}).status_code == 422
+                result = client.patch(route, headers=supervisor, json={"status": "COMPLETED"})
+                assert result.status_code == 200 and result.json()["status"] == "COMPLETED", result.text
+        other = {"Authorization": f"Bearer {_login(client, f'usr_aww_{number % 5 + 1}')}"}
+        assert client.get(f"/api/v1/referral/{ref_id}/slip", headers=other).status_code == 403
+    summary = client.get("/api/v1/supervisor/summary", headers=supervisor).json()
+    assert summary["unconfirmed_nrc_count"] == initial_nrc_count + 5

@@ -127,6 +127,8 @@ class ReferralRead(BaseModel):
 
     ref_id: str
     child_id: str
+    ward_id: Optional[str] = None
+    facility_id: Optional[str] = None
     created: datetime
     criteria: str
     status: ReferralStatus

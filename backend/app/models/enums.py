@@ -99,6 +99,7 @@ class ReferralStatus(str, Enum):
     SENT = "SENT"
     ADMITTED = "ADMITTED"
     DISCHARGED = "DISCHARGED"
+    COMPLETED = "COMPLETED"
 
 
 class TrainingStatus(str, Enum):
