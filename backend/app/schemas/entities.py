@@ -10,11 +10,27 @@ class LoginRequest(BaseModel):
     pin: str = Field(..., min_length=4, max_length=16)
 
 
-class LoginResponse(BaseModel):
+class OfflineAccess(BaseModel):
+    grant: str
+    public_key: dict[str, str]
+
+
+class AuthSession(BaseModel):
+    user_id: str
+    role: Role
+    ward_id: Optional[str] = None
+    demo_mode: bool
+    offline_access: OfflineAccess
+
+
+class LoginResponse(AuthSession):
     access_token: str
     token_type: str = "bearer"
-    role: Role
-    ward_id:Optional[str] = None
+
+
+class PinChangeRequest(BaseModel):
+    current_pin: str = Field(..., min_length=4, max_length=16)
+    new_pin: str = Field(..., pattern=r"^[0-9]{4,6}$")
 
 
 class ChildCreate(BaseModel):

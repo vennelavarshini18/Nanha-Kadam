@@ -35,7 +35,8 @@ import {
   filterSectorDataByAsof,
   REPLAY_FRAME_COUNT,
 } from "./lib/replay.js";
-import { syncNow } from "./lib/syncClient.js";
+import { importOfflineAccess, verifyOfflineAccess } from "./lib/offlineAccess.js";
+import { restoreAuthenticatedSession, restoreOfflineSession, saveSessionForCachedAccount, syncNow } from "./lib/syncClient.js";
 
 function readStorage(key, fallback) {
   try {
@@ -112,6 +113,7 @@ function AppInner() {
   const [lastSyncAt, setLastSyncAt] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState("");
+  const [syncAuthRequired, setSyncAuthRequired] = useState(false);
   const [wardInfo, setWardInfo] = useState(null);
   const [evaluatedChildren, setEvaluatedChildren] = useState([]);
   const [maternalBeneficiaries, setMaternalBeneficiaries] = useState([]);
@@ -124,6 +126,7 @@ function AppInner() {
   const [replayWeekIdx, setReplayWeekIdx] = useState(null);
   const [replayServerFrames, setReplayServerFrames] = useState(null);
   const lastFetchedReplayKeyRef = useRef("");
+  const sessionGenerationRef = useRef(0);
   const [showOverview, setShowOverview] = useState(false);
   const [showCredentialLogin, setShowCredentialLogin] = useState(false);
   const [view, setView] = useState({ screen: "HOME", childId: null, womanId: null, motherId: null });
@@ -168,9 +171,10 @@ function AppInner() {
     writeStorage("nk_high_contrast", highContrast ? "1" : "0");
   }, [highContrast]);
 
-  const replayEnabled = isFeatureEnabled("replay", true) && demoMode;
+  const demoReplay = Boolean(session?.demoMode && demoMode);
+  const replayEnabled = isFeatureEnabled("replay", true) && demoReplay;
   const today = indiaDate();
-  const realAsof = demoMode ? demoAsof : today;
+  const realAsof = demoReplay ? demoAsof : today;
   const replayDates = useMemo(
     () => buildReplayDates(realAsof, REPLAY_FRAME_COUNT),
     [realAsof],
@@ -462,22 +466,36 @@ function AppInner() {
     );
   }
 
-  async function clearSessionAndReplay({ showLogin = false } = {}) {
-    try {
-      window.localStorage.removeItem("nk_token");
-      window.localStorage.removeItem("nk_user_id");
-    } catch {
-      // Ignore storage errors
-    }
-    await db.meta.bulkDelete(["active_scope", "active_ward_id", "active_user_id", "auth_token"]);
+  const clearSessionAndReplay = useCallback(async ({ showLogin = false, preserveCacheOwner = false } = {}) => {
+    sessionGenerationRef.current += 1;
     lastFetchedReplayKeyRef.current = "";
     setReplayWeekIdx(null);
     setReplayServerFrames(null);
     setSession(null);
+    setRawSnapshot(null);
+    setEvaluatedChildren([]);
+    setDetailsMap({});
+    setMaternalBeneficiaries([]);
+    setWardInfo(null);
+    setSectorMeta({ referrals: [], thrStock: [], users: [] });
     setShowCredentialLogin(showLogin);
     setShowOverview(false);
+    setSettingsOpen(false);
+    setSyncPanelOpen(false);
+    setSyncAuthRequired(false);
     setView({ screen: "HOME", childId: null });
-  }
+    const keys = ["auth_token", "offline_access"];
+    if (!preserveCacheOwner) keys.push("active_scope", "active_ward_id", "active_user_id", "active_demo_mode");
+    await db.meta.bulkDelete(keys);
+  }, []);
+
+  useEffect(() => {
+    if (!session?.offlineUntil) return undefined;
+    const timeout = setTimeout(() => {
+      clearSessionAndReplay({ showLogin: true, preserveCacheOwner: true });
+    }, Math.max(0, session.offlineUntil - Date.now()));
+    return () => clearTimeout(timeout);
+  }, [session?.offlineUntil, clearSessionAndReplay]);
 
   function handleToggleReplay() {
     if (!replayEnabled || !session) return;
@@ -493,35 +511,59 @@ function AppInner() {
     }
   }
 
-  useEffect(() => {
-    (async () => {
-      try {
-        await ensureDbReady();
-        const scope = (await db.meta.get("active_scope"))?.value;
-        const wardId = (await db.meta.get("active_ward_id"))?.value || null;
-        const userId = (await db.meta.get("active_user_id"))?.value || null;
-        const count = await db.children.count();
-        if (scope && count > 0) {
-          const restored = {
-            scope,
-            wardId: scope === "AWW" ? wardId || "ward_3" : null,
-            userId: userId || undefined,
-          };
-          setSession(restored);
-          await refreshFromDb(restored);
-          if (navigator.onLine) {
-            const result = await syncNow(restored);
-            setSyncMessage(result.message || "");
-            await refreshFromDb(restored);
-          }
-        }
-      } catch (err) {
-        console.error("Startup DB check failed:", err);
-      } finally {
-        setLoading(false);
+  const applySyncResult = useCallback(async (result, activeSession) => {
+    setSyncMessage(result.message || "");
+    if (result.authRequired) {
+      if (result.accessRevoked || !activeSession.offlineUntil || activeSession.offlineUntil <= Date.now()) {
+        await clearSessionAndReplay({ showLogin: true, preserveCacheOwner: true });
+        return false;
       }
-    })();
-  }, [refreshFromDb]);
+      setSyncAuthRequired(true);
+    } else if (result.ok) {
+      setSyncAuthRequired(false);
+    }
+    return true;
+  }, [clearSessionAndReplay]);
+
+  const resumeSession = useCallback(async () => {
+    const generation = sessionGenerationRef.current;
+    const offlineSession = await restoreOfflineSession();
+    if (generation !== sessionGenerationRef.current) return;
+    if (offlineSession) {
+      await refreshFromDb(offlineSession);
+      if (generation !== sessionGenerationRef.current) return;
+      setSession(offlineSession);
+      setShowCredentialLogin(false);
+      setLoading(false);
+    }
+    if (!navigator.onLine) return;
+
+    const restored = await restoreAuthenticatedSession();
+    if (generation !== sessionGenerationRef.current) return;
+    if (!restored) {
+      if (offlineSession) await clearSessionAndReplay({ showLogin: true, preserveCacheOwner: true });
+      return;
+    }
+    const result = await syncNow(restored);
+    if (generation !== sessionGenerationRef.current) return;
+    if (!await applySyncResult(result, restored)) return;
+    await refreshFromDb(restored);
+    if (generation !== sessionGenerationRef.current) return;
+    setSession(restored);
+    setShowCredentialLogin(false);
+  }, [applySyncResult, clearSessionAndReplay, refreshFromDb]);
+
+  useEffect(() => {
+    try {
+      for (const key of ["nk_local_pins", "nk_token", "nk_user_id"]) window.localStorage.removeItem(key);
+    } catch {
+      // The browser can disable storage access.
+    }
+    ensureDbReady()
+      .then(resumeSession)
+      .catch((err) => console.error("Could not restore the session:", err))
+      .finally(() => setLoading(false));
+  }, [resumeSession]);
 
   const handleSyncNow = useCallback(async () => {
     if (!session || isReplayActive) return;
@@ -529,12 +571,12 @@ function AppInner() {
     setSyncMessage("");
     try {
       const result = await syncNow(session);
-      setSyncMessage(result.message || "");
+      if (!await applySyncResult(result, session)) return;
       await refreshFromDb(session);
     } finally {
       setSyncing(false);
     }
-  }, [session, isReplayActive, refreshFromDb]);
+  }, [session, isReplayActive, refreshFromDb, applySyncResult]);
 
   const refreshAndSync = useCallback(
     async (targetSession = session, { skipSync = false } = {}) => {
@@ -544,14 +586,14 @@ function AppInner() {
         setSyncing(true);
         try {
           const result = await syncNow(targetSession);
-          setSyncMessage(result.message || "");
+          if (!await applySyncResult(result, targetSession)) return;
           await refreshFromDb(targetSession);
         } finally {
           setSyncing(false);
         }
       }
     },
-    [session, isReplayActive, refreshFromDb],
+    [session, isReplayActive, refreshFromDb, applySyncResult],
   );
 
   useEffect(() => {
@@ -559,6 +601,8 @@ function AppInner() {
       setIsOnline(true);
       if (session) {
         handleSyncNow();
+      } else {
+        resumeSession().catch((err) => console.error("Could not restore the session:", err));
       }
     };
     const onOffline = () => setIsOnline(false);
@@ -568,42 +612,42 @@ function AppInner() {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, [session, handleSyncNow]);
+  }, [session, handleSyncNow, resumeSession]);
 
-  async function handleLogin({ scope, wardId, userId, token }) {
+  async function handleLogin({ token, offlineAccess: serverAccess, ...profile }) {
+    sessionGenerationRef.current += 1;
     setLoading(true);
     setSyncMessage("");
     try {
-      await loadSeedBundle({ scope, wardId, userId });
-      if (userId) {
-        await db.meta.put({ key: "active_user_id", value: userId });
+      const offlineAccess = await importOfflineAccess(serverAccess);
+      const claims = await verifyOfflineAccess(offlineAccess);
+      const nextSession = { ...profile, offlineUntil: claims ? claims.exp * 1000 : null };
+      if (!await saveSessionForCachedAccount(nextSession, token, offlineAccess)) {
+        await loadSeedBundle({ ...nextSession, token, offlineAccess });
       }
-      if (token && userId) {
-        await db.meta.put({ key: "auth_token", value: { userId, token } });
-      }
-      const nextSession = { scope, wardId, userId };
-      setSession(nextSession);
-      setView({ screen: "HOME", childId: null });
-      await refreshFromDb(nextSession);
+      setSyncAuthRequired(false);
       if (navigator.onLine) {
         const result = await syncNow(nextSession);
+        if (result.authRequired) throw new Error("Sign-in session was rejected");
         setSyncMessage(result.message || "");
-        await refreshFromDb(nextSession);
       }
-    } catch (err) {
-      console.error("Login seed load failed:", err);
+      await refreshFromDb(nextSession);
+      setSession(nextSession);
+      setShowCredentialLogin(false);
+      setView({ screen: "HOME", childId: null });
     } finally {
       setLoading(false);
     }
   }
 
   async function handleDemoReset() {
-    if (!session || isReplayActive) return;
+    if (!session?.demoMode || isReplayActive) return;
     setLoading(true);
     try {
       lastFetchedReplayKeyRef.current = "";
       setReplayWeekIdx(null);
-      await resetDemoData(session);
+      const [auth, offline] = await db.meta.bulkGet(["auth_token", "offline_access"]);
+      await resetDemoData({ ...session, token: auth?.value?.token, offlineAccess: offline?.value });
       setView({ screen: "HOME", childId: null });
       await refreshFromDb(session);
     } catch (err) {
@@ -627,9 +671,11 @@ function AppInner() {
   const statusDotClass = !isOnline ? "dot-offline" : pendingSyncCount > 0 ? "dot-pending" : "dot-safe";
   const statusText = !isOnline
     ? t("statusOffline")
-    : pendingSyncCount > 0
-      ? `${pendingSyncCount} ${t("statusPending")}`
-      : t("statusSafe");
+    : syncAuthRequired
+      ? tr("सिंक के लिए लॉगिन करें", "Sign in to sync")
+      : pendingSyncCount > 0
+        ? `${pendingSyncCount} ${t("statusPending")}`
+        : t("statusSafe");
 
   const isLandingScreen = !session && !showCredentialLogin && !showOverview;
   const shellClass = isLandingScreen
@@ -877,7 +923,7 @@ function AppInner() {
       )}
 
       <RouteErrorBoundary onBackToLogin={() => clearSessionAndReplay({ showLogin: true })}>
-        {!session ? (
+        {!session || showCredentialLogin ? (
         showOverview ? (
           <GrowingChildOverview onClose={() => setShowOverview(false)} />
         ) : showCredentialLogin ? (
@@ -887,15 +933,13 @@ function AppInner() {
               className="secondary-btn nk-login-back"
               onClick={() => setShowCredentialLogin(false)}
             >
-              {tr("← वापस मुख्य पृष्ठ पर", "← Back to Home")}
+              {session ? tr("← रिकॉर्ड पर वापस जाएँ", "← Back to records") : tr("← वापस मुख्य पृष्ठ पर", "← Back to Home")}
             </button>
             <LoginView
-              onLogin={(creds) => {
-                setShowCredentialLogin(false);
-                return handleLogin(creds);
-              }}
+              onLogin={handleLogin}
               loading={loading}
-              onOpenOverview={() => setShowOverview(true)}
+              account={session}
+              onOpenOverview={session ? null : () => setShowOverview(true)}
             />
           </div>
         ) : (
@@ -1203,32 +1247,37 @@ function AppInner() {
         lastSyncAt={lastSyncAt}
         syncing={syncing}
         syncMessage={syncMessage}
+        authRequired={syncAuthRequired}
+        onSignIn={() => {
+          setSyncPanelOpen(false);
+          setShowCredentialLogin(true);
+        }}
         onRetrySync={handleSyncNow}
         onClose={() => setSyncPanelOpen(false)}
       />
 
-      <SettingsSheet
+      {settingsOpen && <SettingsSheet
         open={settingsOpen}
         textSize={textSize}
         onChangeTextSize={setTextSize}
         highContrast={highContrast}
         onToggleContrast={setHighContrast}
         hasSession={Boolean(session)}
-        userId={session?.userId}
+        session={session}
         loading={loading}
         readOnly={isReplayActive}
         demoMode={demoMode}
-        onToggleDemoMode={(nextVal) => {
+        onToggleDemoMode={session?.demoMode ? (nextVal) => {
           setDemoMode(nextVal);
           writeStorage("nk_demo_mode", nextVal ? "1" : "0");
           if (!nextVal) handleExitReplay();
-        }}
-        onDemoReset={handleDemoReset}
+        } : null}
+        onDemoReset={session?.demoMode ? handleDemoReset : null}
         onFeaturesChanged={() => refreshFromDb(session)}
         onSwitchRole={() => clearSessionAndReplay({ showLogin: true })}
         onOpenAboutAi={() => setAboutAiOpen(true)}
         onClose={() => setSettingsOpen(false)}
-      />
+      />}
 
       <AboutAiModal open={aboutAiOpen} onClose={() => setAboutAiOpen(false)} />
 

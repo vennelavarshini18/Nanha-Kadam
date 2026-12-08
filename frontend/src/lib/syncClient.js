@@ -1,5 +1,6 @@
 import { db, resolveLastWriteWins } from "../db/dexie.js";
 import { t } from "./i18n.js";
+import { importOfflineAccess, verifyOfflineAccess } from "./offlineAccess.js";
 import { parseHindiVoiceUtterance } from "./riskEngine.js";
 
 const SYNCABLE_TABLES = new Set([
@@ -27,24 +28,6 @@ export function apiUrl(path) {
   return `${API_BASE}${path}`;
 }
 
-function readLocalStorage(key, fallback = null) {
-  if (typeof window === "undefined") return fallback;
-  try {
-    return window.localStorage.getItem(key) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function removeLocalStorage(key) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(key);
-  } catch {
-    // Ignore storage errors
-  }
-}
-
 function normalizeUuid36(val) {
   if (typeof val === "string") {
     if (val.length === 36) return val;
@@ -56,57 +39,104 @@ function normalizeUuid36(val) {
 }
 
 export function resolveUserId(session) {
-  if (session?.userId) return session.userId;
-  try {
-    const stored = window.localStorage.getItem("nk_user_id");
-    if (stored) return stored;
-  } catch {
-    // Ignore storage errors
-  }
-  if (!session) return "usr_aww_3";
-  if (session.scope === "MUKHYA_SEVIKA") return "usr_sup_01";
-  const num = String(session.wardId || "ward_3").replace("ward_", "");
-  return `usr_aww_${num || "3"}`;
+  return session?.userId || null;
 }
 
-function getStoredPin(userId) {
-  try {
-    const pins = JSON.parse(window.localStorage.getItem("nk_local_pins") || "{}");
-    if (pins[userId]) return pins[userId];
-  } catch {
-    // Ignore storage errors
+export function sessionFromProfile(profile) {
+  if (!profile?.user_id || typeof profile.demo_mode !== "boolean") {
+    throw new Error("Invalid account profile");
   }
-  return "1234";
+  if (profile.role === "AWW" && profile.ward_id) {
+    return { scope: "AWW", wardId: profile.ward_id, userId: profile.user_id, demoMode: profile.demo_mode };
+  }
+  if (profile.role === "MUKHYA_SEVIKA" || profile.role === "ADMIN") {
+    return { scope: "MUKHYA_SEVIKA", wardId: null, userId: profile.user_id, demoMode: profile.demo_mode };
+  }
+  throw new Error("Invalid account role or ward");
 }
 
 export async function getAuthToken(session) {
   const userId = resolveUserId(session);
   const cached = (await db.meta.get("auth_token"))?.value;
-  if (cached && typeof cached === "object" && cached.userId === userId && cached.token) {
+  if (userId && cached?.userId === userId && cached.token) {
     return cached.token;
   }
+  throw new Error("Sign in required");
+}
 
-  const storedToken = readLocalStorage("nk_token");
-  const storedUserId = readLocalStorage("nk_user_id");
-  if (storedToken && storedUserId === userId) {
-    await db.meta.put({ key: "auth_token", value: { userId, token: storedToken } });
-    return storedToken;
-  }
-
-  const res = await fetch(apiUrl("/api/v1/auth/login"), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ user_id: userId, pin: getStoredPin(userId) }),
+async function rejectAuthToken(token, response) {
+  // API expiry ends syncing, while an explicit rejection also ends offline access.
+  const error = await response.json().catch(() => null);
+  const revoked = error?.detail !== "Session expired";
+  await db.transaction("rw", db.meta, async () => {
+    const current = (await db.meta.get("auth_token"))?.value;
+    if (current?.token !== token) return;
+    await db.meta.delete("auth_token");
+    if (revoked) await db.meta.delete("offline_access");
   });
-  if (!res.ok) {
-    throw new Error(`Auth login failed (${res.status})`);
+  return revoked;
+}
+
+async function matchesCachedAccount(session, allowMissingDemoMode = false) {
+  const [user, scope, ward, demoMode] = await db.meta.bulkGet([
+    "active_user_id", "active_scope", "active_ward_id", "active_demo_mode",
+  ]);
+  return user?.value === session.userId && scope?.value === session.scope
+    && (ward?.value || null) === session.wardId
+    && (demoMode?.value === session.demoMode || (allowMissingDemoMode && !demoMode));
+}
+
+export async function saveSessionForCachedAccount(session, token, offlineAccess) {
+  return db.transaction("rw", db.meta, async () => {
+    if (!await matchesCachedAccount(session)) return false;
+    await db.meta.bulkPut([
+      { key: "auth_token", value: { userId: session.userId, token } },
+      { key: "offline_access", value: offlineAccess },
+    ]);
+    return true;
+  });
+}
+
+export async function restoreOfflineSession() {
+  const cached = (await db.meta.get("offline_access"))?.value;
+  const claims = await verifyOfflineAccess(cached);
+  if (!claims) return null;
+  const session = sessionFromProfile(claims);
+  return db.transaction("r", db.meta, async () => {
+    const current = (await db.meta.get("offline_access"))?.value;
+    if (current?.grant !== cached.grant || !await matchesCachedAccount(session)) return null;
+    return { ...session, offlineUntil: claims.exp * 1000 };
+  });
+}
+
+export async function restoreAuthenticatedSession() {
+  const cached = (await db.meta.get("auth_token"))?.value;
+  if (!navigator.onLine || !cached?.token) return restoreOfflineSession();
+  let response;
+  try {
+    response = await fetch(apiUrl("/api/v1/auth/session"), {
+      headers: { Authorization: `Bearer ${cached.token}` },
+      cache: "no-store",
+    });
+  } catch {
+    return restoreOfflineSession();
   }
-  const data = await res.json();
-  if (data?.access_token) {
-    await db.meta.put({ key: "auth_token", value: { userId, token: data.access_token } });
-    return data.access_token;
-  }
-  throw new Error("Missing access_token");
+  if (response.status === 401 && await rejectAuthToken(cached.token, response)) return null;
+  if (!response.ok) return restoreOfflineSession();
+  const profile = await response.json();
+  const session = sessionFromProfile(profile);
+  const offlineAccess = await importOfflineAccess(profile.offline_access);
+  const claims = await verifyOfflineAccess(offlineAccess);
+  return db.transaction("rw", db.meta, async () => {
+    const current = (await db.meta.get("auth_token"))?.value;
+    if (current?.token !== cached.token || current.userId !== session.userId
+      || !await matchesCachedAccount(session, true)) return null;
+    await db.meta.bulkPut([
+      { key: "active_demo_mode", value: session.demoMode },
+      { key: "offline_access", value: offlineAccess },
+    ]);
+    return { ...session, offlineUntil: claims ? claims.exp * 1000 : null };
+  });
 }
 
 async function mergeCompoundRecords(table, incoming, legacyId, keyField) {
@@ -148,6 +178,13 @@ export function syncNow(session) {
 async function runSync(session) {
   const lang = document.documentElement.lang === "en" ? "en" : "hi";
   const msg = (hi, en) => (lang === "en" ? en : hi);
+  const authRequired = (accepted, accessRevoked = false) => ({
+    ok: false,
+    authRequired: true,
+    accessRevoked,
+    accepted,
+    message: msg("सिंक करने के लिए फिर से लॉगिन करें।", "Sign in again to sync your records."),
+  });
 
   if (!navigator.onLine) {
     return {
@@ -183,15 +220,7 @@ async function runSync(session) {
   try {
     token = await getAuthToken(session);
   } catch {
-    return {
-      ok: false,
-      offline: false,
-      accepted: 0,
-      message: msg(
-        "बैकएंड सर्वर उपलब्ध नहीं है — आपका डेटा डिवाइस में सुरक्षित है।",
-        "Server unreachable — your records are safely stored on this device.",
-      ),
-    };
+    return authRequired(0);
   }
 
   try {
@@ -223,7 +252,7 @@ async function runSync(session) {
         payload: { case_id: row.case_id, passed: true },
       })));
 
-      let pushRes = await fetch(apiUrl("/api/v1/sync/push"), {
+      const pushRes = await fetch(apiUrl("/api/v1/sync/push"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -232,20 +261,8 @@ async function runSync(session) {
         body: JSON.stringify({ device_id: "pwa_device_1", records }),
       });
 
-      if (pushRes.status === 401 || pushRes.status === 403) {
-        await db.meta.delete("auth_token");
-        if (readLocalStorage("nk_user_id") === resolveUserId(session)) {
-          removeLocalStorage("nk_token");
-        }
-        token = await getAuthToken(session);
-        pushRes = await fetch(apiUrl("/api/v1/sync/push"), {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ device_id: "pwa_device_1", records }),
-        });
+      if (pushRes.status === 401) {
+        return authRequired(0, await rejectAuthToken(token, pushRes));
       }
 
       if (!pushRes.ok) {
@@ -289,6 +306,9 @@ async function runSync(session) {
     const pullRes = await fetch(apiUrl(pullUrl), {
       headers: { Authorization: `Bearer ${token}` },
     });
+    if (pullRes.status === 401) {
+      return authRequired(accepted, await rejectAuthToken(token, pullRes));
+    }
     if (pullRes.ok) {
       const pullData = await pullRes.json();
       const grouped = new Map();

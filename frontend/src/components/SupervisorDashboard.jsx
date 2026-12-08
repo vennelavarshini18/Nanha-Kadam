@@ -319,41 +319,28 @@ export default function SupervisorDashboard({
       return;
     }
 
-    const generated = autoPin ? String(Math.floor(1000 + Math.random() * 9000)) : awwPin.trim();
-    const fallbackUid = `usr_aww_${awwWard.split("_").pop()}_${Math.random().toString(16).slice(2, 6)}`;
-    let result = { user_id: fallbackUid, ward_id: awwWard, name: awwName.trim(), pin: generated };
-
+    let result;
     try {
-      const token = await getAuthToken(session || { scope: "MUKHYA_SEVIKA", userId: "usr_sup_01" });
-      if (token) {
-        const resp = await fetch(apiUrl("/api/v1/supervisor/awws"), {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            ward_id: awwWard,
-            name: awwName.trim(),
-            name_hi: awwName.trim(),
-            pin: autoPin ? undefined : awwPin.trim(),
-            auto_generate_pin: autoPin,
-          }),
-        });
-        if (resp.ok) {
-          result = await resp.json();
-        }
-      }
+      const token = await getAuthToken(session);
+      const resp = await fetch(apiUrl("/api/v1/supervisor/awws"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          ward_id: awwWard,
+          name: awwName.trim(),
+          name_hi: awwName.trim(),
+          pin: autoPin ? undefined : awwPin.trim(),
+          auto_generate_pin: autoPin,
+        }),
+      });
+      if (!resp.ok) throw new Error("Worker appointment failed");
+      result = await resp.json();
     } catch {
-      // Offline fallback saves locally
-    }
-
-    try {
-      const pins = JSON.parse(window.localStorage.getItem("nk_local_pins") || "{}");
-      pins[result.user_id] = result.pin;
-      window.localStorage.setItem("nk_local_pins", JSON.stringify(pins));
-    } catch {
-      // Ignore storage errors
+      setAwwError(tr(
+        "कार्यकर्ता का खाता नहीं बना। इंटरनेट कनेक्शन जाँचें और फिर कोशिश करें।",
+        "Could not create the worker's account. Check your connection and try again.",
+      ));
+      return;
     }
 
     await db.users.put({

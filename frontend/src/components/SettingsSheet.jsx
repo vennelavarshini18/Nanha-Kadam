@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ChevronDown, RefreshCw, Shield, UserCheck, X } from "lucide-react";
 import { getAllFeatureFlags, setFeatureFlags } from "../lib/features.js";
 import { useLang } from "../lib/i18n.js";
+import { apiUrl, getAuthToken } from "../lib/syncClient.js";
 
 const PREVIEW_FLAG_KEYS = [
   { key: "replay", hi: "महीना-2 रीप्ले (F13)", en: "Month-2 Replay (F13)" },
@@ -17,7 +18,7 @@ export default function SettingsSheet({
   highContrast,
   onToggleContrast,
   hasSession,
-  userId = null,
+  session = null,
   loading,
   readOnly = false,
   demoMode = true,
@@ -30,8 +31,10 @@ export default function SettingsSheet({
 }) {
   const { lang, setLang, t, tr } = useLang();
   const [flagVersion, setFlagVersion] = useState(0);
+  const [currentPin, setCurrentPin] = useState("");
   const [newPin, setNewPin] = useState("");
   const [pinMsg, setPinMsg] = useState("");
+  const [savingPin, setSavingPin] = useState(false);
   if (!open) return null;
 
   const flags = getAllFeatureFlags();
@@ -45,23 +48,37 @@ export default function SettingsSheet({
     onFeaturesChanged?.();
   }
 
-  function handleSaveLocalPin(e) {
+  async function handleChangePin(e) {
     e.preventDefault();
     const cleaned = newPin.trim();
     if (!/^\d{4,6}$/.test(cleaned)) {
       setPinMsg(tr("पिन 4–6 अंकों का होना चाहिए।", "PIN must be 4–6 digits."));
       return;
     }
+    if (!navigator.onLine) {
+      setPinMsg(tr("पिन बदलने के लिए इंटरनेट से जुड़ें।", "Connect to the internet to change your PIN."));
+      return;
+    }
+    setSavingPin(true);
     try {
-      const uid = userId || window.localStorage.getItem("nk_user_id") || "usr_aww_3";
-      const raw = window.localStorage.getItem("nk_local_pins");
-      const pins = raw ? JSON.parse(raw) : {};
-      pins[uid] = cleaned;
-      window.localStorage.setItem("nk_local_pins", JSON.stringify(pins));
+      const token = await getAuthToken(session);
+      const response = await fetch(apiUrl("/api/v1/auth/pin"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ current_pin: currentPin.trim(), new_pin: cleaned }),
+      });
+      if (response.status === 400) {
+        setPinMsg(tr("वर्तमान पिन गलत है।", "Incorrect current PIN."));
+        return;
+      }
+      if (!response.ok) throw new Error("PIN update failed");
+      setCurrentPin("");
       setNewPin("");
-      setPinMsg(tr("✓ ऑफ़लाइन लॉगिन पिन अपडेट हो गया", "✓ Offline login PIN updated"));
+      setPinMsg(tr("लॉगिन पिन बदल गया।", "Login PIN updated."));
     } catch {
-      setPinMsg(tr("पिन सहेजने में समस्या आई।", "Could not save PIN."));
+      setPinMsg(tr("पिन बदल नहीं सका। फिर से लॉगिन करके कोशिश करें।", "Could not change your PIN. Sign in and try again."));
+    } finally {
+      setSavingPin(false);
     }
   }
 
@@ -173,42 +190,59 @@ export default function SettingsSheet({
                 </div>
               </details>
 
-              <form onSubmit={handleSaveLocalPin} className="flex items-center gap-2 flex-wrap">
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  className="plain-input"
-                  style={{ flex: 1, minWidth: "130px" }}
-                  value={newPin}
-                  onChange={(e) => {
-                    setNewPin(e.target.value);
-                    setPinMsg("");
-                  }}
-                  placeholder={tr("नया लॉगिन पिन (4-6 अंक)", "New PIN (4-6 digits)")}
-                />
-                <button type="submit" className="secondary-btn" style={{ width: "auto" }}>
-                  {tr("पिन बदलें", "Change PIN")}
-                </button>
-                {pinMsg && (
-                  <span className="muted w-full text-xs">
-                    {pinMsg}
-                  </span>
-                )}
-              </form>
+              {session && !session.demoMode && (
+                <form onSubmit={handleChangePin} className="flex items-center gap-2 flex-wrap">
+                  <input
+                    type="password"
+                    className="plain-input"
+                    autoComplete="current-password"
+                    aria-label={tr("वर्तमान पिन", "Current PIN")}
+                    placeholder={tr("वर्तमान पिन", "Current PIN")}
+                    value={currentPin}
+                    onChange={(e) => setCurrentPin(e.target.value)}
+                    required
+                  />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    className="plain-input"
+                    autoComplete="new-password"
+                    aria-label={tr("नया पिन", "New PIN")}
+                    style={{ flex: 1, minWidth: "130px" }}
+                    value={newPin}
+                    onChange={(e) => {
+                      setNewPin(e.target.value);
+                      setPinMsg("");
+                    }}
+                    placeholder={tr("नया लॉगिन पिन (4-6 अंक)", "New PIN (4-6 digits)")}
+                    required
+                  />
+                  <button type="submit" className="secondary-btn" style={{ width: "auto" }} disabled={savingPin}>
+                    {tr("पिन बदलें", "Change PIN")}
+                  </button>
+                  {pinMsg && (
+                    <span className="muted w-full text-xs">
+                      {pinMsg}
+                    </span>
+                  )}
+                </form>
+              )}
 
-              <button
-                type="button"
-                className="secondary-btn row-between w-full"
-                onClick={() => {
-                  onClose();
-                  onDemoReset();
-                }}
-                disabled={loading || readOnly}
-                title={readOnly ? tr("रीप्ले में बंद", "Disabled in replay mode") : undefined}
-              >
-                <span>{t("demoReset")}</span>
-                <RefreshCw size={18} aria-hidden="true" />
-              </button>
+              {onDemoReset && (
+                <button
+                  type="button"
+                  className="secondary-btn row-between w-full"
+                  onClick={() => {
+                    onClose();
+                    onDemoReset();
+                  }}
+                  disabled={loading || readOnly}
+                  title={readOnly ? tr("रीप्ले में बंद", "Disabled in replay mode") : undefined}
+                >
+                  <span>{t("demoReset")}</span>
+                  <RefreshCw size={18} aria-hidden="true" />
+                </button>
+              )}
 
               <button
                 type="button"

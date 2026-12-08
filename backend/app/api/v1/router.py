@@ -10,7 +10,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional, Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
 from fastapi.responses import HTMLResponse
 from pydantic import ValidationError
 from sqlalchemy import text
@@ -43,6 +43,7 @@ from app.models.core import (
 from app.models.derived import DqEvent, WardMetricsWeekly
 from app.models.enums import ActionStatus, DqEventType, ImmunisationStatus, ReferralStatus, Role, Tier
 from app.models.hero import CounsellingPlay, ReferralEvent, RiskSnapshotWeekly
+from app.schemas.entities import AuthSession, PinChangeRequest
 from app.schemas.supervisor import (
     ClusterAskRequest,
     ClusterInvestigateResponse,
@@ -126,9 +127,11 @@ from app.schemas import (
 from app.services.auth import (
     authenticate_user,
     create_access_token,
+    create_offline_access,
     enforce_ward_scope,
     get_current_user,
     get_db,
+    is_demo_mode_enabled,
     set_user_pin,
 )
 from app.services.dq_detectors import is_live_vhsnd_measurement, run_dq_detectors
@@ -201,8 +204,15 @@ def _parse_payload_value(col_type: Any, val: Any) -> Any:
     return val
 
 
+def _auth_session(user: User) -> AuthSession:
+    profile = {
+        "user_id": user.user_id, "role": user.role, "ward_id": user.ward_id, "demo_mode": is_demo_mode_enabled(),
+    }
+    return AuthSession(**profile, offline_access=create_offline_access(profile))
+
+
 @api_router.post("/auth/login", response_model=LoginResponse, tags=["auth"])
-def auth_login(payload: LoginRequest, db: Session = Depends(get_db)) -> LoginResponse:
+def auth_login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)) -> LoginResponse:
     user = authenticate_user(db, payload.user_id, payload.pin)
     if user is None:
         raise HTTPException(
@@ -212,11 +222,29 @@ def auth_login(payload: LoginRequest, db: Session = Depends(get_db)) -> LoginRes
     token = create_access_token(
         {"sub": user.user_id, "role": user.role, "ward_id": user.ward_id}
     )
-    return LoginResponse(
-        access_token=token,
-        role=Role(user.role),
-        ward_id=user.ward_id,
-    )
+    response.headers["Cache-Control"] = "no-store"
+    return LoginResponse(access_token=token, **_auth_session(user).model_dump())
+
+
+@api_router.get("/auth/session", response_model=AuthSession, tags=["auth"])
+def auth_session(response: Response, current_user: User = Depends(get_current_user)) -> AuthSession:
+    response.headers["Cache-Control"] = "no-store"
+    return _auth_session(current_user)
+
+
+@api_router.post("/auth/pin", status_code=status.HTTP_204_NO_CONTENT, tags=["auth"])
+def change_pin(
+    payload: PinChangeRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    if is_demo_mode_enabled():
+        raise HTTPException(status_code=403, detail="Demo accounts cannot change their PIN")
+    if authenticate_user(db, current_user.user_id, payload.current_pin) is None:
+        raise HTTPException(status_code=400, detail="Incorrect current PIN")
+    set_user_pin(db, current_user.user_id, payload.new_pin)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @api_router.post("/sync/push", response_model=SyncPushResponse, tags=["sync"])
@@ -2067,8 +2095,8 @@ def appoint_or_replace_aww(
         raise HTTPException(status_code=422, detail="ward_id and name are required")
 
     pin = f"{secrets.randbelow(9000) + 1000}" if (auto_pin or not raw_pin) else raw_pin
-    if len(pin) < 4:
-        raise HTTPException(status_code=422, detail="PIN must be at least 4 characters")
+    if not 4 <= len(pin) <= 16:
+        raise HTTPException(status_code=422, detail="PIN must be 4 to 16 characters")
 
     user_id = str(payload.get("user_id") or f"usr_aww_{ward_id.split('_')[-1]}_{secrets.token_hex(2)}")
     user = db.get(User, user_id)
@@ -2114,7 +2142,7 @@ def demo_reset(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> DemoResetResponse:
-    if os.getenv("DEMO_MODE", "true").lower() not in {"1", "true", "yes"}:
+    if not is_demo_mode_enabled():
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Demo reset is disabled outside DEMO_MODE",

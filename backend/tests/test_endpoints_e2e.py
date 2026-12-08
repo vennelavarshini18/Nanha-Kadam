@@ -374,9 +374,9 @@ def test_demo_reset_endpoint_and_guard(monkeypatch: pytest.MonkeyPatch) -> None:
             )
             assert r_add.status_code == 201, r_add.text
 
-            # Guarded when DEMO_MODE=false
+            # A demo token cannot access an API after switching out of demo mode.
             monkeypatch.setenv("DEMO_MODE", "false")
-            assert client.post("/api/v1/demo/reset", headers=headers).status_code == 403
+            assert client.post("/api/v1/demo/reset", headers=headers).status_code == 401
 
             # Reset restores canonical 208 children
             monkeypatch.setenv("DEMO_MODE", "true")

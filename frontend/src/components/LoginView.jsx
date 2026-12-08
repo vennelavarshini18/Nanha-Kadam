@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, Eye, EyeOff } from "lucide-react";
 import { useLang } from "../lib/i18n.js";
-import { apiUrl } from "../lib/syncClient.js";
+import { apiUrl, sessionFromProfile } from "../lib/syncClient.js";
 
 const WARDS = [
   { ward_id: "ward_1", label_hi: "वार्ड 1 (AWC_SG_01)", label_en: "Ward 1 (AWC_SG_01)", defaultUser: "usr_aww_1" },
@@ -11,19 +11,11 @@ const WARDS = [
   { ward_id: "ward_5", label_hi: "वार्ड 5 (AWC_SG_05)", label_en: "Ward 5 (AWC_SG_05)", defaultUser: "usr_aww_5" },
 ];
 
-function getLocalPins() {
-  try {
-    return JSON.parse(window.localStorage.getItem("nk_local_pins") || "{}");
-  } catch {
-    return {};
-  }
-}
-
-export default function LoginView({ onLogin, loading, onOpenOverview }) {
+export default function LoginView({ onLogin, loading, onOpenOverview, account = null }) {
   const { lang, tr } = useLang();
-  const [role, setRole] = useState("AWW");
-  const [wardId, setWardId] = useState("ward_3");
-  const [userId, setUserId] = useState("usr_aww_3");
+  const [role, setRole] = useState(account?.scope || "AWW");
+  const [wardId, setWardId] = useState(account?.wardId || "ward_3");
+  const [userId, setUserId] = useState(account?.userId || "usr_aww_3");
   const [pin, setPin] = useState("");
   const [showPin, setShowPin] = useState(false);
   const [authError, setAuthError] = useState("");
@@ -62,6 +54,10 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
       );
       return;
     }
+    if (!navigator.onLine) {
+      setAuthError(tr("लॉगिन के लिए इंटरनेट से जुड़ें।", "Connect to the internet to sign in."));
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -80,40 +76,18 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
 
       if (resp.ok) {
         const data = await resp.json();
-        try {
-          window.localStorage.setItem("nk_token", data.access_token);
-          window.localStorage.setItem("nk_user_id", trimmedUser);
-          const pins = getLocalPins();
-          pins[trimmedUser] = trimmedPin;
-          window.localStorage.setItem("nk_local_pins", JSON.stringify(pins));
-        } catch {
-          // Ignore storage errors
-        }
-        await onLogin({
-          scope: data.role || role,
-          wardId: (data.role || role) === "AWW" ? data.ward_id || wardId : null,
-          userId: trimmedUser,
-          token: data.access_token,
-        });
+        const verified = sessionFromProfile(data);
+        if (verified.userId !== trimmedUser || !data.access_token) throw new Error("Invalid login response");
+        setPin("");
+        await onLogin({ ...verified, token: data.access_token, offlineAccess: data.offline_access });
         return;
       }
       throw new Error("Server error");
     } catch {
-      // Offline fallback: verify against locally stored credentials or demo PINs
-      const localPins = getLocalPins();
-      const customPin = localPins[trimmedUser];
-      const allowedDemoPins = customPin ? [customPin] : ["1234", "0000", "2026"];
-      if (!allowedDemoPins.includes(trimmedPin)) {
-        setAuthError(
-          tr("ऑफ़लाइन जांच: गलत यूज़र आईडी या पिन।", "Offline check: Incorrect User ID or PIN."),
-        );
-        return;
-      }
-      await onLogin({
-        scope: role,
-        wardId: role === "AWW" ? wardId : null,
-        userId: trimmedUser,
-      });
+      setAuthError(tr(
+        "लॉगिन पूरा नहीं हो सका। इंटरनेट कनेक्शन जाँचें और फिर कोशिश करें।",
+        "Could not complete sign-in. Check your connection and try again.",
+      ));
     } finally {
       setSubmitting(false);
     }
@@ -145,7 +119,7 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
             type="button"
             className={`nk-role-bento ${role === "AWW" ? "active" : ""}`}
             onClick={() => handleRoleChange("AWW")}
-            disabled={busy}
+            disabled={busy || Boolean(account)}
             aria-checked={role === "AWW"}
             role="radio"
           >
@@ -169,7 +143,7 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
             type="button"
             className={`nk-role-bento ${role === "MUKHYA_SEVIKA" ? "active" : ""}`}
             onClick={() => handleRoleChange("MUKHYA_SEVIKA")}
-            disabled={busy}
+            disabled={busy || Boolean(account)}
             aria-checked={role === "MUKHYA_SEVIKA"}
             role="radio"
           >
@@ -214,7 +188,7 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
               <select
                 value={wardId}
                 onChange={(e) => handleWardChange(e.target.value)}
-                disabled={busy}
+                disabled={busy || Boolean(account)}
               >
                 {WARDS.map((w) => (
                   <option key={w.ward_id} value={w.ward_id}>
@@ -234,6 +208,7 @@ export default function LoginView({ onLogin, loading, onOpenOverview }) {
               onChange={(e) => setUserId(e.target.value)}
               placeholder={role === "AWW" ? "usr_aww_3" : "usr_sup_01"}
               disabled={busy}
+              readOnly={Boolean(account)}
               required
             />
           </label>

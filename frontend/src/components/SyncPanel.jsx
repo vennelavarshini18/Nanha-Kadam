@@ -23,6 +23,8 @@ export default function SyncPanel({
   lastSyncAt,
   syncing,
   syncMessage,
+  authRequired,
+  onSignIn,
   onRetrySync,
   onClose,
 }) {
@@ -46,7 +48,9 @@ export default function SyncPanel({
               ? t("statusOffline")
               : pendingCount > 0
                 ? `${pendingCount} ${t("statusPending")}`
-                : t("statusSafe")}
+                : authRequired
+                  ? tr("सिंक के लिए लॉगिन करें", "Sign in to sync")
+                  : t("statusSafe")}
           </p>
           <p className="muted">
             <strong>{tr("आखिरी सिंक:", "Last sync:")}</strong> {formatIst(lastSyncAt, lang)}
@@ -64,7 +68,7 @@ export default function SyncPanel({
         <button
           type="button"
           className="primary-btn"
-          onClick={onRetrySync}
+          onClick={authRequired ? onSignIn : onRetrySync}
           disabled={syncing || !isOnline}
           style={{
             display: "flex",
@@ -79,7 +83,9 @@ export default function SyncPanel({
             {syncing
               ? tr("सिंक हो रहा है...", "Syncing...")
               : isOnline
-                ? tr("अभी सिंक करें", "Sync Now")
+                ? authRequired
+                  ? tr("सिंक के लिए लॉगिन करें", "Sign in to sync")
+                  : tr("अभी सिंक करें", "Sync Now")
                 : tr("इंटरनेट की प्रतीक्षा में", "Waiting for internet")}
           </span>
         </button>
