@@ -219,6 +219,9 @@ def _load_demo_bundle(db: Session) -> None:
         rows = tables.get(table.name)
         if not rows or table.name in derived_tables:
             continue
+        if table.name == "immunisation":
+            # Match IndexedDB bulkPut when the bundle repeats a child and vaccine.
+            rows = list({(row["child_id"], row["vaccine"]): row for row in rows}.values())
         columns = [column for column in table.columns if any(column.name in row for row in rows)]
         values = []
         for row in rows:

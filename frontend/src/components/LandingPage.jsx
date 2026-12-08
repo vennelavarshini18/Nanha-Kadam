@@ -263,15 +263,19 @@ export default function LandingPage({ loading, onOpenCredentialLogin }) {
               className="absolute bottom-0 right-0 w-44 h-44 rounded-tl-[96px] bg-gradient-to-tl from-[#F3E8FA]/90 via-[#FDF8F3]/60 to-transparent pointer-events-none"
               aria-hidden="true"
             />
-            <img
-              src="/illustrations/book-tent-kids.png"
-              alt=""
-              className="absolute bottom-0 right-0 h-40 md:h-44 w-48 md:w-52 object-cover object-center pointer-events-none z-[1]"
+            <div
+              className="absolute bottom-0 right-0 w-44 h-36 md:w-48 md:h-40 rounded-tl-[72px] overflow-hidden pointer-events-none z-[1]"
               style={{
-                maskImage: "radial-gradient(ellipse 82% 82% at 55% 55%, #000 62%, transparent 100%)",
-                WebkitMaskImage: "radial-gradient(ellipse 82% 82% at 55% 55%, #000 62%, transparent 100%)",
+                maskImage: "radial-gradient(ellipse 85% 85% at 62% 58%, #000 58%, transparent 100%)",
+                WebkitMaskImage: "radial-gradient(ellipse 85% 85% at 62% 58%, #000 58%, transparent 100%)",
               }}
-            />
+            >
+              <img
+                src="/illustrations/home-visit.png"
+                alt=""
+                className="w-full h-full object-cover object-center"
+              />
+            </div>
           </article>
 
           {/* Card 2: Centre Roll-Call */}
@@ -291,15 +295,19 @@ export default function LandingPage({ loading, onOpenCredentialLogin }) {
               className="absolute bottom-0 right-0 w-44 h-44 rounded-tl-[96px] bg-gradient-to-tl from-[#F3E8FA]/90 via-[#FDF8F3]/60 to-transparent pointer-events-none"
               aria-hidden="true"
             />
-            <img
-              src="/illustrations/tiffin-house-kids.png"
-              alt=""
-              className="absolute bottom-0 right-0 h-40 md:h-44 w-48 md:w-52 object-cover object-center pointer-events-none z-[1]"
+            <div
+              className="absolute bottom-0 right-0 w-44 h-36 md:w-48 md:h-40 rounded-tl-[72px] overflow-hidden pointer-events-none z-[1]"
               style={{
-                maskImage: "radial-gradient(ellipse 82% 82% at 55% 55%, #000 62%, transparent 100%)",
-                WebkitMaskImage: "radial-gradient(ellipse 82% 82% at 55% 55%, #000 62%, transparent 100%)",
+                maskImage: "radial-gradient(ellipse 85% 85% at 62% 58%, #000 58%, transparent 100%)",
+                WebkitMaskImage: "radial-gradient(ellipse 85% 85% at 62% 58%, #000 58%, transparent 100%)",
               }}
-            />
+            >
+              <img
+                src="/illustrations/book-tent-kids.png"
+                alt=""
+                className="w-full h-full object-cover object-center"
+              />
+            </div>
           </article>
 
           {/* Card 3: Supervisor View */}
@@ -401,25 +409,24 @@ export default function LandingPage({ loading, onOpenCredentialLogin }) {
       </section>
 
       {/* Animated Children Meadow Footer */}
-      <section ref={meadowRef} className="relative w-full overflow-hidden pt-6 bg-[#FDF8F3]" aria-label={tr("स्वस्थ बचपन", "Healthy Childhood")}>
+      <section ref={meadowRef} className="relative w-full overflow-hidden pt-4 bg-[#FDF8F3]" aria-label={tr("स्वस्थ बचपन", "Healthy Childhood")}>
         <div
-          className="relative max-w-6xl mx-auto px-4 sm:px-6 transition-all duration-700 ease-out"
+          className="relative w-full transition-all duration-700 ease-out"
           style={{
             opacity: meadowVisible ? 1 : 0,
             transform: meadowVisible ? "translateY(0)" : "translateY(24px)",
           }}
         >
-          <div className="relative overflow-hidden rounded-t-3xl">
+          <div className="relative w-full overflow-hidden">
             <img
               src="/illustrations/footer-children-play.png"
               alt={tr("खेलते हुए स्वस्थ बच्चे", "Happy healthy children playing in the meadow")}
-              className="w-full h-auto max-h-[340px] object-cover object-bottom block nk-footer-breeze"
+              className="w-full h-[210px] sm:h-[270px] md:h-[330px] object-cover object-[center_35%] block nk-footer-breeze"
             />
             <div
-              className="absolute inset-x-0 top-0 h-28 pointer-events-none"
+              className="absolute inset-x-0 top-0 h-10 pointer-events-none"
               style={{
-                background:
-                  "linear-gradient(to bottom, #FDF8F3 0%, rgba(253,248,243,0.75) 50%, transparent 100%)",
+                background: "linear-gradient(to bottom, #FDF8F3 0%, transparent 100%)",
               }}
               aria-hidden="true"
             />
@@ -428,7 +435,7 @@ export default function LandingPage({ loading, onOpenCredentialLogin }) {
       </section>
 
       {/* Compact Grounded Footer Strip */}
-      <footer className="bg-[#5E3A73] text-white">
+      <footer className="bg-[#5E3A73] text-white mt-0">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-col md:flex-row items-center justify-between gap-4 text-xs sm:text-sm">
           <div className="flex items-center gap-2.5">
             <FootprintLogo size={32} />
