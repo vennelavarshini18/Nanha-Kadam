@@ -200,7 +200,8 @@ def test_attendance_activity_and_same_day_undo(
     b1 = r_leth.json()
     assert b1["lethargic"] is True
     assert b1["danger_sign_triggered"] is True
-    assert b1["tier"] == "YELLOW"
+    assert b1["tier"] == "RED"
+    assert "MISSED_VACCINE" in b1["l2_flags"]
     assert "ANM/PHC" in b1["referral_prompt_hi"]
 
     # Same-day undo -> reverts to ACTIVE and clears DANGER_SIGN
@@ -213,5 +214,6 @@ def test_attendance_activity_and_same_day_undo(
     b2 = r_undo.json()
     assert b2["lethargic"] is False
     assert b2["danger_sign_triggered"] is False
-    assert b2["tier"] == "GREEN"
+    assert b2["tier"] == "YELLOW"
+    assert b2["l2_flags"] == ["MISSED_VACCINE"]
     assert b2["referral_prompt_hi"] is None

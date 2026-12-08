@@ -25,9 +25,9 @@ import { loadSeedBundle, resetDemoData } from "./db/seed.js";
 import { isFeatureEnabled } from "./lib/features.js";
 import { LanguageProvider, useLang } from "./lib/i18n.js";
 import { evaluateChildRisk, TIER_ORDER } from "./lib/riskEngine.js";
-import { loadLactatingMothers, saveLactatingMothers } from "./lib/lactatingMothers.js";
+import { loadLactatingMothers } from "./lib/lactatingMothers.js";
 import { getOriginLabel, popNavSnapshot, pushNavSnapshot } from "./lib/navigation.js";
-import { loadPregnantWomen, savePregnantWomen } from "./lib/pregnantWomen.js";
+import { loadPregnantWomen } from "./lib/pregnantWomen.js";
 import {
   buildReplayDates,
   fetchReplayFrames,
@@ -117,7 +117,7 @@ function AppInner() {
   const [detailsMap, setDetailsMap] = useState({});
   const [sectorMeta, setSectorMeta] = useState({ referrals: [], thrStock: [], users: [] });
   const [rawSnapshot, setRawSnapshot] = useState(null);
-  const [realAsof, setRealAsof] = useState("2026-10-15");
+  const [demoAsof, setDemoAsof] = useState("2026-10-15");
   const [appAsof, setAppAsof] = useState("2026-10-15");
   const [demoMode, setDemoMode] = useState(() => readStorage("nk_demo_mode", "1") === "1");
   const [replayWeekIdx, setReplayWeekIdx] = useState(null);
@@ -126,29 +126,14 @@ function AppInner() {
   const [showOverview, setShowOverview] = useState(false);
   const [showCredentialLogin, setShowCredentialLogin] = useState(false);
   const [view, setView] = useState({ screen: "HOME", childId: null, womanId: null, motherId: null });
-  const [pregnantWomen, setPregnantWomen] = useState(() => loadPregnantWomen());
-  const [lactatingMothers, setLactatingMothers] = useState(() => loadLactatingMothers());
-
-  const handleUpdatePregnantWoman = useCallback((updated) => {
-    setPregnantWomen((prev) => {
-      const next = prev.map((w) => (w.id === updated.id ? updated : w));
-      savePregnantWomen(next);
-      return next;
-    });
-  }, []);
+  const [pregnantWomen] = useState(() => loadPregnantWomen());
+  const [lactatingMothers] = useState(() => loadLactatingMothers());
 
   const selectedPregnantWoman = useMemo(
     () => (view.womanId ? pregnantWomen.find((w) => w.id === view.womanId) || null : null),
     [pregnantWomen, view.womanId],
   );
 
-  const handleUpdateLactatingMother = useCallback((updated) => {
-    setLactatingMothers((prev) => {
-      const next = prev.map((m) => (m.id === updated.id ? updated : m));
-      saveLactatingMothers(next);
-      return next;
-    });
-  }, []);
 
   const selectedLactatingMother = useMemo(
     () => (view.motherId ? lactatingMothers.find((m) => m.id === view.motherId) || null : null),
@@ -183,6 +168,9 @@ function AppInner() {
   }, [highContrast]);
 
   const replayEnabled = isFeatureEnabled("replay", true) && demoMode;
+  const localNow = new Date();
+  const today = new Date(localNow.getTime() - localNow.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+  const realAsof = demoMode ? demoAsof : today;
   const replayDates = useMemo(
     () => buildReplayDates(realAsof, REPLAY_FRAME_COUNT),
     [realAsof],
@@ -429,7 +417,7 @@ function AppInner() {
         centreDays,
         counsellingPlays,
       };
-      setRealAsof(maxRecordDate);
+      setDemoAsof(maxRecordDate);
       setRawSnapshot(nextSnapshot);
     },
     [],
@@ -965,8 +953,7 @@ function AppInner() {
       ) : view.screen === "PREGNANT_DETAIL" && selectedPregnantWoman ? (
         <PregnantWomanDetail
           woman={selectedPregnantWoman}
-          readOnly={isReplayActive}
-          onUpdate={handleUpdatePregnantWoman}
+          readOnly
           backLabel={(() => {
             const o = getOriginLabel(
               navStack[navStack.length - 1] || {
@@ -986,10 +973,9 @@ function AppInner() {
           linkedChild={
             (selectedLactatingMother.linked_child_id &&
               evaluatedChildren.find((c) => c.child.child_id === selectedLactatingMother.linked_child_id)) ||
-            evaluatedChildren.find((c) => c.risk.ageMonths < 6) ||
             null
           }
-          readOnly={isReplayActive}
+          readOnly
           onSelectChild={(childId) =>
             navigateTo(
               { screen: "DETAIL", childId, motherId: null },
@@ -999,7 +985,7 @@ function AppInner() {
               },
             )
           }
-          onUpdate={handleUpdateLactatingMother}
+
           backLabel={(() => {
             const o = getOriginLabel(
               navStack[navStack.length - 1] || {
@@ -1060,8 +1046,7 @@ function AppInner() {
           }
           onRefresh={() => refreshAndSync(session)}
           linkedMother={
-            lactatingMothers.find((m) => m.linked_child_id === selectedDetail.child.child_id) ||
-            (selectedDetail.risk?.ageMonths < 6 ? lactatingMothers[0] : null)
+            lactatingMothers.find((m) => m.linked_child_id === selectedDetail.child.child_id) || null
           }
           onOpenMother={(motherId) =>
             navigateTo(

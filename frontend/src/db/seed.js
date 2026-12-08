@@ -1,5 +1,6 @@
 import guidelineKb from "../../../content/guideline_kb.json" with { type: "json" };
-import { db, ensureDbReady, schemaVersion } from "./dexie.js";
+import Dexie from "dexie";
+import { db, ensureDbReady, resolveLastWriteWins, schemaVersion } from "./dexie.js";
 
 const KB_SEED_ROWS = (guidelineKb || []).map((row) => ({
   ...row,
@@ -68,7 +69,12 @@ export async function clearAllAppTables() {
 /**
  * Fetch a pre-generated JSON seed bundle and load it into IndexedDB.
  */
-export async function loadSeedBundle({ scope = "AWW", wardId = "ward_3", userId = null } = {}) {
+export async function loadSeedBundle({
+  scope = "AWW",
+  wardId = "ward_3",
+  userId = null,
+  clearPending = false,
+} = {}) {
   await ensureDbReady();
   const url = getSeedBundleUrl({ scope, wardId });
   const response = await fetch(url, { cache: "no-store" });
@@ -80,11 +86,41 @@ export async function loadSeedBundle({ scope = "AWW", wardId = "ward_3", userId 
 
   const writeStores = [...SEED_TABLES, ...PRACTICE_TABLES, "kb_snippets", "sync_queue", "meta"];
   await db.transaction("rw", writeStores.map((name) => db.table(name)), async () => {
+    const pending = clearPending ? [] : await db.sync_queue.where("status").equals("PENDING").toArray();
+    const restore = new Map();
+    for (const item of pending) {
+      if (!item.payload || !SEED_TABLES.includes(item.table)) continue;
+      const child = item.payload.child_id ? await db.children.get(item.payload.child_id) : null;
+      const recordWard = item.ward_id || child?.ward_id || item.payload.ward_id;
+      const store = db.table(item.table);
+      const key = Dexie.getByKeyPath(item.payload, store.schema.primKey.keyPath);
+      const local = key != null && (!Array.isArray(key) || key.every((part) => part != null))
+        ? await store.get(key)
+        : null;
+      const record = local ?? item.payload;
+      const audit = item.table === "measurements" && item.payload.meas_id
+        ? (await db.measurement_audit.get(item.payload.meas_id)) ?? item.local_audit
+        : null;
+      await db.sync_queue.put({ ...item, ward_id: recordWard, local_audit: audit });
+      if (scope === "AWW" && recordWard !== wardId) continue;
+      if (key == null || (Array.isArray(key) && key.some((part) => part == null))) continue;
+      if (!restore.has(item.table)) restore.set(item.table, new Map());
+      const records = restore.get(item.table);
+      const keyString = JSON.stringify(key);
+      records.set(keyString, resolveLastWriteWins(records.get(keyString), record));
+      if (audit) {
+        if (!restore.has("measurement_audit")) restore.set("measurement_audit", new Map());
+        restore.get("measurement_audit").set(audit.meas_id, audit);
+      }
+    }
     for (const name of SEED_TABLES) {
       await db.table(name).clear();
       const rows = tables[name];
       if (Array.isArray(rows) && rows.length > 0) {
         await db.table(name).bulkPut(rows);
+      }
+      if (restore.has(name)) {
+        await db.table(name).bulkPut([...restore.get(name).values()]);
       }
     }
     await db.kb_snippets.clear();
@@ -94,7 +130,7 @@ export async function loadSeedBundle({ scope = "AWW", wardId = "ward_3", userId 
     for (const pName of PRACTICE_TABLES) {
       await db.table(pName).clear();
     }
-    await db.sync_queue.clear();
+    if (clearPending) await db.sync_queue.clear();
     await db.meta.bulkDelete(["auth_token", "last_sync_at"]);
     await db.meta.bulkPut([
       { key: "schema_version", value: bundle.schema_version ?? schemaVersion },
@@ -153,5 +189,5 @@ export async function resetDemoData(options) {
     const userId = (await db.meta.get("active_user_id"))?.value || null;
     target = { scope, wardId, userId };
   }
-  return loadSeedBundle(target);
+  return loadSeedBundle({ ...target, clearPending: true });
 }

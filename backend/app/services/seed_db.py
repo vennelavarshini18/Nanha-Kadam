@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -9,6 +10,7 @@ from pathlib import Path
 from typing import Optional, Any
 
 import pyarrow.parquet as pq
+from sqlalchemy import Date, DateTime
 from sqlalchemy.orm import Session
 
 from app.db.base import Base
@@ -41,6 +43,7 @@ from app.services.risk_engine import _iso_week_str, compute_child_risk_objects
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 VILLAGE_DIR = PROJECT_ROOT / "data" / "synth" / "village"
+DEMO_BUNDLE = PROJECT_ROOT / "frontend" / "public" / "seeds" / "supervisor_sector.json"
 
 
 def _read_parquet_rows(name: str) -> list[dict[str, Any]]:
@@ -209,12 +212,36 @@ def compute_derived_tables(db: Session, asof: date) -> dict[str, int]:
     }
 
 
+def _load_demo_bundle(db: Session) -> None:
+    tables = json.loads(DEMO_BUNDLE.read_text(encoding="utf-8"))["tables"]
+    derived_tables = {"actions", "alerts", "risk", "risk_reasons"}
+    for table in Base.metadata.sorted_tables:
+        rows = tables.get(table.name)
+        if not rows or table.name in derived_tables:
+            continue
+        columns = [column for column in table.columns if any(column.name in row for row in rows)]
+        values = []
+        for row in rows:
+            record = {}
+            for column in columns:
+                value = row.get(column.name)
+                if isinstance(column.type, DateTime):
+                    value = _parse_dt(value)
+                elif isinstance(column.type, Date):
+                    value = _parse_date(value)
+                record[column.name] = value
+            values.append(record)
+        db.execute(table.insert(), values)
+
+
 def seed_database_from_village(
     db: Session,
     asof: date = date(2026, 10, 15),
     reset: bool = False,
+    *,
+    demo_bundle: bool = False,
 ) -> dict[str, int]:
-    """Seed canonical SQLAlchemy tables from data/synth/village/*.parquet if empty or reset=True."""
+    """Seed the research parquet cohort or the shipped PWA demo bundle."""
     if reset:
         for table in reversed(Base.metadata.sorted_tables):
             db.execute(table.delete())
@@ -229,6 +256,11 @@ def seed_database_from_village(
             applied_at=datetime.now(timezone.utc),
         )
     )
+
+    if demo_bundle:
+        _load_demo_bundle(db)
+        derived_counts = compute_derived_tables(db, asof)
+        return {"children": db.query(Child).count(), **derived_counts}
 
     for r in _read_parquet_rows("village"):
         db.add(Village(**r))

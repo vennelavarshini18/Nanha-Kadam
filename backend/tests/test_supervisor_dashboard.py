@@ -194,7 +194,7 @@ def sup_client():
             db.add(
                 Measurement(
                     meas_id=mid,
-                    child_id="chd_sup_3",
+                    child_id="chd_sup_2",
                     ward_id="ward_5",
                     date=date(2026, 10, 15),
                     measured_at=ts,

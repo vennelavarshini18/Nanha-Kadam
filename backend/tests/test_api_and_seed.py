@@ -72,14 +72,15 @@ def test_rbac_and_children_scoping(test_client_and_session) -> None:
     r_sup_forbid = client.get("/api/v1/supervisor/wards", headers={"Authorization": f"Bearer {aww3_token}"})
     assert r_sup_forbid.status_code == 403
 
-    # Supervisor sees all 5 wards & cluster_flag True only on Ward 3
+    # Supervisor sees all five wards with flags based on the recorded drift rate and count.
     r_sup = client.get("/api/v1/supervisor/wards", headers={"Authorization": f"Bearer {sup_token}"})
     assert r_sup.status_code == 200
     wards = {w["ward_id"]: w for w in r_sup.json()}
     assert len(wards) == 5
     assert wards["ward_3"]["cluster_flag"] is True
-    for other_wid in ("ward_1", "ward_2", "ward_4", "ward_5"):
-        assert wards[other_wid]["cluster_flag"] is False
+    for ward in wards.values():
+        assert ward["cluster_flag"] == (ward["drift_rate"] > 0.15 and ward["drift_n"] >= 5)
+    assert any(not ward["cluster_flag"] for ward in wards.values())
 
 
 def test_measurement_scoring_and_risk_evaluate(test_client_and_session) -> None:

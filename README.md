@@ -2,6 +2,8 @@
 
 Offline-capable, Hindi voice-first PWA and layered-authority early-warning malnutrition engine for Uttar Pradesh Anganwadi Workers (AWWs) and Mukhya Sevikas.
 
+The browser uses the compact risk model and the API uses a rule-based risk evaluator. Both preserve the WHO L1 minimum tier. The LightGBM results in the model card describe the synthetic benchmark.
+
 ---
 
 ## Quick Start (New User)
@@ -27,21 +29,27 @@ npm --prefix frontend install
 ### 3. Generate Datasets & Offline Seeds
 ```bash
 python datagen/generate.py --seed 42 --asof 2026-10-15
-python frontend/scripts/export_seeds.py
 ```
 
+The demo uses the bundled JSON files in `frontend/public/seeds`. Run the generator above only if you need the separate research dataset.
+
 ### 4. Initialize & Seed Database
+
+Run these commands from the repository root so migration, seeding, and the API all use the same SQLite file.
+
 ```bash
-(cd backend && alembic upgrade head)
+python -m alembic -c backend/alembic.ini upgrade head
 python -c "
 import sys; sys.path.insert(0, 'backend')
 from datetime import date
 from app.db.session import SessionLocal
 from app.services.seed_db import seed_database_from_village
 with SessionLocal() as db:
-    print(seed_database_from_village(db, asof=date(2026, 10, 15)))
+    print(seed_database_from_village(db, asof=date(2026, 10, 15), demo_bundle=True))
 "
 ```
+
+Use a fresh database for this demo seed. The seeder keeps data in an already populated database.
 
 ### 5. Run the Web App (2 Terminals)
 **Terminal 1 — FastAPI Backend (`http://localhost:8000`):**
@@ -60,7 +68,7 @@ npm --prefix frontend run dev
 
 ## Verification & Tests
 ```bash
-# Datagen & WHO acceptance tests (11 tests)
+# Datagen & WHO acceptance tests
 pytest datagen/tests/test_acceptance.py -v
 
 # Backend API, RBAC, L0/L1/L2, RAG & DB seed tests
@@ -71,4 +79,7 @@ python content/validate_content.py
 
 # Frontend production PWA build
 npm --prefix frontend run build
+
+# Frontend regression tests
+npm --prefix frontend test
 ```

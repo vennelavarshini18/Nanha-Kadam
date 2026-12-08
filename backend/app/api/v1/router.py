@@ -12,7 +12,9 @@ from typing import Optional, Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.responses import HTMLResponse
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.models.core import (
     Action,
@@ -211,6 +213,9 @@ def sync_push(
 ) -> SyncPushResponse:
     accepted = 0
     conflicts: list[str] = []
+    risk_dates: dict[str, date] = {}
+    audited_measurements: set[str] = set()
+    measurement_write_times: dict[str, datetime] = {}
 
     for rec in payload.records:
         if rec.table == "practice_case":
@@ -313,40 +318,128 @@ def sync_push(
         existing = db.query(model_cls).filter(model_cls.client_uuid == rec.client_uuid).first()
         if existing is None and pk_field in rec.payload:
             existing = db.query(model_cls).filter(getattr(model_cls, pk_field) == rec.payload[pk_field]).first()
+        if existing is None and rec.table in {"attendance", "immunisation"}:
+            key_name = "date" if rec.table == "attendance" else "vaccine"
+            if rec.payload.get("child_id") and rec.payload.get(key_name):
+                key_value = _parse_payload_value(model_cls.__table__.c[key_name].type, rec.payload[key_name])
+                existing = db.get(model_cls, (rec.payload["child_id"], key_value))
 
         incoming_ts = _to_utc(rec.updated_at)
+        data = dict(rec.payload)
+        child_id = data.get("child_id") or getattr(existing, "child_id", None)
+        child = db.get(Child, child_id) if child_id and rec.table != "children" else None
+        if current_user.role == Role.AWW.value and any(
+            ward_id and ward_id != current_user.ward_id
+            for ward_id in (getattr(existing, "ward_id", None), getattr(child, "ward_id", None))
+        ):
+            conflicts.append(rec.client_uuid)
+            continue
+        if child_id and rec.table != "children" and (child is None or child.deleted_at is not None):
+            conflicts.append(rec.client_uuid)
+            continue
+        if existing is not None and getattr(existing, "child_id", child_id) != child_id:
+            conflicts.append(rec.client_uuid)
+            continue
         if existing is not None:
             existing_ts = _to_utc(existing.updated_at)
+            if rec.client_uuid == existing.client_uuid and rec.version == existing.version and incoming_ts == existing_ts:
+                accepted += 1
+                continue
             # LWW conflict resolution: higher version wins, tie-break on later UTC updated_at
             if rec.version < existing.version or (
                 rec.version == existing.version and incoming_ts <= existing_ts
             ):
                 conflicts.append(rec.client_uuid)
                 continue
+
+        if rec.table == "measurements" and rec.deleted_at is None:
+            if child is None:
+                conflicts.append(rec.client_uuid)
+                continue
+            if existing is not None:
+                data = {**{col.name: getattr(existing, col.name) for col in model_cls.__table__.columns}, **data}
+            try:
+                measurement = MeasurementCreate.model_validate(data)
+            except ValidationError:
+                conflicts.append(rec.client_uuid)
+                continue
+            muac_band = measurement.muac_band.value if (
+                measurement.muac_band and is_feature_enabled("muac_band", default=False)
+            ) else None
+            weight = round(measurement.weight_kg, 1)
+            height = round(measurement.len_ht_cm, 1)
+            muac = round(measurement.muac_cm, 1) if measurement.muac_cm is not None else None
+            l0 = check_measurement_l0(
+                db, child.child_id, current_user.user_id, measurement.age_days,
+                weight, height, muac, incoming_ts, muac_band,
+            )
+            if l0.has_blocking:
+                conflicts.append(rec.client_uuid)
+                continue
+            score = score_measurement_who(
+                weight, height, child.sex, measurement.age_days, measurement.meas_type.value,
+                muac, measurement.oedema, muac_band,
+            )
+            data.update(
+                **score, ward_id=child.ward_id, weight_kg=weight, len_ht_cm=height,
+                muac_cm=muac, muac_band=muac_band, is_scripted=child.is_scripted,
+                is_practice=child.is_practice,
+            )
+            if measurement.meas_id not in audited_measurements and db.get(MeasurementAudit, measurement.meas_id) is None:
+                db.add(MeasurementAudit(
+                    meas_id=measurement.meas_id,
+                    entered_by=current_user.user_id,
+                    entered_at=incoming_ts,
+                    entry_method=measurement.entry_method.value,
+                    device_id=payload.device_id,
+                    edited_from=measurement.edited_from,
+                    guardian_msg="; ".join(l0.guardian_warnings + l0.dq_audit_flags) or None,
+                    accepted=True,
+                ))
+                audited_measurements.add(measurement.meas_id)
+
+        if existing is not None:
             for col in model_cls.__table__.columns:
                 if rec.table == "visits" and col.name in {"lat", "lng"}:
                     continue
-                if col.name in rec.payload:
-                    setattr(existing, col.name, _parse_payload_value(col.type, rec.payload[col.name]))
-            existing.client_uuid = rec.client_uuid
-            existing.version = rec.version
-            existing.updated_at = incoming_ts
-            existing.deleted_at = _to_utc(rec.deleted_at) if rec.deleted_at else None
-            accepted += 1
+                if col.name in data and not col.primary_key:
+                    setattr(existing, col.name, _parse_payload_value(col.type, data[col.name]))
+            row = existing
         else:
             kwargs: dict[str, Any] = {}
             for col in model_cls.__table__.columns:
                 if rec.table == "visits" and col.name in {"lat", "lng"}:
                     continue
-                if col.name in rec.payload:
-                    kwargs[col.name] = _parse_payload_value(col.type, rec.payload[col.name])
-            kwargs["client_uuid"] = rec.client_uuid
-            kwargs["version"] = rec.version
-            kwargs["updated_at"] = incoming_ts
-            kwargs["deleted_at"] = _to_utc(rec.deleted_at) if rec.deleted_at else None
-            db.add(model_cls(**kwargs))
-            accepted += 1
+                if col.name in data:
+                    kwargs[col.name] = _parse_payload_value(col.type, data[col.name])
+            row = model_cls(**kwargs)
+            db.add(row)
+        row.client_uuid = rec.client_uuid
+        row.version = rec.version
+        row.updated_at = incoming_ts
+        row.deleted_at = _to_utc(rec.deleted_at) if rec.deleted_at else None
+        if rec.table == "measurements" and rec.deleted_at is None:
+            measurement_write_times[row.meas_id] = incoming_ts
+        accepted += 1
+        # Later records in the same batch may update this row or refer to its child.
+        db.flush()
 
+        if child is not None and rec.deleted_at is None and rec.table in {
+            "measurements", "attendance", "illness", "immunisation",
+        }:
+            record_date = getattr(row, "date", None) or getattr(row, "start", None) or getattr(row, "given", None)
+            asof = record_date or incoming_ts.date()
+            risk_dates[child.child_id] = max(risk_dates.get(child.child_id, asof), asof)
+
+    # A successful batch makes both the raw writes and their derived results visible.
+    for child_id, asof in risk_dates.items():
+        evaluate_child_risk(db, child_id, asof, persist=True)
+        for row in db.dirty:
+            if isinstance(row, Measurement) and row.meas_id in measurement_write_times:
+                # Updating the derived tier must not change the accepted mutation's LWW identity.
+                row.updated_at = measurement_write_times[row.meas_id]
+                flag_modified(row, "updated_at")
+        db.flush()
     db.commit()
     return SyncPushResponse(
         accepted=accepted,
@@ -2837,35 +2930,26 @@ def update_lactating_mother_endpoint(
 
 
 @api_router.get("/pregnant-women")
-def list_pregnant_women_endpoint() -> list[dict[str, Any]]:
-    """List all Pregnant Women beneficiaries with computed triage status."""
+def list_pregnant_women_endpoint(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
     from app.services.pregnant_women import list_pregnant_women
 
-    return list_pregnant_women()
+    _require_supervisor(current_user)
+    return list_pregnant_women(db)
 
 
 @api_router.get("/pregnant-women/{woman_id}")
-def get_pregnant_woman_endpoint(woman_id: str) -> dict[str, Any]:
-    """Get a single Pregnant Woman beneficiary profile."""
+def get_pregnant_woman_endpoint(
+    woman_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     from app.services.pregnant_women import get_pregnant_woman
 
-    row = get_pregnant_woman(woman_id)
-    if not row:
-        raise HTTPException(status_code=404, detail="Pregnant woman not found")
-    return row
-
-
-@api_router.patch("/pregnant-women/{woman_id}")
-def update_pregnant_woman_endpoint(
-    woman_id: str,
-    payload: dict[str, Any] = Body(...),
-) -> dict[str, Any]:
-    """Update vitals, ANC/Td status, nutrition, danger signs, or birth preparedness."""
-    from app.schemas.pregnant_women import PregnantWomanUpdate
-    from app.services.pregnant_women import update_pregnant_woman
-
-    validated = PregnantWomanUpdate(**payload)
-    row = update_pregnant_woman(woman_id, validated.model_dump(exclude_none=True))
+    _require_supervisor(current_user)
+    row = get_pregnant_woman(db, woman_id)
     if not row:
         raise HTTPException(status_code=404, detail="Pregnant woman not found")
     return row

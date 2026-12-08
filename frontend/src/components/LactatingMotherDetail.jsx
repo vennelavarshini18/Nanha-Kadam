@@ -145,6 +145,7 @@ export default function LactatingMotherDetail({
           <span>{backLabel || tr("स्तनपान कराने वाली माताओं पर वापस", "Back to Lactating Mothers")}</span>
         </button>
         <TriageBadge status={triage.status} tr={tr} />
+        {readOnly && <small>{tr("मातृ प्रोफ़ाइल पूर्वावलोकन", "Read-only maternal preview")}</small>}
       </div>
 
       {/* Urgent PNC Referral Banner */}

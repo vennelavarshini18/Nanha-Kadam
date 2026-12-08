@@ -123,7 +123,13 @@ export async function syncNow(session) {
   }
 
   const pendingRows = await db.sync_queue.where("status").equals("PENDING").toArray();
-  const validRows = pendingRows.filter((r) => SYNCABLE_TABLES.has(r.table));
+  const seedAtStart = (await db.meta.get("seeded_at"))?.value;
+  const validRows = pendingRows.filter((r) => {
+    if (!SYNCABLE_TABLES.has(r.table)) return false;
+    if (r.table === "practice_case") return r.payload?.user_id === resolveUserId(session);
+    const ward = r.ward_id || r.payload?.ward_id;
+    return session?.scope !== "AWW" || !ward || ward === session.wardId;
+  });
   const nonSyncableIds = pendingRows
     .filter((r) => !SYNCABLE_TABLES.has(r.table))
     .map((r) => r.queue_id);
@@ -205,7 +211,11 @@ export async function syncNow(session) {
           synced_at: nowIso,
         };
       });
-      await db.sync_queue.bulkPut(updatedQueue);
+      await db.transaction("rw", db.sync_queue, async () => {
+        for (const row of updatedQueue) {
+          await db.sync_queue.update(row.queue_id, { status: row.status, synced_at: row.synced_at });
+        }
+      });
     }
 
     const lastSync = (await db.meta.get("last_sync_at"))?.value;
@@ -231,24 +241,25 @@ export async function syncNow(session) {
         }
       }
 
-      if (grouped.size > 0) {
-        const touchedStores = [...grouped.keys()].map((name) => db.table(name));
-        await db.transaction("rw", touchedStores, async () => {
-          for (const [tableName, incomingList] of grouped.entries()) {
-            const tbl = db.table(tableName);
-            const uuids = incomingList.map((r) => r.client_uuid).filter(Boolean);
-            const existingRows = uuids.length > 0 ? await tbl.where("client_uuid").anyOf(uuids).toArray() : [];
-            const existingByUuid = new Map(existingRows.map((r) => [r.client_uuid, r]));
-            const winners = incomingList.map((incoming) =>
-              resolveLastWriteWins(existingByUuid.get(incoming.client_uuid), incoming),
-            );
-            await tbl.bulkPut(winners);
-          }
-        });
-      }
-
-      const serverTs = pullData.server_ts || new Date().toISOString();
-      await db.meta.put({ key: "last_sync_at", value: serverTs });
+      const serverTs = pullData.server_ts;
+      const touchedStores = [...grouped.keys()].map((name) => db.table(name));
+      const applied = await db.transaction("rw", [...touchedStores, db.meta], async () => {
+        if ((await db.meta.get("seeded_at"))?.value !== seedAtStart) return false;
+        if ((await db.meta.get("active_user_id"))?.value !== resolveUserId(session)) return false;
+        for (const [tableName, incomingList] of grouped.entries()) {
+          const tbl = db.table(tableName);
+          const uuids = incomingList.map((r) => r.client_uuid).filter(Boolean);
+          const existingRows = uuids.length > 0 ? await tbl.where("client_uuid").anyOf(uuids).toArray() : [];
+          const existingByUuid = new Map(existingRows.map((r) => [r.client_uuid, r]));
+          const winners = incomingList.map((incoming) =>
+            resolveLastWriteWins(existingByUuid.get(incoming.client_uuid), incoming),
+          );
+          await tbl.bulkPut(winners);
+        }
+        if (serverTs) await db.meta.put({ key: "last_sync_at", value: serverTs });
+        return true;
+      });
+      if (!applied) return { ok: false, accepted };
       return {
         ok: true,
         accepted,
@@ -259,9 +270,11 @@ export async function syncNow(session) {
       };
     }
 
-    const fallbackTs = new Date().toISOString();
-    await db.meta.put({ key: "last_sync_at", value: fallbackTs });
-    return { ok: true, accepted, lastSyncAt: fallbackTs, message: msg("सिंक पूरा हुआ।", "Sync complete.") };
+    return {
+      ok: false,
+      accepted,
+      message: msg("सर्वर से रिकॉर्ड नहीं मिले। फिर से सिंक करें।", "Could not pull server records. Try syncing again."),
+    };
   } catch {
     return {
       ok: false,

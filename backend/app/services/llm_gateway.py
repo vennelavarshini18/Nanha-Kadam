@@ -190,14 +190,14 @@ def get_about_ai_payload() -> dict[str, Any]:
             "invariant": "final_tier >= L1_tier",
             "summary": (
                 "WHO L1 clinical thresholds (SAM=RED, MAM=YELLOW) form an immutable safety floor. "
-                "Kalman smoothing, L2 drift rules, and L3 LightGBM may only raise or maintain risk, never lower it. "
+                "Later scoring can raise that tier. The browser and server use different risk evaluators. "
                 "LLMs only rephrase grounded guidelines into warm Hindi and never diagnose or alter tiers."
             ),
             "layers": [
                 "L0: Plausibility & duplicate checks (flags bad entries without blocking L1)",
                 "L1: WHO Child Growth Standards floor (SAM=RED, MAM=YELLOW — never lowered)",
                 "L2: Drift & vulnerability rules (flatline, illness, missed THR/vaccines — raise-only)",
-                "L3: Calibrated LightGBM 30d/60d + Kalman trend (raise-only)",
+                "L3: Compact 30/60-day model in the browser. The server uses a rule-based score.",
                 "LLM: Non-diagnostic Hindi communication & supervisor brief only",
             ],
         },

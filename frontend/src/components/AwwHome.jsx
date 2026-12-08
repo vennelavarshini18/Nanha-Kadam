@@ -1334,16 +1334,13 @@ export default function AwwHome({
     : null;
 
   const isPregnantCategory = selectedCategory === "pregnant";
-  const displayedPregnantList = useMemo(
-    () => (isPregnantCategory ? filterAndSortPregnantWomen(pregnantWomen, allFilter, searchQuery) : []),
-    [isPregnantCategory, pregnantWomen, allFilter, searchQuery],
-  );
-
+  const displayedPregnantList = isPregnantCategory
+    ? filterAndSortPregnantWomen(pregnantWomen, allFilter, searchQuery)
+    : [];
   const isLactatingCategory = selectedCategory === "lactating";
-  const displayedLactatingList = useMemo(
-    () => (isLactatingCategory ? filterAndSortLactatingMothers(lactatingMothers, allFilter, searchQuery) : []),
-    [isLactatingCategory, lactatingMothers, allFilter, searchQuery],
-  );
+  const displayedLactatingList = isLactatingCategory
+    ? filterAndSortLactatingMothers(lactatingMothers, allFilter, searchQuery)
+    : [];
 
   const baseListForTab = activeCategoryDef ? activeCategoryDef.items : unifiedBeneficiaries;
   const qLower = searchQuery.trim().toLowerCase();

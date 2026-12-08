@@ -185,7 +185,7 @@ export default function MeasurementForm({
 
       const auditRow = {
         meas_id: measId,
-        entered_by: `usr_aww_${child.ward_id.replace("ward_", "")}`,
+        entered_by: session?.userId || `usr_aww_${child.ward_id.replace("ward_", "")}`,
         entered_at: nowIso,
         entry_method: entryMethod,
         device_id: "pwa_local",
@@ -203,7 +203,7 @@ export default function MeasurementForm({
           operation: "UPSERT",
           status: "PENDING",
           created_at: nowIso,
-          payload: provisionalMeas,
+          payload: { ...provisionalMeas, entry_method: entryMethod, edited_from: auditRow.edited_from },
           ...meta,
         },
       ];
@@ -218,26 +218,24 @@ export default function MeasurementForm({
           version: (a.version ?? 1) + 1,
           client_uuid: a.client_uuid,
         });
-        return {
+        const updatedAction = {
           ...a,
           status: "RE_MEASURED",
           resolved_at: nowIso,
           ...actMeta,
         };
-      });
-
-      for (const act of updatedActions) {
         syncRows.push({
           queue_id: createId(ID_PREFIXES.sync_queue),
           table: "actions",
-          record_id: act.action_id,
+          record_id: updatedAction.action_id,
           operation: "UPSERT",
           status: "PENDING",
           created_at: nowIso,
-          payload: act,
-          ...meta,
+          payload: updatedAction,
+          ...actMeta,
         });
-      }
+        return updatedAction;
+      });
 
       await db.transaction(
         "rw",

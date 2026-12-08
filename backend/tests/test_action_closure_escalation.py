@@ -14,7 +14,7 @@ from sqlalchemy.pool import StaticPool
 from app.db.base import Base
 import app.models  # noqa: F401
 from app.main import app as fastapi_app
-from app.models.core import Action, Alert, Child, Household, Measurement, Risk, User, Ward
+from app.models.core import Action, Alert, Child, Household, Measurement, MeasurementAudit, Risk, User, Ward
 from app.models.derived import WorkerImpactMonthly
 from app.services.auth import get_db
 
@@ -137,11 +137,56 @@ def test_action_done_endpoint_rbac_and_on_time_impact(db_client) -> None:
         assert impact.on_time_actions == 1
 
 
-def test_remeasurement_auto_closes_action_and_increments_yellow_to_green(db_client) -> None:
+def test_sync_measurements_score_once_and_audit_idempotently(db_client, monkeypatch) -> None:
+    from app.api.v1 import router
+
+    client, sessions = db_client
+    headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    monkeypatch.setenv("FEATURE_VACCINES", "false")
+    original = router.evaluate_child_risk
+    evaluations = []
+
+    def count_evaluation(db, child_id, asof, persist):
+        evaluations.append((child_id, asof))
+        return original(db, child_id, asof, persist=persist)
+
+    monkeypatch.setattr(router, "evaluate_child_risk", count_evaluation)
+    records = [
+        {
+            "table": "measurements",
+            "client_uuid": str(uuid.uuid4()),
+            "updated_at": f"2026-10-{day}T09:00:00Z",
+            "payload": {
+                "meas_id": f"meas_outbox_{day}", "child_id": "chd_test_1", "ward_id": "ward_3",
+                "date": f"2026-10-{day}", "measured_at": f"2026-10-{day}T09:00:00Z",
+                "age_days": 420, "weight_kg": 8.1, "len_ht_cm": 76.0, "muac_cm": 12.1,
+                "meas_type": "LENGTH", "l1_class": "NORMAL", "entry_method": "VOICE",
+            },
+        }
+        for day in (10, 11)
+    ]
+    for _ in range(2):
+        result = client.post("/api/v1/sync/push", headers=headers, json={"device_id": "test", "records": records})
+        assert result.status_code == 200, result.text
+        assert result.json()["accepted"] == 2
+        assert result.json()["conflicts"] == []
+
+    asof = date(2026, 10, 11)
+    assert evaluations == [("chd_test_1", asof)]
+    with sessions() as db:
+        assert db.get(Risk, ("chd_test_1", asof)).tier == "YELLOW"
+        assert db.get(Measurement, "meas_outbox_11").l1_class == "MAM"
+        audits = db.query(MeasurementAudit).all()
+        assert {audit.meas_id for audit in audits} == {"meas_outbox_10", "meas_outbox_11"}
+        assert all(audit.entry_method == "VOICE" for audit in audits)
+
+
+def test_remeasurement_auto_closes_action_and_increments_yellow_to_green(db_client, monkeypatch) -> None:
     client, SessionLocal = db_client
     aww3_headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    monkeypatch.setenv("FEATURE_VACCINES", "false")
 
-    # 1. Seed a YELLOW measurement (MAM: ~7.5 kg at 76 cm for 14-month boy)
+    # 1. A MAM measurement with no separate overdue-vaccine alert.
     r1 = client.post(
         "/api/v1/measurements",
         headers=aww3_headers,
@@ -150,7 +195,7 @@ def test_remeasurement_auto_closes_action_and_increments_yellow_to_green(db_clie
             "child_id": "chd_test_1",
             "date": "2026-10-10",
             "age_days": 420,
-            "weight_kg": 7.5,
+            "weight_kg": 8.0,
             "len_ht_cm": 76.0,
             "meas_type": "LENGTH",
             "muac_cm": 12.1,
@@ -174,7 +219,7 @@ def test_remeasurement_auto_closes_action_and_increments_yellow_to_green(db_clie
             "child_id": "chd_test_1",
             "date": "2026-10-14",
             "age_days": 424,
-            "weight_kg": 7.7,
+            "weight_kg": 8.2,
             "len_ht_cm": 76.2,
             "meas_type": "LENGTH",
             "muac_cm": 12.2,

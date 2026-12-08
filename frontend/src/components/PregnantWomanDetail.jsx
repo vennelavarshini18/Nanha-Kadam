@@ -163,6 +163,7 @@ export default function PregnantWomanDetail({ woman, onUpdate, onBack, backLabel
           <span>{backLabel || tr("गर्भवती महिलाओं की सूची पर वापस", "Back to Pregnant Women")}</span>
         </button>
         <TriageBadge status={triage.status} tr={tr} />
+        {readOnly && <small>{tr("मातृ प्रोफ़ाइल पूर्वावलोकन", "Read-only maternal preview")}</small>}
       </div>
 
       {/* Urgent PHC Referral Banner */}
@@ -675,4 +676,3 @@ export default function PregnantWomanDetail({ woman, onUpdate, onBack, backLabel
     </section>
   );
 }
-
