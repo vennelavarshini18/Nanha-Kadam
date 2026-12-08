@@ -1,6 +1,7 @@
 """Append-only events for worker and supervisor follow-ups."""
 
 from datetime import date
+from typing import Optional
 
 from sqlalchemy import Date, ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
@@ -19,6 +20,6 @@ class VisitFollowupEvent(SyncMixin, Base):
     ward_id: Mapped[str] = mapped_column(ForeignKey("ward.ward_id"), index=True)
     actor_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"))
     note: Mapped[str] = mapped_column(Text)
-    task: Mapped[str | None] = mapped_column(String(240))
-    due: Mapped[date | None] = mapped_column(Date)
-    owner: Mapped[str | None] = mapped_column(String(16))
+    task: Mapped[Optional[str]] = mapped_column(String(240))
+    due: Mapped[Optional[date]] = mapped_column(Date)
+    owner: Mapped[Optional[str]] = mapped_column(String(16))

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+import json
 import uuid
 
 import pytest
@@ -156,6 +157,235 @@ def _login(client: TestClient, user_id: str) -> str:
     resp = client.post("/api/v1/auth/login", json={"user_id": user_id, "pin": "1234"})
     assert resp.status_code == 200, resp.text
     return resp.json()["access_token"]
+
+
+def test_correct_past_measurement_preserves_date_and_audit(unit_client, monkeypatch) -> None:
+    from app.models.core import Risk
+    from app.services.risk_engine import evaluate_child_risk
+
+    client, sessions = unit_client
+    monkeypatch.setenv("FEATURE_VACCINES", "false")
+    headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    other_ward = {"Authorization": f"Bearer {_login(client, 'usr_aww_4')}"}
+    with sessions() as db:
+        original = db.get(Measurement, "meas_base_1")
+        key = original.client_uuid
+        db.add(Measurement(
+            meas_id="meas_later", child_id=original.child_id, ward_id=original.ward_id,
+            date=date(2026, 10, 15), measured_at=datetime(2026, 10, 15, 8, tzinfo=timezone.utc),
+            age_days=651, weight_kg=9.1, len_ht_cm=75, meas_type="LENGTH", l1_class="NORMAL", z_wfh=0.1,
+        ))
+        db.flush()
+        evaluate_child_risk(db, original.child_id, date(2026, 10, 15), persist=True)
+        action = db.get(Action, "act_q_y1")
+        action.status, action.resolved_at = "OPEN", None
+        db.commit()
+    cursor = client.get("/api/v1/sync/pull", headers=headers).json()["server_ts"]
+    correction = {
+        "table": "measurements", "client_uuid": key, "version": 2,
+        "updated_at": "2026-12-07T15:00:00Z",
+        "payload": {
+            "meas_id": "meas_base_1", "child_id": "chd_e2e_1", "ward_id": "ward_3",
+            "correction_base_version": 1, "len_ht_cm": 72.5, "entry_method": "TYPED",
+            # Identity and timing cannot be changed through a correction.
+            "date": "2026-12-07", "measured_at": "2026-12-07T15:00:00Z", "age_days": 1000,
+        },
+    }
+    def push(record, auth=headers):
+        return client.post("/api/v1/sync/push", headers=auth, json={"device_id": "test", "records": [record]})
+
+    denied = push(correction, other_ward).json()
+    assert denied["rejected_indices"] == [0] and denied["rejected_measurements"] == []
+    assert push(correction).json()["accepted"] == 1
+    assert push(correction).json()["accepted"] == 1  # Replay after a lost response.
+    stale = push({**correction, "updated_at": "2026-12-07T15:01:00Z"}).json()
+    assert stale["rejected_indices"] == [0]
+    assert stale["rejected_measurements"][0]["payload"]["len_ht_cm"] == 72.5
+    with sessions() as db:
+        saved = db.get(Measurement, "meas_base_1")
+        assert (saved.client_uuid, saved.version, saved.date, saved.age_days) == (key, 2, date(2026, 9, 15), 620)
+        assert saved.measured_at.date() == date(2026, 9, 15)
+        assert saved.len_ht_cm == 72.5 and saved.z_wfh is not None
+        assert db.get(Measurement, "meas_later").len_ht_cm == 75
+        assert db.query(Measurement).filter_by(child_id=saved.child_id).count() == 2
+        audit = db.get(MeasurementAudit, saved.meas_id)
+        assert len(json.loads(audit.edited_from)["corrections"]) == 1
+        assert json.loads(audit.edited_from)["corrections"][0]["previous_reading"]["len_ht_cm"] == 68
+        assert db.get(Risk, (saved.child_id, date(2026, 9, 15))) is not None
+        assert db.get(Risk, (saved.child_id, date(2026, 10, 15))) is not None
+        assert db.get(Action, "act_q_y1").status == "OPEN"
+    pull = client.get("/api/v1/sync/pull", headers=headers, params={"since": cursor}).json()
+    updated = [row for row in pull["records"] if row["table"] == "measurements" and row["client_uuid"] == key]
+    assert len(updated) == 1 and updated[0]["payload"]["len_ht_cm"] == 72.5
+
+
+def test_delete_measurement_sync_keeps_tombstone_and_audit(unit_client, monkeypatch) -> None:
+    from app.models.core import Risk
+
+    client, sessions = unit_client
+    monkeypatch.setenv("FEATURE_VACCINES", "false")
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    other = {"Authorization": f"Bearer {_login(client, 'usr_aww_4')}"}
+    with sessions() as db:
+        key = db.get(Measurement, "meas_base_1").client_uuid
+    cursor = client.get("/api/v1/sync/pull", headers=worker).json()["server_ts"]
+    now = datetime.now(timezone.utc).isoformat()
+    record = {
+        "table": "measurements", "client_uuid": key, "version": 2, "updated_at": now, "deleted_at": now,
+        "payload": {"meas_id": "meas_base_1", "child_id": "chd_e2e_1", "ward_id": "ward_3",
+                    "deletion_base_version": 1, "weight_kg": 30},
+    }
+    def push(item, headers=worker):
+        result = client.post("/api/v1/sync/push", headers=headers, json={"device_id": "test", "records": [item]})
+        assert result.status_code == 200, result.text
+        return result.json()
+
+    denied = push(record, other)
+    assert denied["rejection_reasons"] == {"0": "WARD_ACCESS"} and not denied["rejected_measurements"]
+    stale = push({**record, "version": 3, "payload": {**record["payload"], "deletion_base_version": 2}})
+    assert stale["rejection_reasons"] == {"0": "STALE_VERSION"}
+    assert stale["rejected_measurements"][0]["deleted_at"] is None
+    assert push(record)["accepted"] == 1
+    assert push(record)["accepted"] == 1
+    undo_by_stale_edit = {**record, "deleted_at": None, "version": 3,
+                          "payload": {"meas_id": "meas_base_1", "child_id": "chd_e2e_1"}}
+    assert push(undo_by_stale_edit)["rejection_reasons"] == {"0": "RECORD_CHANGED"}
+    pulled = client.get("/api/v1/sync/pull", params={"since": cursor}, headers=worker).json()["records"]
+    assert any(row["table"] == "measurements" and row["client_uuid"] == key and row["deleted_at"] for row in pulled)
+    with sessions() as db:
+        row = db.get(Measurement, "meas_base_1")
+        assert row.deleted_at is not None and row.weight_kg == 8.5 and row.version == 2
+        audit = json.loads(db.get(MeasurementAudit, row.meas_id).edited_from)["corrections"]
+        assert len(audit) == 1 and audit[0]["operation"] == "DELETE"
+        assert db.get(Risk, (row.child_id, row.date)).l1_class == "NORMAL"
+        assert db.get(Action, "act_q_y1").status == "OPEN"
+
+
+def _registration_payload():
+    from app.services.registration import IST
+
+    now = datetime.now(IST)
+    return {
+        "registration_id": str(uuid.uuid4()), "ward_id": "ward_3",
+        "household": {"lat": 25.3, "lon": 82.9, "geo_accuracy_m": 18, "water_src": "PIPED"},
+        "child": {
+            "name": "Registration Test", "name_hi": "परीक्षण", "gender": "F",
+            "dob": (now.date() - timedelta(days=400)).isoformat(), "birth_weight_kg": 2.7,
+            "mother_name": "Caregiver", "caregiver_phone": "0000000000", "mcp_card_verified": True,
+        },
+        "measurement": {
+            "measured_at": now.isoformat(), "weight_kg": 7.2, "length_or_height_cm": 73.2,
+            "measurement_type": "RECUMBENT", "muac_cm": 11.2, "oedema": False,
+        },
+        "completed_vaccines": ["BCG"], "recent_illness_14d": ["FEVER"],
+    }
+
+
+def test_registration_is_atomic_ward_scoped_and_scored(unit_client) -> None:
+    from app.models.core import Alert, Illness, Immunisation, RiskReason, Visit
+
+    client, sessions = unit_client
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    other_ward = {"Authorization": f"Bearer {_login(client, 'usr_aww_4')}"}
+    supervisor = {"Authorization": f"Bearer {_login(client, 'usr_sup_01')}"}
+    payload = _registration_payload()
+    assert client.post("/api/v1/children/onboard", json=payload, headers=other_ward).status_code == 403
+
+    bad = _registration_payload()
+    bad["measurement"]["weight_kg"] = 30  # Passes generic bounds, fails the under-24-month L0 check.
+    blocked = client.post("/api/v1/children/onboard", json=bad, headers=worker)
+    assert blocked.status_code == 422, blocked.text
+    with sessions() as db:
+        assert db.get(Household, f"hh_{bad['registration_id']}") is None
+        assert db.get(Child, f"chd_{bad['registration_id']}") is None
+
+    response = client.post("/api/v1/children/onboard", json=payload, headers=worker)
+    assert response.status_code == 201, response.text
+    result = response.json()
+    child_id = result["child"]["child_id"]
+    assert result["household"]["lng"] == 82.9
+    assert result["measurement"]["z_wfh"] is not None
+    assert result["risk"]["tier"] == result["action"]["tier"] == "RED"
+    with sessions() as db:
+        assert db.get(Visit, f"vis_{payload['registration_id']}").gps_status == "VERIFIED"
+        assert db.get(Immunisation, (child_id, "BCG")).status == "GIVEN"
+        assert db.query(Illness).filter_by(child_id=child_id, type="FEVER").count() == 1
+        assert db.query(RiskReason).filter_by(child_id=child_id).count() > 0
+        assert db.query(Alert).filter_by(child_id=child_id).count() == 1
+    children = client.get("/api/v1/children", headers=worker).json()
+    assert any(row["child_id"] == child_id for row in children)
+    queue = client.get("/api/v1/queue", headers=worker).json()
+    assert any(row["child_id"] == child_id for row in queue["top_actions"])
+    summary = client.get("/api/v1/supervisor/summary?ward_id=ward_3", headers=supervisor).json()
+    assert summary["total_children"] == 5 and summary["tier_counts"]["RED"] == 1
+
+
+def test_offline_registration_replay_audited_location_and_migration(unit_client) -> None:
+    from app.models.core import HouseholdLocationUpdate, Illness, Risk, Thr
+    from app.services.registration import IST
+    from app.services.risk_engine import evaluate_child_risk
+
+    client, sessions = unit_client
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    supervisor = {"Authorization": f"Bearer {_login(client, 'usr_sup_01')}"}
+    uid_payload = _registration_payload()
+    uid_payload["household"] = {}  # No GPS, works without a position.
+    uid = uid_payload["registration_id"]
+    child_id, hh_id = f"chd_{uid}", f"hh_{uid}"
+    now = datetime.now(IST)
+    cursor = client.get("/api/v1/sync/pull", headers=supervisor).json()["server_ts"]
+    batch = {
+        "device_id": "offline-test",
+        "records": [{
+            "table": "child_onboarding", "client_uuid": uid,
+            "updated_at": (now - timedelta(hours=3)).isoformat(), "payload": uid_payload,
+        }],
+    }
+    for _ in range(2):
+        response = client.post("/api/v1/sync/push", headers=worker, json=batch)
+        assert response.status_code == 200, response.text
+        assert response.json()["accepted"] == 1
+    event = {
+        "event_id": str(uuid.uuid4()), "lat": 25.4, "lon": 82.8, "accuracy_m": 20,
+        "expected_version": 1, "reason": "INITIAL_PIN_INACCURATE",
+    }
+    change = client.patch(f"/api/v1/households/{hh_id}/location", json=event, headers=worker)
+    assert change.status_code == 200, change.text
+    assert change.json()["audit"]["old_lon"] is None
+    assert change.json()["audit"]["new_lon"] == 82.8
+    assert client.patch(f"/api/v1/households/{hh_id}/location", json=event, headers=worker).status_code == 200
+    linked = _registration_payload()
+    linked["household"] = {"household_id": hh_id}
+    linked["measurement"].update(visit_lat=26.0, visit_lon=82.8, accuracy_m=20)
+    linked_response = client.post("/api/v1/children/onboard", headers=worker, json=linked)
+    assert linked_response.status_code == 201, linked_response.text
+    audit = client.get("/api/v1/supervisor/household-location-audit?ward_id=ward_3", headers=supervisor).json()
+    assert audit["location_updates"][0]["event_id"] == event["event_id"]
+    assert audit["out_of_range_visits"][0]["gps_status"] == "OUT_OF_RANGE"
+    assert "lat" not in audit["out_of_range_visits"][0]
+    assert client.get("/api/v1/supervisor/household-location-audit", headers=worker).status_code == 403
+
+    with sessions() as db:
+        for month in (now.date().replace(day=1), (now.date().replace(day=1) - timedelta(days=1)).replace(day=1)):
+            db.add(Thr(child_id=child_id, ward_id="ward_3", period=month.strftime("%Y-%m"), entitled=True,
+                       collected=False, miss_reason="FAMILY_ABSENT"))
+        db.commit()
+        risk, _ = evaluate_child_risk(db, child_id, now.date(), persist=False)
+        assert "SILENT_DROPOFF" in risk.l2_flags
+    migration = {"enrollment_status": "MIGRATED_OUT", "reason": "Family moved", "date": now.date().isoformat()}
+    assert client.patch(f"/api/v1/children/{child_id}/status", json=migration, headers=worker).status_code == 200
+    with sessions() as db:
+        assert db.get(Child, child_id).status == "MIGRATED_OUT"
+        assert "SILENT_DROPOFF" not in db.get(Risk, (child_id, now.date())).l2_flags
+        assert db.query(HouseholdLocationUpdate).filter_by(household_id=hh_id).count() == 1
+        assert db.query(Measurement).filter_by(child_id=child_id).count() == 1
+        assert db.query(Illness).filter_by(child_id=child_id).count() == 1
+    pull = client.get("/api/v1/sync/pull", params={"since": cursor}, headers=supervisor)
+    records = pull.json()["records"]
+    assert any(row["table"] == "household_location_updates" for row in records)
+    assert {"children", "measurements", "households", "immunisation", "illness", "visits"} <= {row["table"] for row in records}
+    visit = next(row["payload"] for row in records if row["table"] == "visits" and row["payload"]["child_id"] == child_id)
+    assert visit["gps_status"] == "GPS_UNAVAILABLE" and "lat" not in visit
 
 
 def test_field_followup_sync_and_ai_evidence(unit_client, monkeypatch):
@@ -396,12 +626,14 @@ def test_demo_reset_endpoint_and_guard(monkeypatch: pytest.MonkeyPatch) -> None:
             headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
 
             # Mutate DB by adding a child
+            with TestingSessionLocal() as db:
+                household_id = db.query(Household).filter_by(ward_id="ward_3").first().household_id
             r_add = client.post(
                 "/api/v1/children",
                 headers=headers,
                 json={
                     "child_id": "chd_temp_demo",
-                    "household_id": "hh_3_01",
+                    "household_id": household_id,
                     "ward_id": "ward_3",
                     "name": "Temp Child",
                     "dob": "2025-06-01",

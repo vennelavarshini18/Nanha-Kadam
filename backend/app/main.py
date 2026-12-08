@@ -1,8 +1,12 @@
+import logging
 import os
+from typing import Union
 
 from dotenv import find_dotenv, load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 
 from app.api.v1.router import api_router
 
@@ -23,6 +27,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(api_router, prefix="/api/v1")
+
+
+@app.exception_handler(OperationalError)
+@app.exception_handler(PoolTimeoutError)
+async def database_unavailable(request: Request, exc: Union[OperationalError, PoolTimeoutError]):
+    sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
+    logging.getLogger(__name__).warning(
+        "Database unavailable during %s %s (%s)", request.method, request.url.path,
+        sqlstate or type(exc).__name__,
+    )
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Database temporarily unavailable"},
+        headers={"Retry-After": "30"},
+    )
 
 
 @app.get("/health")

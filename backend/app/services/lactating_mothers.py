@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any
+from typing import Any, Optional
 
 
 SEED_LACTATING_MOTHERS: list[dict[str, Any]] = [
@@ -269,12 +269,12 @@ def list_lactating_mothers() -> list[dict[str, Any]]:
     return [enrich_lactating_mother(row) for row in _MEMORY_STORE.values()]
 
 
-def get_lactating_mother(mother_id: str) -> dict[str, Any] | None:
+def get_lactating_mother(mother_id: str) -> Optional[dict[str, Any]]:
     row = _MEMORY_STORE.get(mother_id)
     return enrich_lactating_mother(row) if row else None
 
 
-def update_lactating_mother(mother_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
+def update_lactating_mother(mother_id: str, patch: dict[str, Any]) -> Optional[dict[str, Any]]:
     row = _MEMORY_STORE.get(mother_id)
     if not row:
         return None

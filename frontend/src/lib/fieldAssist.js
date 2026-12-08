@@ -26,6 +26,15 @@ export function useFieldSpeech(lang, onTranscript, onError) {
     }
   }, []);
 
+  function cancel() {
+    const recognition = recording.current;
+    if (!recognition) return;
+    recording.current = null;
+    recognition.onend = recognition.onerror = recognition.onresult = null;
+    recognition.abort();
+    setListening(false);
+  }
+
   function start() {
     if (!SpeechRecognition || recording.current) return;
     const recognition = new SpeechRecognition();
@@ -48,7 +57,7 @@ export function useFieldSpeech(lang, onTranscript, onError) {
       onError();
     }
   }
-  return { available: Boolean(SpeechRecognition), listening, start };
+  return { available: Boolean(SpeechRecognition), listening, start, cancel };
 }
 
 export function useFollowups(childId = null) {

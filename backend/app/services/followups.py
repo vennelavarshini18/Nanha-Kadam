@@ -4,7 +4,7 @@ from datetime import date
 import json
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, ValidationError
@@ -21,12 +21,12 @@ class FollowupInput(BaseModel):
     stage: Literal["REPORTED", "ASSIGNED", "CONFIRMED"]
     child_id: str = Field(min_length=1, max_length=64)
     note: str = Field(min_length=1, max_length=500, pattern=r"\S")
-    task: str | None = Field(default=None, min_length=1, max_length=240, pattern=r"\S")
-    due: date | None = None
-    owner: Literal["AWW", "SUPERVISOR"] | None = None
+    task: Optional[str] = Field(default=None, min_length=1, max_length=240, pattern=r"\S")
+    due: Optional[date] = None
+    owner: Optional[Literal["AWW", "SUPERVISOR"]] = None
 
 
-def _load_demo_child(db: Session, child_id: str, ward_id: str) -> Child | None:
+def _load_demo_child(db: Session, child_id: str, ward_id: str) -> Optional[Child]:
     """Register a bundled demo profile that only exists in the offline seed."""
     if not child_id.startswith(("chd_scripted_", "chd_bal_")):
         return None

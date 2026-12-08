@@ -43,7 +43,7 @@ export function createId(prefix) {
   return `${prefix}_${uuid}`;
 }
 
-function createUuid36() {
+export function createUuid36() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
@@ -174,6 +174,11 @@ db.version(11).stores({
   await previous.bulkDelete(events.map((row) => row.event_id));
   await tx.table("sync_queue").filter((row) => row.table === "followup_events" && Boolean(row.payload?.stage))
     .modify({ table: "visit_followup_events" });
+});
+
+db.version(12).stores({
+  households: `household_id, ward_id, migrant_flag, ${SYNC_INDEXES}`,
+  household_location_updates: `event_id, household_id, ward_id, ${SYNC_INDEXES}`,
 });
 
 /**

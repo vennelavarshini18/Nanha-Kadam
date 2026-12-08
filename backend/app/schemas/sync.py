@@ -16,6 +16,10 @@ class SyncMetadata(BaseModel):
 
 class SyncRecord(BaseModel):
     table: Literal[
+        "households",
+        "child_onboarding",
+        "child_enrollment_updates",
+        "household_location_updates",
         "children",
         "measurements",
         "attendance",
@@ -49,6 +53,8 @@ class SyncPushResponse(BaseModel):
     accepted: int = 0
     conflicts: list[str] = Field(default_factory=list)
     rejected_indices: list[int] = Field(default_factory=list)
+    rejection_reasons: dict[int, str] = Field(default_factory=dict)
+    rejected_measurements: list[SyncRecord] = Field(default_factory=list)
     server_ts: datetime
 
 

@@ -333,7 +333,7 @@ def test_delayed_offline_measurement_is_visible_to_another_device(test_client_an
         first_pull = receiver.get("/api/v1/sync/pull", headers=receiver_headers)
         assert first_pull.status_code == 200, first_pull.text
         cursor = first_pull.json()["server_ts"]
-        device_time = (datetime.fromisoformat(cursor) - timedelta(days=7)).isoformat()
+        device_time = (datetime.fromisoformat(cursor.replace("Z", "+00:00")) - timedelta(days=7)).isoformat()
         record = {
             "table": "measurements",
             "client_uuid": str(uuid.uuid4()),
@@ -373,7 +373,7 @@ def test_delayed_offline_measurement_is_visible_to_another_device(test_client_an
         push(record)
         cursor, changes = pull_after(cursor)
         assert len(changes) == 1
-        assert datetime.fromisoformat(changes[0]["updated_at"]) == datetime.fromisoformat(device_time)
+        assert datetime.fromisoformat(changes[0]["updated_at"].replace("Z", "+00:00")) == datetime.fromisoformat(device_time)
         assert "received_at" not in changes[0]["payload"]
 
         push(record)
@@ -391,7 +391,7 @@ def test_delayed_offline_measurement_is_visible_to_another_device(test_client_an
         _, changes = pull_after(cursor)
         assert len(changes) == 1
         assert changes[0]["version"] == 2
-        assert datetime.fromisoformat(changes[0]["deleted_at"]) == datetime.fromisoformat(device_time)
+        assert datetime.fromisoformat(changes[0]["deleted_at"].replace("Z", "+00:00")) == datetime.fromisoformat(device_time)
 
 
 def test_l0_guardian_and_measurement_audit(test_client_and_session) -> None:

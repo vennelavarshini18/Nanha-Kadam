@@ -12,6 +12,7 @@ from sqlalchemy import (
     JSON,
     String,
     Text,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -83,7 +84,7 @@ class Facility(Base):
     lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
 
-class Household(Base):
+class Household(SyncMixin, Base):
     __tablename__ = "households"
 
     household_id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -92,6 +93,11 @@ class Household(Base):
     )
     lat: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     lng: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    geo_accuracy_m: Mapped[Optional[float]] = mapped_column(Float)
+    geo_updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    geo_updated_by: Mapped[Optional[str]] = mapped_column(String(64))
+    geo_update_reason: Mapped[Optional[str]] = mapped_column(String(32))
+    received_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), index=True)
     wealth_q: Mapped[int] = mapped_column(Integer, nullable=False)
     mother_edu: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     water_src: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
@@ -103,6 +109,22 @@ class Household(Base):
     created_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+
+class HouseholdLocationUpdate(SyncMixin, Base):
+    __tablename__ = "household_location_updates"
+
+    event_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    household_id: Mapped[str] = mapped_column(ForeignKey("households.household_id"), index=True)
+    ward_id: Mapped[str] = mapped_column(ForeignKey("ward.ward_id"), index=True)
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.user_id"))
+    reason: Mapped[str] = mapped_column(String(32))
+    old_lat: Mapped[Optional[float]] = mapped_column(Float)
+    old_lon: Mapped[Optional[float]] = mapped_column(Float)
+    new_lat: Mapped[float] = mapped_column(Float)
+    new_lon: Mapped[float] = mapped_column(Float)
+    accuracy_m: Mapped[float] = mapped_column(Float)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class Child(SyncMixin, Base):
@@ -134,6 +156,13 @@ class Child(SyncMixin, Base):
         DateTime(timezone=True), nullable=True
     )
     status: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    mother_name: Mapped[Optional[str]] = mapped_column(String(120))
+    father_or_guardian_name: Mapped[Optional[str]] = mapped_column(String(120))
+    caregiver_phone: Mapped[Optional[str]] = mapped_column(String(32))
+    mcp_card_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    migrated_on: Mapped[Optional[date]] = mapped_column(Date)
+    migration_reason: Mapped[Optional[str]] = mapped_column(String(240))
+    received_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class CentreDay(Base):
@@ -267,6 +296,7 @@ class ThrStock(Base):
 
 class Illness(SyncMixin, Base):
     __tablename__ = "illness"
+    received_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), index=True)
 
     ill_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     child_id: Mapped[str] = mapped_column(
@@ -287,6 +317,7 @@ class Illness(SyncMixin, Base):
 
 class Immunisation(SyncMixin, Base):
     __tablename__ = "immunisation"
+    received_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), index=True)
 
     child_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("children.child_id"), primary_key=True
@@ -307,6 +338,7 @@ class Immunisation(SyncMixin, Base):
 
 class Visit(SyncMixin, Base):
     __tablename__ = "visits"
+    received_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), index=True)
 
     visit_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     child_id: Mapped[str] = mapped_column(

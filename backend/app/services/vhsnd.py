@@ -26,6 +26,7 @@ def build_vhsnd_due_list(
         .filter(
             Child.ward_id == ward_id,
             Child.deleted_at.is_(None),
+            Child.status.is_distinct_from("MIGRATED_OUT"),
             Child.is_practice.is_(False),
         )
         .all()

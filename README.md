@@ -53,6 +53,8 @@ with SessionLocal() as db:
 
 Use a fresh database for this demo seed. The seeder keeps data in an already populated database.
 
+After pulling an update, run `python -m alembic -c backend/alembic.ini upgrade head` against the database configured for the API before restarting it. An older schema can let sign-in succeed while sync fails. Existing records only need the migration step.
+
 ### 5. Run the Web App (2 Terminals)
 **Terminal 1 — FastAPI Backend (`http://localhost:8000`):**
 ```bash
@@ -65,6 +67,12 @@ uvicorn --app-dir backend app.main:app --reload --port 8000
 ```bash
 npm --prefix frontend run dev
 ```
+
+### First-time child registration
+
+Sign in as an Anganwadi Worker and open **Today → Add New Child**. Enter the child's name once and review its Hindi spelling. On browsers with speech recognition, tap a field’s microphone to dictate in Hindi. The form creates a new household and requires the caregiver details, first measurement and health-history responses. You can skip GPS. Saving opens the child profile immediately and queues one registration transaction for automatic sync.
+
+On the child profile, use **Household and enrollment** to update a home pin with a reason or record that the child moved out. Synced pin changes and out-of-range visits are visible to supervisors under **DQ & THR → Household location audit**. Migrated children remain accessible in the archived roster and leave active work queues. Household pins are stored with scoped access. Visit checks sync the result and accuracy without the raw visit coordinates.
 
 ---
 

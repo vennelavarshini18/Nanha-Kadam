@@ -148,6 +148,7 @@ def compute_child_risk_objects(
     asof: date,
     vaccines_enabled: Optional[bool] = None,
     lethargy_enabled: Optional[bool] = None,
+    update_measurement: bool = True,
 ) -> tuple[Risk, list[RiskReason], RiskSnapshotWeekly, Optional[Alert], Optional[Action], Optional[Measurement]]:
     """Pure in-memory risk computation (zero DB round-trips)."""
     latest = measurements[-1] if measurements else None
@@ -180,7 +181,8 @@ def compute_child_risk_objects(
             thr_streak = 0
         elif tr.miss_reason and tr.miss_reason != "STOCKOUT":
             thr_streak += 1
-    silent_dropoff = thr_streak >= _ATTENDANCE_RATION_RULES["thr_min_family_misses"]
+    migrated = child.status == "MIGRATED_OUT" and (child.migrated_on is None or child.migrated_on <= asof)
+    silent_dropoff = not migrated and thr_streak >= _ATTENDANCE_RATION_RULES["thr_min_family_misses"]
 
     # HCM Drop-Off: only open centre days count!
     open_att = [a for a in att_rows if a.date <= asof and a.date not in closed_dates]
@@ -189,7 +191,7 @@ def compute_child_risk_objects(
         1 for a in open_att[:_ATTENDANCE_RATION_RULES["hcm_open_record_window"]] if a.present is False
     )
     hcm_dropoff = (
-        age_months >= _ATTENDANCE_RATION_RULES["hcm_min_age_months"]
+        not migrated and age_months >= _ATTENDANCE_RATION_RULES["hcm_min_age_months"]
         and hcm_absent_recent >= _ATTENDANCE_RATION_RULES["hcm_min_absences"]
     )
 
@@ -352,7 +354,7 @@ def compute_child_risk_objects(
             version=1,
         )
 
-    if latest is not None:
+    if latest is not None and update_measurement:
         latest.l1_class = l1
         latest.tier = tier
 
@@ -366,6 +368,8 @@ def evaluate_child_risk(
     persist: bool = True,
     *,
     remeasurement_ids: Collection[str] = (),
+    refresh_history_only: bool = False,
+    preserve_followups: bool = False,
 ) -> tuple[Risk, list[RiskReason]]:
     """Evaluate L1/L2/L3 risk and explainability reasons for a single child."""
     child = db.get(Child, child_id)
@@ -440,6 +444,7 @@ def evaluate_child_risk(
         recent_illnesses=recent_illnesses,
         asof=asof,
         vaccines_enabled=vaccines_enabled,
+        update_measurement=not (refresh_history_only or preserve_followups),
     )
 
     if is_feature_enabled("forecast", default=True):
@@ -473,7 +478,17 @@ def evaluate_child_risk(
             risk_new.forecast_weeks_low = float(fc.weeks_low)
             risk_new.forecast_weeks_high = float(fc.weeks_high)
 
-    if persist:
+    def persist_snapshot() -> None:
+        db.merge(risk_new)
+        db.query(RiskReason).filter(
+            RiskReason.child_id == child_id, RiskReason.asof == asof
+        ).delete()
+        db.add_all(reason_objs)
+        db.merge(snap_new)
+
+    if persist and refresh_history_only:
+        persist_snapshot()
+    elif persist:
         now_utc = datetime.now(timezone.utc)
         existing_risk_today = db.get(Risk, (child_id, asof))
         prior_risk = (
@@ -504,7 +519,7 @@ def evaluate_child_risk(
 
         for act in open_actions:
             act_rank = _TIER_RANK.get(act.tier, 0)
-            if new_rank < act_rank:
+            if new_rank < act_rank and not preserve_followups:
                 was_open = act.status == ActionStatus.OPEN.value
                 act.status = ActionStatus.RE_MEASURED.value
                 act.resolved_at = now_utc
@@ -526,7 +541,7 @@ def evaluate_child_risk(
                 and (existing_risk_today is None or existing_risk_today.tier != Tier.GREEN.value)
             )
         )
-        if improved_yellow_to_green or on_time_closed > 0:
+        if not preserve_followups and (improved_yellow_to_green or on_time_closed > 0):
             _increment_worker_impact(
                 db=db,
                 ward_id=child.ward_id,
@@ -535,16 +550,12 @@ def evaluate_child_risk(
                 on_time_delta=on_time_closed,
             )
 
-        db.merge(risk_new)
-        db.query(RiskReason).filter(
-            RiskReason.child_id == child_id, RiskReason.asof == asof
-        ).delete()
-        db.add_all(reason_objs)
-        db.merge(snap_new)
-        if alert_new is not None and db.get(Alert, alert_new.alert_id) is None:
+        persist_snapshot()
+        if child.status != "MIGRATED_OUT" and alert_new is not None and db.get(Alert, alert_new.alert_id) is None:
             db.add(alert_new)
         if (
-            action_new is not None
+            child.status != "MIGRATED_OUT"
+            and action_new is not None
             and action_new.tier not in remaining_open_tiers
             and db.get(Action, action_new.action_id) is None
         ):
@@ -653,6 +664,7 @@ def escalate_overdue_red_actions(
         Action.tier == Tier.RED.value,
         Action.due < today,
         Action.deleted_at.is_(None),
+        Action.child_id.in_(select(Child.child_id).where(Child.status.is_distinct_from("MIGRATED_OUT"))),
     )
     if child_id is not None:
         q = q.filter(Action.child_id == child_id)

@@ -15,6 +15,7 @@ const SEED_TABLES = [
   "users",
   "facility",
   "households",
+  "household_location_updates",
   "children",
   "measurements",
   "measurement_audit",
@@ -94,9 +95,27 @@ export async function loadSeedBundle({
 
   const writeStores = [...SEED_TABLES, ...PRACTICE_TABLES, "practice_completion", "kb_snippets", "sync_queue", "meta"];
   await db.transaction("rw", writeStores.map((name) => db.table(name)), async () => {
-    const pending = clearPending ? [] : await db.sync_queue.where("status").equals("PENDING").toArray();
+    const pending = clearPending ? [] : await db.sync_queue.where("status").anyOf("PENDING", "CONFLICT").toArray();
     const restore = new Map();
+    function remember(table, key, record) {
+      if (!restore.has(table)) restore.set(table, new Map());
+      const records = restore.get(table);
+      const encoded = JSON.stringify(key);
+      records.set(encoded, resolveLastWriteWins(records.get(encoded), record));
+    }
     for (const item of pending) {
+      if (item.local_records) {
+        if (scope === "AWW" && item.ward_id !== wardId) continue;
+        for (const [name, rows] of Object.entries(item.local_records)) {
+          if (!SEED_TABLES.includes(name)) continue;
+          const store = db.table(name);
+          for (const row of rows) {
+            const key = Dexie.getByKeyPath(row, store.schema.primKey.keyPath);
+            remember(name, key, (await store.get(key)) ?? row);
+          }
+        }
+        continue;
+      }
       if (!item.payload || !SEED_TABLES.includes(item.table)) continue;
       const child = item.payload.child_id ? await db.children.get(item.payload.child_id) : null;
       const recordWard = item.ward_id || child?.ward_id || item.payload.ward_id;
@@ -112,10 +131,7 @@ export async function loadSeedBundle({
       await db.sync_queue.put({ ...item, ward_id: recordWard, local_audit: audit });
       if (scope === "AWW" && recordWard !== wardId) continue;
       if (key == null || (Array.isArray(key) && key.some((part) => part == null))) continue;
-      if (!restore.has(item.table)) restore.set(item.table, new Map());
-      const records = restore.get(item.table);
-      const keyString = JSON.stringify(key);
-      records.set(keyString, resolveLastWriteWins(records.get(keyString), record));
+      remember(item.table, key, record);
       if (audit) {
         if (!restore.has("measurement_audit")) restore.set("measurement_audit", new Map());
         restore.get("measurement_audit").set(audit.meas_id, audit);

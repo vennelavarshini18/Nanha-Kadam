@@ -294,7 +294,7 @@ def test_weight_check_sync_preserves_originals_and_urgent_action(vhsnd_client):
             "age_days": 440, "weight_kg": 7.4, "len_ht_cm": 76.0, "meas_type": "LENGTH",
             "muac_cm": 11.0 if index == 0 else 13.0,
         })
-        for index, (meas_id, child_id) in enumerate(zip(original_ids, child_ids, strict=True))
+        for index, (meas_id, child_id) in enumerate(zip(original_ids, child_ids))
     ]
     evidence = {
         "session_id": session_id, "ward_id": "ward_3", "eligible_count": 5, "shifted_count": 4,

@@ -1,6 +1,5 @@
 import { RefreshCw, X } from "lucide-react";
 import { useLang } from "../lib/i18n.js";
-
 function formatIst(iso, lang) {
   if (!iso) return lang === "en" ? "Not synced yet" : "अभी तक सिंक नहीं हुआ";
   try {
@@ -34,7 +33,7 @@ export default function SyncPanel({
 
   return (
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="sync-panel-title">
-      <div className="sheet-panel stack">
+      <div className="sheet-panel stack max-h-[90dvh] overflow-y-auto">
         <div className="row-between">
           <h2 id="sync-panel-title">{t("syncPanelTitle")}</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label={t("close")}>
@@ -52,7 +51,7 @@ export default function SyncPanel({
                 : authRequired
                   ? tr("सिंक के लिए लॉगिन करें", "Sign in to sync")
                   : conflictCount
-                    ? tr("समीक्षा ज़रूरी है", "Needs review")
+                    ? tr("कुछ बदलाव सिंक नहीं हुए", "Some changes couldn’t sync")
                     : t("statusSafe")}
           </p>
           <p className="muted">
@@ -61,8 +60,8 @@ export default function SyncPanel({
           {conflictCount > 0 && (
             <p className="muted" role="status">
               {tr(
-                `${conflictCount} रिकॉर्ड इस डिवाइस पर सहेजे हैं। सर्वर ने इन्हें स्वीकार नहीं किया।`,
-                `${conflictCount} records are saved on this device and need review. You can retry them here.`,
+                `${conflictCount} बदलाव इस डिवाइस पर सहेजे हैं। फिर से सिंक कर सकते हैं।`,
+                `${conflictCount} unsynced changes are saved on this device. You can retry below.`,
               )}
             </p>
           )}
@@ -75,6 +74,7 @@ export default function SyncPanel({
             </p>
           )}
         </div>
+
 
         <button
           type="button"

@@ -57,6 +57,13 @@ class ChildRead(ChildCreate):
     updated_at: datetime
     version: int
     deleted_at:Optional[datetime] = None
+    status: Optional[str] = None
+    mother_name: Optional[str] = None
+    father_or_guardian_name: Optional[str] = None
+    caregiver_phone: Optional[str] = None
+    mcp_card_verified: bool = False
+    migrated_on: Optional[date] = None
+    migration_reason: Optional[str] = None
 
 
 class MeasurementCreate(BaseModel):

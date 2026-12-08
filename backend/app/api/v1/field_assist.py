@@ -4,7 +4,7 @@ import json
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -27,7 +27,7 @@ class VisitNote(BaseModel):
 class VisitDraft(BaseModel):
     observation: str = Field(min_length=1, max_length=500)
     task: str = Field(max_length=240)
-    due: date | None = None
+    due: Optional[date] = None
 
 
 class TeachBackRequest(BaseModel):

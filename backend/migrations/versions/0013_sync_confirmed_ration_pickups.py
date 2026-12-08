@@ -10,6 +10,10 @@ depends_on = None
 
 
 def upgrade() -> None:
+    if op.get_context().dialect.name == "postgresql":
+        # This revision ID exceeds Alembic's default 32-character version column.
+        op.alter_column("alembic_version", "version_num", type_=sa.String(64))
+
     op.add_column("thr", sa.Column("pickup_recorded_at", sa.DateTime(timezone=True)))
     op.create_index("ix_thr_pickup_recorded_at", "thr", ["pickup_recorded_at"])
 

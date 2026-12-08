@@ -14,6 +14,8 @@ import {
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import ClusterCopilotDrawer from "../features/supervisor/ClusterCopilotDrawer.jsx";
 import { PromisesKept } from "./FieldFollowups.jsx";
+import MigratedChildren from "./MigratedChildren.jsx";
+import HouseholdLocationAudit from "./HouseholdLocationAudit.jsx";
 import {
   buildWardEwmaHistory,
   compute3MonthThrBreakdown,
@@ -1239,6 +1241,17 @@ export default function SupervisorDashboard({
               </p>
             </div>
           )}
+
+          {!readOnly && <>
+            <label className="grid gap-2 font-semibold">
+              {tr("लोकेशन समीक्षा का वार्ड", "Ward for location audit")}
+              <select className="secondary-btn" value={selectedWard} onChange={(event) => setSelectedWard(event.target.value)}>
+                {wardStats.map((ward) => <option key={ward.wardId} value={ward.wardId}>{ward.label}</option>)}
+              </select>
+            </label>
+            <HouseholdLocationAudit wardId={selectedWard} {...{ detailsMap, onSelectChild }} />
+            <MigratedChildren wardId={selectedWard} {...{ detailsMap, onSelectChild }} />
+          </>}
 
           {dqAuditEnabled && (
             <div className="card stack">

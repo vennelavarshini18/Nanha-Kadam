@@ -1,3 +1,4 @@
+import MigratedChildren from "./MigratedChildren.jsx";
 import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
@@ -128,6 +129,7 @@ export default function AwwHome({
   activeTab,
   onTabChange,
   onSelectChild,
+  onRegisterChild,
   onSelectMaternal = null,
   pregnantWomen = SEED_PREGNANT_WOMEN,
   onSelectPregnantWoman = null,
@@ -148,7 +150,12 @@ export default function AwwHome({
   const [localAllFilter, setLocalAllFilter] = useState("ALL");
   const [localHomeVisitFilter, setLocalHomeVisitFilter] = useState("ALL");
   const [localSearchQuery, setLocalSearchQuery] = useState("");
-  const [registerBanner, setRegisterBanner] = useState(false);
+  const registerChildButton = onRegisterChild && !readOnly && (
+    <button type="button" onClick={onRegisterChild}
+      className="inline-flex w-fit items-center gap-2 rounded-xl bg-[#0F4C45] px-4 py-3 min-h-11 text-white font-semibold">
+      <UserPlus size={16} aria-hidden="true" /> {tr("नया बच्चा जोड़ें", "Add New Child")}
+    </button>
+  );
 
   const selectedCategory = navState ? navState.selectedCategory : localSelectedCategory;
   const allFilter = navState ? navState.allFilter : localAllFilter;
@@ -722,6 +729,7 @@ export default function AwwHome({
 
     return (
       <section className="stack" aria-labelledby="today-title">
+        {registerChildButton}
         {/* AWW Home Plum Bento Grid */}
         <div
           className="rounded-3xl p-5 md:p-6 text-white shadow-lg"
@@ -1036,6 +1044,7 @@ export default function AwwHome({
     const presentCount = centreList.length - absentIds.size;
     return (
       <section className="stack" style={{ paddingBottom: "76px" }} aria-labelledby="centre-title">
+        {registerChildButton}
         <div>
           <h1 id="centre-title" className="page-title">
             {tr("केंद्र उपस्थिति", "Centre Roll-Call")}
@@ -1159,6 +1168,7 @@ export default function AwwHome({
   if (tab === "HOME_VISIT") {
     return (
       <section className="stack" aria-labelledby="home-visit-title">
+        {registerChildButton}
         <div className="row-between">
           <h1 id="home-visit-title" className="page-title">
             {tr("गृह भ्रमण (0-3 वर्ष)", "Home Visits (0–3 yrs)")}
@@ -1363,16 +1373,15 @@ export default function AwwHome({
 
   return (
     <section className="stack" aria-labelledby="list-title">
+      {!isPregnantCategory && !isLactatingCategory && registerChildButton}
+      {!activeCategoryDef && !readOnly && <MigratedChildren detailsMap={detailsMap} onSelectChild={onSelectChild} wardId={session?.wardId} />}
       {activeCategoryDef ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <button
               type="button"
               className="text-link-btn inline-flex items-center gap-1"
-              onClick={() => {
-                setSelectedCategory(null);
-                setRegisterBanner(false);
-              }}
+              onClick={() => setSelectedCategory(null)}
             >
               {tr("← लाभार्थी श्रेणियाँ", "← Back to Beneficiaries")}
             </button>
@@ -1386,14 +1395,6 @@ export default function AwwHome({
               )
             </h1>
           </div>
-          <button
-            type="button"
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#5E3A73] hover:bg-[#4A2C5C] text-white text-xs font-semibold px-3.5 py-2 transition cursor-pointer"
-            onClick={() => setRegisterBanner((v) => !v)}
-          >
-            <UserPlus size={14} aria-hidden="true" />
-            <span>{tr("+ नया पंजीकरण", "+ New Registration")}</span>
-          </button>
         </div>
       ) : (
         <div className="row-between">
@@ -1406,23 +1407,6 @@ export default function AwwHome({
         </div>
       )}
 
-      {registerBanner && activeCategoryDef && (
-        <div className="rounded-2xl bg-[#F3E8FA] border border-[#D8B4E2] px-4 py-3 text-xs text-[#2B2129] flex items-center justify-between gap-3">
-          <span>
-            {tr(
-              "नया लाभार्थी पंजीकरण Poshan Tracker / AWC सिंक से जुड़ता है। किसी भी बच्चे पर क्लिक कर माप या फॉलो-अप दर्ज करें।",
-              "New beneficiary registration syncs via AWC Poshan registry. Tap any child card below to record growth measurements or follow-ups.",
-            )}
-          </span>
-          <button
-            type="button"
-            className="text-xs font-semibold text-[#5E3A73] shrink-0 cursor-pointer"
-            onClick={() => setRegisterBanner(false)}
-          >
-            {tr("बंद करें", "Dismiss")}
-          </button>
-        </div>
-      )}
 
       {/* Beneficiaries Category Grid */}
       {!activeCategoryDef && (
@@ -1436,7 +1420,6 @@ export default function AwwHome({
                 setSelectedCategory(cat.key);
                 setAllFilter("ALL");
                 setSearchQuery("");
-                setRegisterBanner(false);
               }}
               className="text-left rounded-2xl bg-white border border-[#E8DDD5] p-5 min-h-[165px] md:min-h-[185px] shadow-xs hover:border-[#7C5295] transition relative overflow-hidden flex flex-col justify-between cursor-pointer"
             >

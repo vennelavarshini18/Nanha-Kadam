@@ -45,6 +45,8 @@ def check_measurement_l0(
     muac_cm: Optional[float],
     now_utc: datetime,
     muac_band: Optional[str] = None,
+    *,
+    before_reading: Optional[Measurement] = None,
 ) -> L0Result:
     """Run L0 plausibility, delta, and supervisor DQ pattern checks."""
     res = L0Result()
@@ -81,9 +83,13 @@ def check_measurement_l0(
     history = (
         db.query(Measurement)
         .filter(Measurement.child_id == child_id, Measurement.deleted_at.is_(None))
-        .order_by(Measurement.date.asc(), Measurement.measured_at.asc())
+        .order_by(Measurement.date.asc(), Measurement.measured_at.asc().nulls_first(), Measurement.meas_id.asc())
         .all()
     )
+    if before_reading is not None:
+        # Query order includes the ID to distinguish multiple measurements on the same day.
+        index = next((i for i, row in enumerate(history) if row.meas_id == before_reading.meas_id), 0)
+        history = history[:index]
     if history:
         last = history[-1]
         if len_ht_cm < float(last.len_ht_cm) - 0.5:

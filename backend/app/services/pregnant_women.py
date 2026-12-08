@@ -1,6 +1,6 @@
 """Read-only pregnancy profiles."""
 
-from typing import Any
+from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
@@ -21,6 +21,6 @@ def list_pregnant_women(db: Session) -> list[dict[str, Any]]:
     return [_profile(row) for row in rows]
 
 
-def get_pregnant_woman(db: Session, woman_id: str) -> dict[str, Any] | None:
+def get_pregnant_woman(db: Session, woman_id: str) -> Optional[dict[str, Any]]:
     row = db.get(PregnantWoman, woman_id)
     return _profile(row) if row is not None and row.deleted_at is None else None

@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { NextVisit } from "./FieldFollowups.jsx";
-import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, FileText, MapPin, SlidersHorizontal } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, FileText, MapPin, Pencil, SlidersHorizontal, Trash2 } from "lucide-react";
 import { isFeatureEnabled } from "../lib/features.js";
-import { GPS_BADGE_HI, recordSoftHomeVisit, updateHouseholdPin } from "../lib/geoHelper.js";
+import { GPS_BADGE_HI, recordSoftHomeVisit } from "../lib/geoHelper.js";
+import HouseholdManagement from "./HouseholdManagement.jsx";
 import { useLang } from "../lib/i18n.js";
 import { computeWhatIfSimulation } from "../lib/stretchFeatures.js";
 import { evaluateChildSchedule, isVaccinesEnabled, recordChildVaccine } from "../lib/vaccines.js";
@@ -29,6 +30,8 @@ const GPS_BADGE_EN = {
   NEAR: "Visit logged (nearby)",
   WEAK: "Visit logged (weak GPS)",
   UNVERIFIED: "Visit logged (offline)",
+  GPS_UNAVAILABLE: "Visit logged without GPS",
+  OUT_OF_RANGE: "Visit logged outside home range",
 };
 
 export default function ChildTimeline({
@@ -49,6 +52,8 @@ export default function ChildTimeline({
   onBack,
   backLabel = null,
   onOpenMeasure,
+  onEditMeasurement,
+  onDeleteMeasurement,
   onOpenAction,
   onOpenReferral,
   onRefresh,
@@ -60,11 +65,31 @@ export default function ChildTimeline({
   const [detailTab, setDetailTab] = useState("HISTORY");
   const [visitBadge, setVisitBadge] = useState("");
   const [loggingVisit, setLoggingVisit] = useState(false);
-  const [updatingPin, setUpdatingPin] = useState(false);
   const [editingDoseCode, setEditingDoseCode] = useState(null);
   const [markDate, setMarkDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [markSource, setMarkSource] = useState("CARD");
   const [savingVaccine, setSavingVaccine] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteMessage, setDeleteMessage] = useState("");
+  const migrated = child.status === "MIGRATED_OUT";
+
+  async function confirmDelete() {
+    if (!deleteTarget || !onDeleteMeasurement || deleting || readOnly || migrated) return;
+    setDeleting(true);
+    setDeleteMessage("");
+    try {
+      const deleted = await onDeleteMeasurement(deleteTarget);
+      setDeleteTarget(null);
+      setDeleteMessage(deleted
+        ? tr("माप इतिहास से हटाया गया।", "Measurement removed from growth history.")
+        : tr("माप बदल गया है। नया विवरण देखकर दोबारा कोशिश करें।", "The reading changed. Review the latest value and try again."));
+    } catch {
+      setDeleteMessage(tr("माप हटाया नहीं जा सका। फिर कोशिश करें।", "Could not remove the reading. Try again."));
+    } finally {
+      setDeleting(false);
+    }
+  }
   const whatIfEnabled = isFeatureEnabled("whatif", false);
   const [whatIfChanges, setWhatIfChanges] = useState({
     thrCollected: false,
@@ -86,7 +111,7 @@ export default function ChildTimeline({
   );
 
   async function handleLogHomeVisit() {
-    if (readOnly) return;
+    if (readOnly || migrated) return;
     setLoggingVisit(true);
     try {
       const { badgeText } = await recordSoftHomeVisit({ child, household, userId: session?.userId });
@@ -94,18 +119,6 @@ export default function ChildTimeline({
       if (onRefresh) await onRefresh();
     } finally {
       setLoggingVisit(false);
-    }
-  }
-
-  async function handleUpdatePin() {
-    if (readOnly || !household || updatingPin) return;
-    setUpdatingPin(true);
-    try {
-      const res = await updateHouseholdPin(household);
-      setVisitBadge(res.message_hi);
-      if (res.ok && onRefresh) await onRefresh({ skipSync: true });
-    } finally {
-      setUpdatingPin(false);
     }
   }
 
@@ -200,6 +213,9 @@ export default function ChildTimeline({
           </p>
         </div>
         <p className="reason-text">{lang === "en" ? risk.reasonEn : risk.reasonHi}</p>
+        {Number.isFinite(sortedMeas[0]?.z_wfh) && (
+          <p className="muted">{tr("WHO वजन-लंबाई/ऊँचाई ज़ेड स्कोर", "WHO weight-for-length/height z-score")} · {sortedMeas[0].z_wfh.toFixed(2)}</p>
+        )}
         {isFeatureEnabled("forecast") && risk.forecast && (
           <div className="action-box" style={{ borderColor: "var(--tier-yellow)" }}>
             <strong style={{ color: "var(--tier-yellow)" }}>
@@ -250,7 +266,7 @@ export default function ChildTimeline({
             )}
           </div>
         </div>
-        {risk.ageMode === "HOME_VISIT" && session?.scope === "AWW" && !readOnly && (
+        {risk.ageMode === "HOME_VISIT" && session?.scope === "AWW" && !readOnly && !migrated && (
           <NextVisit key={child.child_id} {...{ child, visits, measurements, actions, session, onRefresh }} />
         )}
         {risk.ageMode === "HOME_VISIT" && (
@@ -259,23 +275,12 @@ export default function ChildTimeline({
               type="button"
               className="secondary-btn"
               onClick={handleLogHomeVisit}
-              disabled={readOnly || loggingVisit}
+              disabled={readOnly || migrated || loggingVisit}
               style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
             >
               <MapPin size={16} aria-hidden="true" />
               <span>{loggingVisit ? tr("दर्ज हो रहा है...", "Logging...") : tr("गृह भेंट दर्ज करें", "Log Home Visit")}</span>
             </button>
-            {isFeatureEnabled("gps", true) && household && (
-              <button
-                type="button"
-                className="text-link-btn"
-                onClick={handleUpdatePin}
-                disabled={readOnly || updatingPin}
-                style={{ fontSize: "13px" }}
-              >
-                {updatingPin ? tr("पिन सहेज रहे हैं...", "Updating pin...") : tr("पिन बदलें", "Update Pin")}
-              </button>
-            )}
             {(visitBadge || latestVisit?.gps_status) && (
               <span
                 className="nk-tier-badge"
@@ -296,6 +301,8 @@ export default function ChildTimeline({
           </div>
         )}
       </article>
+
+      <HouseholdManagement key={child.child_id} {...{ child, household, session, readOnly, onRefresh }} />
 
       {vaccinesEnabled && (
         <div className="segmented-bar" style={{ gridTemplateColumns: "repeat(2, 1fr)" }} role="tablist">
@@ -486,11 +493,12 @@ export default function ChildTimeline({
 
           <div className="card stack">
             <h3>{tr("वजन व वृद्धि इतिहास", "Weight & Growth History")}</h3>
+            {deleteMessage && <p className="muted" role="status">{deleteMessage}</p>}
             {sortedMeas.length === 0 ? (
               <p className="muted">{tr("कोई माप उपलब्ध नहीं है।", "No measurements available.")}</p>
             ) : (
               <div className="timeline-list">
-                {sortedMeas.slice(0, 8).map((m) => (
+                {sortedMeas.map((m) => (
                   <div key={m.meas_id} className="timeline-row">
                     <div className="row-between">
                       <strong>{(m.date || m.measured_at || "").slice(0, 10)}</strong>
@@ -508,6 +516,30 @@ export default function ChildTimeline({
                             ? tr("दोनों पैरों में सूजन नहीं है", "Bilateral pitting oedema absent")
                             : tr("पैरों में सूजन की जाँच नहीं हुई", "Oedema not assessed")}
                       </p>
+                    )}
+                    {!readOnly && !migrated && (
+                      deleteTarget?.meas_id === m.meas_id ? (
+                        <div className="warning-box stack" role="group" aria-label={tr("माप हटाने की पुष्टि", "Confirm measurement deletion")}>
+                          <p>{tr("इस माप को वृद्धि इतिहास और चार्ट से हटाएँ?", "Remove this reading from growth history and the chart?")}</p>
+                          <div className="flex flex-wrap gap-3">
+                            <button type="button" className="secondary-btn" disabled={deleting} onClick={() => setDeleteTarget(null)}>
+                              {tr("रद्द करें", "Cancel")}
+                            </button>
+                            <button type="button" className="secondary-btn min-h-11 text-red-800" disabled={deleting} onClick={confirmDelete}>
+                              {deleting ? tr("हटा रहे हैं…", "Deleting…") : tr("हाँ, माप हटाएँ", "Yes, delete measurement")}
+                            </button>
+                          </div>
+                        </div>
+                      ) : <div className="flex flex-wrap gap-5">
+                        {onEditMeasurement && <button type="button" className="text-link-btn min-h-11 inline-flex items-center gap-2"
+                          disabled={deleting} onClick={() => onEditMeasurement(m.meas_id)}>
+                          <Pencil size={16} aria-hidden="true" /> {tr("माप सुधारें", "Edit measurement")}
+                        </button>}
+                        {onDeleteMeasurement && <button type="button" className="text-link-btn min-h-11 inline-flex items-center gap-2"
+                          disabled={deleting} onClick={() => {setDeleteTarget(m); setDeleteMessage("");}}>
+                          <Trash2 size={16} aria-hidden="true" /> {tr("माप हटाएँ", "Delete measurement")}
+                        </button>}
+                      </div>
                     )}
                   </div>
                 ))}
@@ -550,7 +582,7 @@ export default function ChildTimeline({
         <button
           type="button"
           className="primary-btn"
-          disabled={readOnly}
+          disabled={readOnly || migrated}
           onClick={() => onOpenMeasure(child.child_id)}
         >
           {readOnly ? tr("रीप्ले मोड में नया माप बंद है", "Read-Only in Replay Mode") : tr("नया माप दर्ज करें", "Record New Measurement")}

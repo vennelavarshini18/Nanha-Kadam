@@ -45,7 +45,8 @@ function readingComparison(value, previous, unit, lang) {
 
 export default function MeasurementForm({
   child,
-  prevMeas,
+  prevMeas: mostRecentMeasurement,
+  editingMeasurement,
   measurements = [],
   isOnline = navigator.onLine,
   session = null,
@@ -55,17 +56,28 @@ export default function MeasurementForm({
   backLabel = null,
 }) {
   const { lang, tr, pickName } = useLang();
-  const asof = indiaDate();
+  // Keep the version the worker opened even if a background sync updates the record.
+  const [original] = useState(editingMeasurement);
+  const asof = original?.date || indiaDate();
+  const ageDays = original?.age_days ?? ageDaysFromDob(child.dob, asof);
   const ageMonths = ageMonthsFromDob(child.dob, asof);
-  const isUnder24m = ageDaysFromDob(child.dob, asof) < 731;
-  const muacEligible = ageMonths >= 6;
+  const measType = original?.meas_type || (ageDays < 731 ? "LENGTH" : "HEIGHT");
+  const isLength = measType === "LENGTH";
+  const muacEligible = ageDays / 30.4375 >= 6;
+  const orderedKey = (row) => `${row.date}|${row.measured_at || ""}|${row.meas_id}`;
+  const history = original ? measurements.filter((row) =>
+    !row.deleted_at && row.meas_id !== original.meas_id && orderedKey(row) < orderedKey(original),
+  ) : measurements;
+  const prevMeas = original
+    ? history.reduce((latest, row) => !latest || orderedKey(row) > orderedKey(latest) ? row : latest, null)
+    : mostRecentMeasurement;
 
-  const [weightKg, setWeightKg] = useState("");
-  const [lenHtCm, setLenHtCm] = useState("");
-  const [muacCm, setMuacCm] = useState("");
-  const [muacBand, setMuacBand] = useState(null);
+  const [weightKg, setWeightKg] = useState(String(original?.weight_kg ?? ""));
+  const [lenHtCm, setLenHtCm] = useState(String(original?.len_ht_cm ?? ""));
+  const [muacCm, setMuacCm] = useState(String(original?.muac_cm ?? ""));
+  const [muacBand, setMuacBand] = useState(original?.muac_band ?? null);
   const muacBandEnabled = isFeatureEnabled("muac_band", false);
-  const [oedema, setOedema] = useState(false);
+  const [oedema, setOedema] = useState(original ? original.oedema ?? null : false);
   const [voiceText, setVoiceText] = useState("");
   const [showTypedVoice, setShowTypedVoice] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
@@ -199,11 +211,11 @@ export default function MeasurementForm({
         muacEligible && muacCm !== "" ? Number(Number(muacCm).toFixed(1)) : null;
 
       const nowIso = new Date().toISOString();
-      const today = indiaDate(new Date(nowIso));
-      const measId = createId(ID_PREFIXES.measurements);
-      const meta = buildSyncMeta({ updated_at: nowIso });
-      const ageDays = ageDaysFromDob(child.dob, today);
-      const measType = ageDays < 731 ? "LENGTH" : "HEIGHT";
+      const measId = original?.meas_id || createId(ID_PREFIXES.measurements);
+      const baseVersion = original?.version ?? 1;
+      const meta = buildSyncMeta({
+        updated_at: nowIso, client_uuid: original?.client_uuid, version: original ? baseVersion + 1 : 1,
+      });
       const zWfh = estimateApproxWfhZ(wt, ht, prevMeas, {
         sex: child.sex || "M",
         ageDays,
@@ -211,24 +223,25 @@ export default function MeasurementForm({
       });
 
       const provisionalMeas = {
+        ...original,
         meas_id: measId,
         child_id: child.child_id,
         ward_id: child.ward_id,
-        month_idx: (prevMeas?.month_idx ?? 0) + 1,
-        date: today,
-        measured_at: nowIso,
+        month_idx: original ? original.month_idx : (prevMeas?.month_idx ?? 0) + 1,
+        date: asof,
+        measured_at: original ? original.measured_at : nowIso,
         age_days: ageDays,
-        age_months: ageMonthsFromDob(child.dob, today),
+        age_months: original?.age_months ?? ageMonths,
         weight_kg: wt,
         len_ht_cm: ht,
         meas_type: measType,
         muac_cm: muac,
-        muac_band: muacEligible && muacBandEnabled ? muacBand : null,
+        muac_band: muacEligible && muacBandEnabled ? muacBand : original?.muac_band ?? null,
         oedema,
         z_wfh: zWfh,
-        z_wfa: prevMeas?.z_wfa ?? null,
-        z_hfa: prevMeas?.z_hfa ?? null,
-        z_muac: prevMeas?.z_muac ?? null,
+        z_wfa: original ? null : prevMeas?.z_wfa ?? null,
+        z_hfa: original ? null : prevMeas?.z_hfa ?? null,
+        z_muac: original ? null : prevMeas?.z_muac ?? null,
         l1_class: "NORMAL",
         tier: "GREEN",
         is_scripted: Boolean(child.is_scripted),
@@ -239,8 +252,8 @@ export default function MeasurementForm({
       const existingMeas = await db.measurements.where("child_id").equals(child.child_id).toArray();
       const scored = evaluateChildRisk({
         child,
-        measurements: [...existingMeas, provisionalMeas],
-        asof: today,
+        measurements: [...(original ? history : existingMeas), provisionalMeas],
+        asof,
       });
       provisionalMeas.l1_class = scored.l1Class;
       provisionalMeas.tier = scored.tier;
@@ -251,7 +264,11 @@ export default function MeasurementForm({
         entered_at: nowIso,
         entry_method: entryMethod,
         device_id: "pwa_local",
-        edited_from: prevMeas ? JSON.stringify({ weight_kg: prevMeas.weight_kg, len_ht_cm: prevMeas.len_ht_cm }) : null,
+        edited_from: original ? JSON.stringify({
+          weight_kg: original.weight_kg, len_ht_cm: original.len_ht_cm,
+          muac_cm: original.muac_cm ?? null, oedema: original.oedema ?? null,
+          muac_band: original.muac_band ?? null,
+        }) : null,
         guardian_msg: [
           ...guardianWarnings,
           firstReading && `First reading: ${firstReading.weight} kg / ${firstReading.height} cm. Saved: ${wt} kg / ${ht} cm.`,
@@ -267,22 +284,37 @@ export default function MeasurementForm({
         operation: "UPSERT",
         status: "PENDING",
         created_at: nowIso,
-        payload: { ...provisionalMeas, entry_method: entryMethod, edited_from: auditRow.edited_from },
+        payload: {
+          ...provisionalMeas, entry_method: entryMethod, edited_from: auditRow.edited_from,
+          ...(original ? { correction_base_version: baseVersion } : {}),
+        },
         ...meta,
       };
 
       // The server reviews the confirmed risk tier before resolving follow-up actions.
-      await db.transaction(
+      const saved = await db.transaction(
         "rw",
         db.measurements,
         db.measurement_audit,
         db.sync_queue,
         async () => {
+          if (original) {
+            const current = await db.measurements.get(measId);
+            if (!current || current.deleted_at || (current.version ?? 1) !== baseVersion
+              || current.updated_at !== original.updated_at || current.client_uuid !== original.client_uuid) {
+              return false;
+            }
+            await db.sync_queue.where("record_id").equals(measId)
+              .filter((row) => row.status === "CONFLICT" && row.payload?.correction_base_version != null)
+              .modify({ status: "SUPERSEDED" });
+          }
           await db.measurements.put(provisionalMeas);
           await db.measurement_audit.put(auditRow);
           await db.sync_queue.put(syncRow);
+          return true;
         },
       );
+      if (!saved) throw new Error("MEASUREMENT_CHANGED");
 
       setSavedSuccess(true);
       setTimeout(() => {
@@ -290,7 +322,9 @@ export default function MeasurementForm({
       }, 1200);
     } catch (err) {
       console.error("Failed to save measurement:", err);
-      setErrors([tr("माप सहेजने में समस्या आई।", "Failed to save measurement.")]);
+      setErrors([err.message === "MEASUREMENT_CHANGED"
+        ? tr("यह माप बदल गया है। वापस जाएँ और इसे फिर खोलें।", "This measurement changed. Go back and reopen it.")
+        : tr("माप सहेजने में समस्या आई।", "Failed to save measurement.")]);
       setSaving(false);
     }
   }
@@ -307,6 +341,10 @@ export default function MeasurementForm({
 
     const hi = validateMeasurementPlausibility(parsed, prevMeas, ageMonths, "hi");
     const en = validateMeasurementPlausibility(parsed, prevMeas, ageMonths, "en");
+    if (ageDays < 731 && parsed.weight_kg > 25 && parsed.weight_kg <= 35) {
+      hi.errors.push("इस उम्र में वजन 25 किग्रा से अधिक दर्ज नहीं किया जा सकता।");
+      en.errors.push("Weight must be at most 25 kg for a child under 24 months.");
+    }
     const signature = JSON.stringify(parsed);
     setErrors([]);
     if (hi.errors.length) {
@@ -315,18 +353,18 @@ export default function MeasurementForm({
     }
 
     const reference = {
-      sex: child.sex, ageDays: ageDaysFromDob(child.dob, asof),
-      lenHtCm: parsed.len_ht_cm, measType: isUnder24m ? "LENGTH" : "HEIGHT",
+      sex: child.sex, ageDays,
+      lenHtCm: parsed.len_ht_cm, measType,
     };
     const z = computeWhoWfhZ({ ...reference, weightKg: parsed.weight_kg });
-    const trend = assessGrowthReading(measurements, asof, z);
+    const trend = assessGrowthReading(history, asof, z);
     if (trend?.needsRecheck) {
       const low = computeWhoWeightAtZ(trend.expected - trend.recheckDelta, reference);
       const high = computeWhoWeightAtZ(trend.expected + trend.recheckDelta, reference);
       const previousLength = prevMeas?.meas_type === reference.measType ? prevMeas.len_ht_cm : null;
       for (const [language, feedback] of [["hi", hi], ["en", en]]) {
         const english = language === "en";
-        const heightLabel = isUnder24m ? (english ? "Length" : "लंबाई") : (english ? "Height" : "ऊँचाई");
+        const heightLabel = isLength ? (english ? "Length" : "लंबाई") : (english ? "Height" : "ऊँचाई");
         const weight = readingComparison(parsed.weight_kg, prevMeas?.weight_kg, english ? "kg" : "किलोग्राम", language);
         const length = readingComparison(parsed.len_ht_cm, previousLength, english ? "cm" : "सेंटीमीटर", language);
         let forecast;
@@ -354,7 +392,7 @@ export default function MeasurementForm({
   }
 
   const prevDateLabel = prevMeas ? formatShortDate(prevMeas.date || prevMeas.measured_at, lang) : "";
-  const canSubmit = weightKg.trim() !== "" && lenHtCm.trim() !== "" && !saving;
+  const canSubmit = weightKg.trim() !== "" && lenHtCm.trim() !== "" && !saving && !readOnly;
 
   if (savedSuccess) {
     return (
@@ -362,7 +400,7 @@ export default function MeasurementForm({
         <CheckCircle2 size={64} aria-hidden="true" />
         <h1 className="page-title">{tr("शाबाश! सहेज लिया गया", "Great! Saved")}</h1>
         <p className="muted">
-          {tr(
+          {original ? tr("माप में सुधार सहेजा गया।", "Measurement correction saved.") : tr(
             `${pickName(child)} का नया माप सुरक्षित हो गया है।`,
             `New measurement for ${pickName(child)} has been saved.`,
           )}
@@ -390,8 +428,11 @@ export default function MeasurementForm({
       </div>
 
       <h1 id="measure-form-title" className="page-title">
-        {tr("माप दर्ज करें", "Record Measurement")}
+        {original ? tr("माप सुधारें", "Edit measurement") : tr("माप दर्ज करें", "Record Measurement")}
       </h1>
+      {original && <p className="muted">
+        {tr("यह सुधार उसी पुराने माप की तारीख पर सहेजा जाएगा।", "This correction will be saved against the original measurement date.")}
+      </p>}
 
       {/* Collapsed "कैसे मापें?" neutral guide */}
       <div className="stack">
@@ -409,7 +450,7 @@ export default function MeasurementForm({
         </button>
         {showGuide && (
           <div className="coach-body">
-            {isUnder24m
+            {isLength
               ? tr(
                   "2 वर्ष से छोटे बच्चे को इन्फैंटोमीटर पर सीधा लिटाकर सिर और एड़ी मिलाकर लंबाई नापें।",
                   "For children under 24 months, lay them flat on an infantometer with head and heels aligned to measure length.",
@@ -505,7 +546,7 @@ export default function MeasurementForm({
               inputMode="decimal"
               step="0.1"
               min="1.0"
-              max="35.0"
+              max={ageDays < 731 ? "25.0" : "35.0"}
               required
               value={weightKg}
               onChange={(e) => {
@@ -525,7 +566,7 @@ export default function MeasurementForm({
 
         <label className="field">
           <span>
-            {isUnder24m
+            {isLength
               ? tr("लिटाकर लंबाई *", "Recumbent Length *")
               : tr("खड़े होकर ऊंचाई *", "Standing Height *")}
           </span>
@@ -626,7 +667,7 @@ export default function MeasurementForm({
         <label className="checkbox-row">
           <input
             type="checkbox"
-            checked={oedema}
+            checked={Boolean(oedema)}
             onChange={(e) => setOedema(e.target.checked)}
           />
           <span>{tr("दोनों पैरों में सूजन है", "Bilateral pitting oedema present")}</span>
@@ -725,7 +766,7 @@ export default function MeasurementForm({
             ? tr("सहेजा जा रहा है...", "Saving...")
             : guardianWarnings.length > 0
               ? tr("हाँ, माप सही है — सहेजें", "Yes, Confirmed — Save")
-              : tr("माप सहेजें", "Save Measurement")}
+              : original ? tr("सुधार सहेजें", "Save correction") : tr("माप सहेजें", "Save Measurement")}
         </button>
       </div>
     </section>

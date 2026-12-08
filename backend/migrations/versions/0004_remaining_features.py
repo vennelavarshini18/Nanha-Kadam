@@ -73,7 +73,7 @@ def upgrade() -> None:
         sa.Column("severity", sa.String(length=16), nullable=False, server_default="MED"),
         sa.Column("source", sa.String(length=32), nullable=True),
         sa.Column("detected_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("resolved", sa.Boolean(), nullable=False, server_default=sa.text("0")),
+        sa.Column("resolved", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("resolution", sa.Text(), nullable=True),
         sa.ForeignKeyConstraint(["meas_id"], ["measurements.meas_id"]),
         sa.ForeignKeyConstraint(["user_id"], ["users.user_id"]),

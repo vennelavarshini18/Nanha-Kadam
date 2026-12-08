@@ -7,6 +7,7 @@ import AwwHome from "./components/AwwHome.jsx";
 import BottomNav from "./components/BottomNav.jsx";
 import { FootprintLogo } from "./components/BrandIllustrations.jsx";
 import ChildTimeline from "./components/ChildTimeline.jsx";
+import ChildRegistration from "./components/ChildRegistration.jsx";
 import FirstRunIntro from "./components/FirstRunIntro.jsx";
 import GrowingChildOverview from "./components/GrowingChildOverview.jsx";
 import LandingPage from "./components/LandingPage.jsx";
@@ -20,6 +21,7 @@ import ReferralSlip from "./components/ReferralSlip.jsx";
 import SettingsSheet from "./components/SettingsSheet.jsx";
 import SupervisorDashboard from "./components/SupervisorDashboard.jsx";
 import SyncPanel from "./components/SyncPanel.jsx";
+import { queueMeasurementDeletion } from "./lib/measurementDeletion.js";
 import VhsndBatchView from "./components/VhsndBatchView.jsx";
 import { db, ensureDbReady } from "./db/dexie.js";
 import { loadSeedBundle, resetDemoData } from "./db/seed.js";
@@ -184,12 +186,12 @@ function AppInner() {
   const effectiveAsof = isReplayActive ? replayDates[replayWeekIdx] || realAsof : realAsof;
 
   const navigateTo = useCallback(
-    (nextView, meta = {}) => {
-      if (isReplayActive && (nextView?.screen === "MEASURE" || nextView?.screen === "VHSND")) {
+    (nextView, meta = {}, replace = false) => {
+      if (isReplayActive && ["MEASURE", "VHSND", "REGISTER_CHILD"].includes(nextView?.screen)) {
         return;
       }
       const nextStack =
-        nextView?.screen === "HOME"
+        replace ? navStack : nextView?.screen === "HOME"
           ? []
           : pushNavSnapshot(navStack, {
               view,
@@ -201,7 +203,7 @@ function AppInner() {
       setNavStack(nextStack);
       setView(nextView);
       try {
-        window.history.pushState(
+        window.history[replace ? "replaceState" : "pushState"](
           { view: nextView, awwTab, awwHomeState, navStack: nextStack },
           "",
         );
@@ -342,8 +344,10 @@ function AppInner() {
       });
 
     setDetailsMap(nextDetails);
-    setEvaluatedChildren(evaluated);
-  }, []);
+    setEvaluatedChildren(evaluated.filter(({ child }) =>
+      child.status !== "MIGRATED_OUT" || (isReplayActive && child.migrated_on && child.migrated_on > targetAsof),
+    ));
+  }, [isReplayActive]);
 
   const refreshFromDb = useCallback(
     async (activeSession) => {
@@ -618,6 +622,13 @@ function AppInner() {
     };
   }, [session, handleSyncNow, resumeSession]);
 
+  useEffect(() => {
+    if (!session || !isOnline || isReplayActive || syncing || syncAuthRequired || !pendingSyncCount) return;
+    // The API can recover while the browser stays online, without an "online" event.
+    const retry = window.setTimeout(() => handleSyncNow(), 30_000);
+    return () => window.clearTimeout(retry);
+  }, [session, isOnline, isReplayActive, syncing, syncAuthRequired, pendingSyncCount, handleSyncNow]);
+
   async function handleLogin({ token, offlineAccess: serverAccess, ...profile }) {
     sessionGenerationRef.current += 1;
     setLoading(true);
@@ -672,13 +683,16 @@ function AppInner() {
   }
 
   const selectedDetail = view.childId ? detailsMap[view.childId] : null;
+  const editedMeasurement = view.measurementId
+    ? selectedDetail?.measurements.find((row) => row.meas_id === view.measurementId && !row.deleted_at)
+    : null;
   const statusDotClass = !isOnline ? "dot-offline" : pendingSyncCount || syncConflictCount ? "dot-pending" : "dot-safe";
   const statusText = !isOnline
     ? t("statusOffline")
     : syncAuthRequired
       ? tr("सिंक के लिए लॉगिन करें", "Sign in to sync")
       : syncConflictCount > 0
-        ? tr(`${syncConflictCount} की समीक्षा करें`, `${syncConflictCount} need review`)
+        ? tr(`${syncConflictCount} सिंक नहीं हुए`, `${syncConflictCount} unsynced`)
         : pendingSyncCount > 0
           ? `${pendingSyncCount} ${t("statusPending")}`
           : t("statusSafe");
@@ -1049,6 +1063,17 @@ function AppInner() {
           })()}
           onBack={navigateBack}
         />
+      ) : view.screen === "REGISTER_CHILD" && session.scope === "AWW" && !isReplayActive ? (
+        <ChildRegistration
+          session={session}
+          ward={wardInfo}
+          onBack={navigateBack}
+          onSaved={async (childId) => {
+            await refreshFromDb(session);
+            navigateTo({ screen: "DETAIL", childId }, {}, true);
+            if (navigator.onLine) void handleSyncNow();
+          }}
+        />
       ) : view.screen === "DETAIL" && selectedDetail ? (
         <ChildTimeline
           {...selectedDetail}
@@ -1067,6 +1092,16 @@ function AppInner() {
             return tr(o.hi, o.en);
           })()}
           onBack={navigateBack}
+          onEditMeasurement={(measurementId) => navigateTo({
+            screen: "MEASURE", childId: selectedDetail.child.child_id, measurementId,
+          })}
+          onDeleteMeasurement={async (measurement) => {
+            if (isReplayActive) return false;
+            const deleted = await queueMeasurementDeletion(measurement, session);
+            await refreshFromDb(session);
+            if (deleted && navigator.onLine) void handleSyncNow();
+            return deleted;
+          }}
           onOpenMeasure={(childId) =>
             navigateTo(
               { screen: "MEASURE", childId },
@@ -1156,13 +1191,20 @@ function AppInner() {
           onSaved={() => refreshAndSync(session)}
         />
       ) : view.screen === "MEASURE" && selectedDetail && !isReplayActive ? (
-        <MeasurementForm
+        view.measurementId && !editedMeasurement ? (
+          <section className="card stack">
+            <p role="status">{tr("यह माप अब उपलब्ध नहीं है।", "This measurement is no longer available.")}</p>
+            <button type="button" className="secondary-btn" onClick={navigateBack}>{tr("वापस", "Back")}</button>
+          </section>
+        ) : <MeasurementForm
+          key={view.measurementId || selectedDetail.child.child_id}
           child={selectedDetail.child}
           prevMeas={selectedDetail.risk.latestMeas}
+          editingMeasurement={editedMeasurement}
           measurements={selectedDetail.measurements}
           isOnline={isOnline}
           session={session}
-          readOnly={isReplayActive}
+          readOnly={isReplayActive || selectedDetail.child.status === "MIGRATED_OUT"}
           backLabel={(() => {
             const o = getOriginLabel(
               navStack[navStack.length - 1] || {
@@ -1176,6 +1218,12 @@ function AppInner() {
           })()}
           onCancel={navigateBack}
           onSaved={async () => {
+            if (view.measurementId) {
+              await refreshFromDb(session);
+              navigateBack();
+              if (navigator.onLine) void handleSyncNow();
+              return;
+            }
             await refreshAndSync(session);
             navigateBack();
           }}
@@ -1220,6 +1268,7 @@ function AppInner() {
           navState={awwHomeState}
           onNavStateChange={setAwwHomeState}
           onSelectChild={(childId) => navigateTo({ screen: "DETAIL", childId })}
+          onRegisterChild={() => navigateTo({ screen: "REGISTER_CHILD", childId: null })}
           onSelectMaternal={(maternalId) => navigateTo({ screen: "MATERNAL_PROFILE", childId: null, maternalId })}
           pregnantWomen={pregnantWomen}
           onSelectPregnantWoman={(womanId) => navigateTo({ screen: "PREGNANT_DETAIL", childId: null, womanId, motherId: null })}

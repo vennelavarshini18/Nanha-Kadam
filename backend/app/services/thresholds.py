@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
@@ -120,7 +120,7 @@ def _parse_scalar(raw: str) -> Any:
 def _parse_simple_yaml(text: str) -> dict[str, Any]:
     """Parse two-level key/value YAML without external dependencies."""
     data: dict[str, Any] = {}
-    current_section: str | None = None
+    current_section: Optional[str] = None
     for raw_line in text.splitlines():
         line = raw_line.split("#", 1)[0].rstrip()
         if not line.strip():

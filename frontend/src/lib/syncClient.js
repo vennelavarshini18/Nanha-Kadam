@@ -4,6 +4,8 @@ import { importOfflineAccess, verifyOfflineAccess } from "./offlineAccess.js";
 import { parseHindiVoiceUtterance } from "./riskEngine.js";
 
 const SYNCABLE_TABLES = new Set([
+  "households",
+  "household_location_updates",
   "children",
   "measurements",
   "attendance",
@@ -21,6 +23,8 @@ const SYNCABLE_TABLES = new Set([
   "counselling_plays",
   "visit_followup_events",
 ]);
+const COMMAND_TABLES = new Set(["child_onboarding", "child_enrollment_updates"]);
+const canUpload = (table) => SYNCABLE_TABLES.has(table) || COMMAND_TABLES.has(table);
 
 export const API_BASE = (import.meta.env?.VITE_API_BASE_URL || "").replace(/\/$/, "");
 
@@ -191,7 +195,7 @@ async function mergeCompoundRecords(table, incoming, legacyId, keyField) {
 let syncTail = Promise.resolve();
 
 function belongsToSyncSession(row, session) {
-  if (!session || !SYNCABLE_TABLES.has(row.table)) return false;
+  if (!session || !canUpload(row.table)) return false;
   if (row.table === "practice_case") return row.payload?.user_id === resolveUserId(session);
   if (row.table === "visit_followup_events") return row.payload?.actor_id === resolveUserId(session);
   const ward = row.ward_id || row.payload?.ward_id;
@@ -251,7 +255,7 @@ async function runSync(session, retryConflicts) {
   const seedAtStart = (await db.meta.get("seeded_at"))?.value;
   const validRows = pendingRows.filter((row) => belongsToSyncSession(row, session));
   const nonSyncableIds = pendingRows
-    .filter((r) => r.status === "PENDING" && !SYNCABLE_TABLES.has(r.table))
+    .filter((r) => r.status === "PENDING" && !canUpload(r.table))
     .map((r) => r.queue_id);
 
   // Clean up any unsupported non-syncable local rows so the pending badge stays accurate
@@ -266,10 +270,18 @@ async function runSync(session, retryConflicts) {
     return authRequired(0);
   }
 
+  let accepted = 0;
+  const databaseUnavailable = () => ({
+    ok: false,
+    accepted,
+    message: msg(
+      "सर्वर का डेटाबेस अभी उपलब्ध नहीं है। आपके रिकॉर्ड इस डिवाइस पर सुरक्षित हैं। फिर से सिंक करें।",
+      "The server database is temporarily unavailable. Your records are saved on this device. Try syncing again.",
+    ),
+  });
   try {
-    let accepted = 0;
     if (validRows.length > 0 || practiceRows.length > 0) {
-      const order = { vhsnd_session: -1, vhsnd_weight_checks: 1, followup_events: 2 };
+      const order = { child_onboarding: -2, vhsnd_session: -1, vhsnd_weight_checks: 1, followup_events: 2, child_enrollment_updates: 3 };
       // Batch sessions precede their measurements, and verification references those measurements.
       validRows.sort((a, b) =>
         (order[a.table] ?? 0) - (order[b.table] ?? 0) ||
@@ -282,7 +294,7 @@ async function runSync(session, retryConflicts) {
         updated_at: r.updated_at || r.created_at || new Date().toISOString(),
         version: r.version || 1,
         deleted_at: r.deleted_at || null,
-        payload: {
+        payload: COMMAND_TABLES.has(r.table) || r.table === "household_location_updates" ? r.payload : {
           ...(r.payload || {}),
           client_uuid: normalizeUuid36(r.client_uuid),
         },
@@ -307,9 +319,17 @@ async function runSync(session, retryConflicts) {
       if (pushRes.status === 401) {
         return authRequired(0, await rejectAuthToken(token, pushRes));
       }
+      if (pushRes.status === 503) return databaseUnavailable();
 
       if (!pushRes.ok) {
-        throw new Error(`Sync push failed (${pushRes.status})`);
+        return {
+          ok: false,
+          accepted,
+          message: msg(
+            `सर्वर रिकॉर्ड अपलोड नहीं कर सका (HTTP ${pushRes.status})। फिर से सिंक करें।`,
+            `The server could not upload your records (HTTP ${pushRes.status}). Try syncing again.`,
+          ),
+        };
       }
 
       const pushData = await pushRes.json();
@@ -325,12 +345,30 @@ async function runSync(session, retryConflicts) {
         ...row,
         status: wasRejected(index) ? "CONFLICT" : "SYNCED",
         synced_at: wasRejected(index) ? null : nowIso,
+        rejection_reason: wasRejected(index) ? pushData.rejection_reasons?.[index] || row.rejection_reason || null : null,
       }));
-      await db.transaction("rw", db.sync_queue, db.practice_completion, async () => {
+      const rejectedMeasurements = new Map((pushData.rejected_measurements || []).map((record) => [
+        record.payload.meas_id, {
+          ...record.payload, client_uuid: record.client_uuid, version: record.version,
+          updated_at: record.updated_at, deleted_at: record.deleted_at ?? null,
+        },
+      ]));
+      await db.transaction("rw", db.sync_queue, db.practice_completion, db.measurements, async () => {
         for (const row of updatedQueue) {
           const current = await db.sync_queue.get(row.queue_id);
-          if (current?.version === row.version && current?.updated_at === row.updated_at) {
-            await db.sync_queue.update(row.queue_id, { status: row.status, synced_at: row.synced_at });
+          if (current?.version === row.version && current?.updated_at === row.updated_at && current.status !== "SUPERSEDED") {
+            await db.sync_queue.update(row.queue_id, {
+              status: row.status, synced_at: row.synced_at, rejection_reason: row.rejection_reason,
+              ...(row.status === "SYNCED" && row.local_records ? { local_records: null, payload: null } : {}),
+            });
+            if (row.status === "CONFLICT" &&
+              (row.payload?.correction_base_version != null || row.payload?.deletion_base_version != null)) {
+              const server = rejectedMeasurements.get(row.record_id);
+              const local = server && await db.measurements.get(row.record_id);
+              if (local?.version === row.version && local?.updated_at === row.updated_at) {
+                await db.measurements.put(server);
+              }
+            }
           }
         }
         for (const [index, row] of practiceRows.entries()) {
@@ -338,7 +376,10 @@ async function runSync(session, retryConflicts) {
           const current = await db.practice_completion.get(key);
           if (current?.client_uuid !== row.client_uuid) continue;
           if (wasRejected(validRows.length + index)) {
-            await db.practice_completion.update(key, { sync_status: "CONFLICT" });
+            await db.practice_completion.update(key, {
+              sync_status: "CONFLICT",
+              rejection_reason: pushData.rejection_reasons?.[validRows.length + index] || current.rejection_reason || null,
+            });
           } else {
             await db.practice_completion.delete(key);
           }
@@ -356,6 +397,7 @@ async function runSync(session, retryConflicts) {
     if (pullRes.status === 401) {
       return authRequired(accepted, await rejectAuthToken(token, pullRes));
     }
+    if (pullRes.status === 503) return databaseUnavailable();
     if (pullRes.ok) {
       const pullData = await pullRes.json();
       const grouped = new Map();
@@ -381,6 +423,11 @@ async function runSync(session, retryConflicts) {
         if ((await db.meta.get("active_user_id"))?.value !== resolveUserId(session)) return false;
         for (const [tableName, incomingList] of grouped.entries()) {
           const tbl = db.table(tableName);
+          if (tableName === "households") {
+            const existing = await tbl.bulkGet(incomingList.map((row) => row.household_id));
+            await tbl.bulkPut(incomingList.map((row, index) => resolveLastWriteWins(existing[index], row)));
+            continue;
+          }
           if (tableName === "attendance" || tableName === "immunisation") {
             await (tableName === "attendance"
               ? mergeCompoundRecords(tbl, incomingList, "attendance_id", "date")
@@ -399,6 +446,14 @@ async function runSync(session, retryConflicts) {
               const local = existingByUuid.get(winner.client_uuid);
               return local && local.report_id !== winner.report_id ? [local.report_id] : [];
             });
+            if (row.status === "CONFLICT" && row.payload?.correction_base_version != null) {
+              const server = rejectedMeasurements.get(row.record_id);
+              const local = server && await db.measurements.get(row.record_id);
+              if (local?.version === row.version && local?.updated_at === row.updated_at) {
+                // The rejected draft stays in the outbox for review; the chart shows the server reading.
+                await db.measurements.put(server);
+              }
+            }
             await tbl.bulkDelete(replacements);
           }
           await tbl.bulkPut(winners);
@@ -415,8 +470,8 @@ async function runSync(session, retryConflicts) {
         lastSyncAt: serverTs,
         message: remaining.conflicts
           ? msg(
-              `${accepted} सिंक हुए। ${remaining.conflicts} रिकॉर्ड की समीक्षा ज़रूरी है।`,
-              `${accepted} synced. ${remaining.conflicts} need review.`,
+              `${accepted} सिंक हुए। ${remaining.conflicts} बदलाव सिंक नहीं हुए।`,
+              `${accepted} synced. ${remaining.conflicts} couldn’t sync.`,
             )
           : accepted > 0
             ? msg(`${accepted} रिकॉर्ड सिंक हो गए।`, `${accepted} records synced.`)
@@ -435,7 +490,7 @@ async function runSync(session, retryConflicts) {
     return {
       ok: false,
       offline: false,
-      accepted: 0,
+      accepted,
       message: msg(
         "सर्वर से संपर्क नहीं हो सका — आपका डेटा डिवाइस में सुरक्षित है।",
         "Could not reach server — your data is safe on this device.",

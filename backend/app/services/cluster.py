@@ -71,6 +71,7 @@ def detect_ward_cluster(db: Session, ward_id: str, week: Optional[str] = None) -
         .filter(
             Child.ward_id == ward_id,
             Child.deleted_at.is_(None),
+            Child.status.is_distinct_from("MIGRATED_OUT"),
             Child.is_practice.is_(False),
         )
         .all()

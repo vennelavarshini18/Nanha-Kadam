@@ -100,10 +100,10 @@ class RiskEvaluateResponse(BaseModel):
 class ActionDoneRequest(BaseModel):
     notes: Optional[str] = Field(default=None, max_length=500)
     override_not_applicable: bool = False
-    override_reason: Literal[
+    override_reason: Optional[Literal[
         "MIGRATED_TEMPORARILY", "ALREADY_IN_NRC_HOSPITAL",
         "REFERRAL_DECLINED_COUNSELLED", "CONTEXT_NOT_APPLICABLE",
-    ] | None = None
+    ]] = None
     override_note: Optional[str] = Field(default=None, max_length=500)
 
     @model_validator(mode="after")

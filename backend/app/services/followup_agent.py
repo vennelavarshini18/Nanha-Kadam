@@ -6,7 +6,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
@@ -36,7 +36,7 @@ class EventWrite(BaseModel):
     kind: Literal["APPROVE", "STOCK_AVAILABLE", "PICKUP_CONFIRMED"]
     asof: date
     fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
-    action: str | None = None
+    action: Optional[str] = None
     tools: list[str] = Field(default_factory=list, max_length=4)
 
 
@@ -44,11 +44,11 @@ def _digest(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def _fact(code: str, ref: str | None = None, value=None) -> dict:
+def _fact(code: str, ref: Optional[str] = None, value=None) -> dict:
     return {"code": code, "ref": ref, "value": value}
 
 
-def _latest_approval(events: list[FollowupEvent]) -> FollowupEvent | None:
+def _latest_approval(events: list[FollowupEvent]) -> Optional[FollowupEvent]:
     return next((event for event in reversed(events) if event.kind == "APPROVE"), None)
 
 
@@ -173,7 +173,7 @@ def _thr_case(child, rows, stocks, reports, actions, note, events, ward):
     return case
 
 
-def review_cases(db, ward: str, asof: date, only_case: str | None = None) -> list[dict]:
+def review_cases(db, ward: str, asof: date, only_case: Optional[str] = None) -> list[dict]:
     """Read the ward's source records. A targeted review uses the same evidence as discovery."""
     since_month = (asof - timedelta(days=100)).isoformat()[:7]
     month = asof.isoformat()[:7]
@@ -189,6 +189,7 @@ def review_cases(db, ward: str, asof: date, only_case: str | None = None) -> lis
     if not only_case or only_case.startswith("thr:"):
         children = db.query(Child).filter(
             Child.ward_id == ward, Child.deleted_at.is_(None), Child.is_practice.is_(False),
+            Child.status.is_distinct_from("MIGRATED_OUT"),
             (Child.status == "ACTIVE") | Child.status.is_(None),
         )
         if only_case:

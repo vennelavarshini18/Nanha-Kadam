@@ -637,6 +637,8 @@ export function evaluateChildRisk({
         graceDays: THRESHOLDS.vaccine.grace_days,
       }).filter((im) => im.status === "OVERDUE").length
     : 0;
+  const migrated = child.status === "MIGRATED_OUT" && (!child.migrated_on || child.migrated_on <= asofStr);
+  if (migrated) familyThrMissStreak = 0;
   if (familyThrMissStreak >= attendanceRationRules.thr_min_family_misses) {
     l2Flags.push("SILENT_DROPOFF");
   }
@@ -666,7 +668,7 @@ export function evaluateChildRisk({
   const hcmAbsences = openAtt.slice(0, attendanceRationRules.hcm_open_record_window)
     .filter((row) => row.present === false).length;
   const ageAtReviewMonths = child.dob ? ageDaysFromDob(child.dob, asofStr) / 30.4375 : ageMonths;
-  if (ageAtReviewMonths >= attendanceRationRules.hcm_min_age_months
+  if (!migrated && ageAtReviewMonths >= attendanceRationRules.hcm_min_age_months
     && hcmAbsences >= attendanceRationRules.hcm_min_absences) {
     l2Flags.push("HCM_DROPOFF");
   }
@@ -697,8 +699,8 @@ export function evaluateChildRisk({
             : null,
         flatline_2m: l2Flags.includes("FLATLINE") ? 1 : 0,
         thr_missed_streak_family: familyThrMissStreak,
-        hcm_attendance_rate: recentAtt.length > 0 ? (recentAtt.length - absentCount) / recentAtt.length : 1,
-        hcm_missed_streak: absentCount,
+        hcm_attendance_rate: !migrated && recentAtt.length > 0 ? (recentAtt.length - absentCount) / recentAtt.length : 1,
+        hcm_missed_streak: migrated ? 0 : absentCount,
         diarrhoea_14d: illFiltered.some((i) => i.type === "DIARRHOEA") ? 1 : 0,
         fever_14d: illFiltered.some((i) => i.type === "FEVER") ? 1 : 0,
         illness_count_60d: illFiltered.length,

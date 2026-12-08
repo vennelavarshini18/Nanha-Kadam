@@ -12,6 +12,20 @@ url = make_url(database_url)
 if url.drivername in {"postgres", "postgresql"}:
     url = url.set(drivername="postgresql+psycopg")
 
-connect_args = {"check_same_thread": False} if url.get_backend_name() == "sqlite" else {}
-engine = create_engine(url, connect_args=connect_args)
+engine_options = {}
+if url.get_backend_name() == "sqlite":
+    engine_options["connect_args"] = {"check_same_thread": False}
+elif url.get_driver_name() == "psycopg":
+    # Probe pooled connections before using them, especially after idle periods.
+    engine_options.update(
+        pool_pre_ping=True,
+        pool_recycle=300,
+        connect_args={
+            "connect_timeout": 8,
+            "keepalives_idle": 20,
+            "keepalives_interval": 5,
+            "keepalives_count": 3,
+        },
+    )
+engine = create_engine(url, **engine_options)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)

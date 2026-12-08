@@ -165,11 +165,18 @@ from app.services.whatif import compute_whatif_simulation
 from app.api.v1.field_assist import field_router
 from app.models.followups import VisitFollowupEvent
 from app.services.followups import accept_followup_event
+from app.models.core import Household, HouseholdLocationUpdate
+from app.services.registration import (
+    ACTIVE_CHILD, RECEIPT_MODELS, LocationInput, MigrationInput, OnboardingInput,
+    mark_migrated, model_row, onboard_child, receipt_lock, scoped_row, update_location,
+)
 
 api_router = APIRouter()
 api_router.include_router(field_router)
 
 _SYNC_MODEL_MAP: dict[str, tuple[Any, str]] = {
+    "households": (Household, "household_id"),
+    "household_location_updates": (HouseholdLocationUpdate, "event_id"),
     "children": (Child, "child_id"),
     "measurements": (Measurement, "meas_id"),
     "attendance": (Attendance, "attendance_id"),
@@ -255,10 +262,17 @@ def sync_push(
 ) -> SyncPushResponse:
     accepted = 0
     rejected_indices: list[int] = []
+    rejection_reasons: dict[int, str] = {}
     risk_dates: dict[str, date] = {}
     audited_measurements: set[str] = set()
     measurement_writes: dict[str, tuple[Measurement, datetime]] = {}
     new_measurement_ids: dict[str, set[str]] = {}
+    corrections: dict[str, date] = {}
+    corrected_ids: set[str] = set()
+    rejected_measurements: dict[str, Measurement] = {}
+    newly_received = []
+    if payload.records:
+        receipt_lock(db)
     # Older clients paired each measurement with optimistic action closures at the same timestamp.
     measurement_attempts = {
         (record.payload["child_id"], _to_utc(record.updated_at))
@@ -269,6 +283,38 @@ def sync_push(
     }
 
     for index, rec in enumerate(payload.records):
+        if rec.table in {"child_onboarding", "child_enrollment_updates", "household_location_updates"}:
+            try:
+                with db.begin_nested():
+                    if rec.deleted_at is not None:
+                        raise HTTPException(422, "Registration changes cannot be deleted")
+                    if rec.table == "child_onboarding":
+                        command = OnboardingInput.model_validate(rec.payload)
+                        if str(command.registration_id) != rec.client_uuid:
+                            raise HTTPException(422, "Registration ID must match the sync ID")
+                        onboard_child(db, current_user, command, _to_utc(rec.updated_at))
+                    elif rec.table == "household_location_updates":
+                        command = LocationInput.model_validate(rec.payload.get("change"))
+                        if str(command.event_id) != rec.client_uuid:
+                            raise HTTPException(422, "Location update ID must match the sync ID")
+                        update_location(db, current_user, rec.payload.get("household_id"), command)
+                    else:
+                        mark_migrated(db, current_user, rec.payload.get("child_id"),
+                                      MigrationInput.model_validate(rec.payload.get("change")))
+                accepted += 1
+            except HTTPException as exc:
+                rejection_reasons[index] = {403: "WARD_ACCESS", 404: "RECORD_MISSING",
+                                            409: "STALE_VERSION"}.get(exc.status_code, "INVALID_VALUES")
+                rejected_indices.append(index)
+            except ValidationError:
+                rejection_reasons[index] = "INVALID_VALUES"
+                rejected_indices.append(index)
+            continue
+
+        if rec.table == "households":
+            rejected_indices.append(index)  # Household writes must go through registration or the audit workflow.
+            continue
+
         if rec.table == "visit_followup_events":
             if accept_followup_event(db, current_user, rec):
                 accepted += 1
@@ -378,11 +424,15 @@ def sync_push(
         # Enforce AWW ward boundary on pushed records if ward_id present
         rec_ward = rec.payload.get("ward_id")
         if current_user.role == "AWW" and rec_ward and rec_ward != current_user.ward_id:
+            rejection_reasons[index] = "WARD_ACCESS"
             rejected_indices.append(index)
             continue
 
+        is_correction = rec.table == "measurements" and "correction_base_version" in rec.payload
+        is_deletion = rec.table == "measurements" and "deletion_base_version" in rec.payload
+        is_measurement_change = is_correction or is_deletion
         existing_query = db.query(model_cls)
-        if rec.table == "actions":
+        if rec.table == "actions" or is_measurement_change:
             existing_query = existing_query.with_for_update()
         existing = existing_query.filter(model_cls.client_uuid == rec.client_uuid).first()
         if existing is None and pk_field in rec.payload:
@@ -395,21 +445,52 @@ def sync_push(
 
         incoming_ts = _to_utc(rec.updated_at)
         data = dict(rec.payload)
+        data.pop("received_at", None)
         if rec.table == "visits" and "gps_coaching" in data:
             if data.get("gps_status") != "VERIFIED" or data["gps_coaching"] not in ("FAST_TRAVEL", "REPEATED_FIX"):
                 data["gps_coaching"] = None
         child_id = data.get("child_id") or getattr(existing, "child_id", None)
+        if rec.table == "children":
+            household_id = data.get("household_id") or getattr(existing, "household_id", None)
+            household = db.get(Household, household_id) if household_id else None
+            ward_id = data.get("ward_id") or getattr(existing, "ward_id", None)
+            if (
+                household is None or household.deleted_at is not None or household.ward_id != ward_id
+                or (existing is not None and (existing.ward_id != ward_id or existing.household_id != household_id))
+                or (current_user.role == "AWW" and ward_id != current_user.ward_id)
+            ):
+                rejected_indices.append(index)
+                continue
+            for field in ("status", "migrated_on", "migration_reason"):
+                data.pop(field, None)
         child = db.get(Child, child_id) if child_id and rec.table != "children" else None
         if current_user.role == Role.AWW.value and any(
             ward_id and ward_id != current_user.ward_id
             for ward_id in (getattr(existing, "ward_id", None), getattr(child, "ward_id", None))
         ):
+            rejection_reasons[index] = "WARD_ACCESS"
             rejected_indices.append(index)
             continue
         if child_id and rec.table != "children" and (child is None or child.deleted_at is not None):
+            rejection_reasons[index] = "CHILD_UNAVAILABLE"
             rejected_indices.append(index)
             continue
         if existing is not None and getattr(existing, "child_id", child_id) != child_id:
+            rejection_reasons[index] = "RECORD_CHANGED"
+            rejected_indices.append(index)
+            continue
+        if is_measurement_change and (
+            existing is None
+            or (is_correction and (existing.deleted_at is not None or rec.deleted_at is not None or is_deletion))
+            or (is_deletion and rec.deleted_at is None)
+            or data.get("meas_id") != existing.meas_id or rec.client_uuid != existing.client_uuid
+            or child is None or child.status == "MIGRATED_OUT"
+        ):
+            if existing is not None and data.get("meas_id") == existing.meas_id and child is not None:
+                rejected_measurements[existing.meas_id] = existing
+            rejection_reasons[index] = "RECORD_MISSING" if existing is None else (
+                "CHILD_UNAVAILABLE" if child is None or child.status == "MIGRATED_OUT" else "RECORD_CHANGED"
+            )
             rejected_indices.append(index)
             continue
         if (
@@ -458,10 +539,24 @@ def sync_push(
         if existing is not None:
             existing_ts = _to_utc(existing.updated_at)
             same_write = rec.client_uuid == existing.client_uuid and rec.version == existing.version and incoming_ts == existing_ts
+            if is_deletion:
+                same_write = same_write and existing.deleted_at is not None and _to_utc(existing.deleted_at) == _to_utc(rec.deleted_at)
             repair_completion = same_write and done_request is not None and existing.resolved_at is None
             if same_write and not repair_completion:
                 accepted += 1
                 continue
+            if rec.table == "measurements" and existing.deleted_at is not None and rec.deleted_at is None:
+                rejected_measurements[existing.meas_id] = existing
+                rejection_reasons[index] = "RECORD_CHANGED"
+                rejected_indices.append(index)
+                continue
+            if is_measurement_change:
+                base_version = data.get("deletion_base_version" if is_deletion else "correction_base_version")
+                if existing.deleted_at is not None or type(base_version) is not int or base_version != existing.version or rec.version != base_version + 1:
+                    rejected_measurements[existing.meas_id] = existing
+                    rejection_reasons[index] = "STALE_VERSION"
+                    rejected_indices.append(index)
+                    continue
             if rec.table in {"vhsnd_session", "vhsnd_weight_checks"} and (
                 rec.client_uuid == existing.client_uuid and rec.version < existing.version
             ):
@@ -471,6 +566,7 @@ def sync_push(
             if not repair_completion and (rec.version < existing.version or (
                 rec.version == existing.version and incoming_ts <= existing_ts
             )):
+                rejection_reasons[index] = "STALE_VERSION"
                 rejected_indices.append(index)
                 continue
 
@@ -499,10 +595,16 @@ def sync_push(
                 rejected_indices.append(index)
                 continue
             if existing is not None:
+                if is_correction:
+                    editable = ("weight_kg", "len_ht_cm", "muac_cm", "muac_band", "oedema", "entry_method")
+                    data = {field: data[field] for field in editable if field in data}
                 data = {**{col.name: getattr(existing, col.name) for col in model_cls.__table__.columns}, **data}
             try:
                 measurement = MeasurementCreate.model_validate(data)
             except ValidationError:
+                if is_correction:
+                    rejected_measurements[existing.meas_id] = existing
+                rejection_reasons[index] = "INVALID_VALUES"
                 rejected_indices.append(index)
                 continue
             muac_band = measurement.muac_band.value if (
@@ -511,11 +613,17 @@ def sync_push(
             weight = round(measurement.weight_kg, 1)
             height = round(measurement.len_ht_cm, 1)
             muac = round(measurement.muac_cm, 1) if measurement.muac_cm is not None else None
+            if is_correction and measurement.age_days / 30.4375 < 6:
+                muac = muac_band = None
             l0 = check_measurement_l0(
                 db, child.child_id, current_user.user_id, measurement.age_days,
                 weight, height, muac, incoming_ts, muac_band,
+                before_reading=existing if is_correction else None,
             )
             if l0.has_blocking:
+                if is_correction:
+                    rejected_measurements[existing.meas_id] = existing
+                rejection_reasons[index] = "INVALID_MEASUREMENT"
                 rejected_indices.append(index)
                 continue
             score = score_measurement_who(
@@ -527,7 +635,15 @@ def sync_push(
                 muac_cm=muac, muac_band=muac_band, is_scripted=child.is_scripted,
                 is_practice=child.is_practice,
             )
-            if measurement.meas_id not in audited_measurements and db.get(MeasurementAudit, measurement.meas_id) is None:
+            if is_correction:
+                data["tier"] = {"SAM": "RED", "MAM": "YELLOW", "NORMAL": "GREEN"}[score["l1_class"]]
+                _audit_measurement_correction(
+                    db, existing, current_user.user_id, incoming_ts, measurement.entry_method.value,
+                    payload.device_id, l0.guardian_warnings + l0.dq_audit_flags,
+                )
+                corrections[child.child_id] = min(corrections.get(child.child_id, existing.date), existing.date)
+                corrected_ids.add(existing.meas_id)
+            elif measurement.meas_id not in audited_measurements and db.get(MeasurementAudit, measurement.meas_id) is None:
                 db.add(MeasurementAudit(
                     meas_id=measurement.meas_id,
                     entered_by=current_user.user_id,
@@ -539,6 +655,14 @@ def sync_push(
                     accepted=True,
                 ))
                 audited_measurements.add(measurement.meas_id)
+
+        if is_deletion:
+            _audit_measurement_correction(
+                db, existing, current_user.user_id, incoming_ts, "TYPED", payload.device_id, [], deleted=True,
+            )
+            corrections[child.child_id] = min(corrections.get(child.child_id, existing.date), existing.date)
+            corrected_ids.add(existing.meas_id)
+            data = {}  # A deletion preserves the reading and only writes the tombstone.
 
         if rec.table == "actions":
             for field in ("override_not_applicable", "override_reason", "override_note", "override_by", "override_at", "received_at"):
@@ -595,10 +719,12 @@ def sync_push(
         accepted += 1
         # Later records in the same batch may update this row or refer to its child.
         db.flush()
+        if model_cls in RECEIPT_MODELS and rec.table != "measurements":
+            newly_received.append(row)
         if rec.table == "referrals" and rec.deleted_at is None and row.status != previous_referral_status:
             _record_referral_event(db, row, current_user, incoming_ts)
 
-        if child is not None and rec.deleted_at is None and rec.table in {
+        if child is not None and (rec.deleted_at is None or is_deletion) and rec.table in {
             "measurements", "attendance", "illness", "immunisation",
         }:
             record_date = getattr(row, "date", None) or getattr(row, "start", None) or getattr(row, "given", None)
@@ -607,6 +733,27 @@ def sync_push(
 
     # A successful batch makes both the raw writes and their derived results visible.
     for child_id, asof in risk_dates.items():
+        if child_id in corrections:
+            history_dates = {day for (day,) in db.query(Risk.asof).filter(
+                Risk.child_id == child_id, Risk.asof >= corrections[child_id],
+            ).all()}
+            latest_measurement_date = db.query(Measurement.date).filter(
+                Measurement.child_id == child_id, Measurement.deleted_at.is_(None),
+            ).order_by(Measurement.date.desc()).first()
+            history_dates.update((asof, corrections[child_id]))
+            if latest_measurement_date is not None:
+                history_dates.add(latest_measurement_date[0])
+            current_asof = max(history_dates)
+            for day in sorted(history_dates - {current_asof}):
+                evaluate_child_risk(db, child_id, day, persist=True, refresh_history_only=True)
+                db.flush()
+            actual_remeasurements = new_measurement_ids.get(child_id, set()) - corrected_ids
+            evaluate_child_risk(
+                db, child_id, current_asof, persist=True, remeasurement_ids=actual_remeasurements,
+                preserve_followups=not actual_remeasurements,
+            )
+            db.flush()
+            continue
         evaluate_child_risk(
             db, child_id, asof, persist=True, remeasurement_ids=new_measurement_ids.get(child_id, ()),
         )
@@ -618,13 +765,46 @@ def sync_push(
             # Derived changes and the receipt timestamp must preserve the upload's conflict metadata.
             row.updated_at = client_timestamp
             flag_modified(row, "updated_at")
+    for row in newly_received:
+        row.received_at = datetime.now(timezone.utc)
+        flag_modified(row, "updated_at")
+    authoritative_readings = [_to_sync_record("measurements", row) for row in rejected_measurements.values()]
     db.commit()
     return SyncPushResponse(
         accepted=accepted,
         conflicts=[payload.records[index].client_uuid for index in rejected_indices],
         rejected_indices=rejected_indices,
+        rejection_reasons=rejection_reasons,
+        rejected_measurements=authoritative_readings,
         server_ts=datetime.now(timezone.utc),
     )
+
+
+def _audit_measurement_correction(db, reading, actor_id, timestamp, entry_method, device_id, warnings, *, deleted=False):
+    audit = db.get(MeasurementAudit, reading.meas_id)
+    if audit is None:
+        audit = MeasurementAudit(
+            meas_id=reading.meas_id, entered_by=actor_id, entered_at=timestamp,
+            entry_method=entry_method, device_id=device_id, accepted=True,
+        )
+        db.add(audit)
+    try:
+        history = json.loads(audit.edited_from or "{}")
+    except (ValueError, TypeError):
+        history = {}
+    if not isinstance(history, dict) or not isinstance(history.get("corrections"), list):
+        history = {"previous_audit": audit.edited_from, "corrections": []}
+    history["corrections"].append({
+        "operation": "DELETE" if deleted else "EDIT",
+        "version": reading.version, "corrected_by": actor_id, "corrected_at": timestamp.isoformat(),
+        "entry_method": entry_method, "previous_reading": {
+            field: getattr(reading, field) for field in ("weight_kg", "len_ht_cm", "muac_cm", "muac_band", "oedema")
+        },
+    })
+    audit.edited_from = json.dumps(history, ensure_ascii=False)
+    if not deleted:
+        audit.guardian_msg = "; ".join(warnings) or None
+        audit.accepted = True
 
 
 def _validated_weight_check(
@@ -666,9 +846,9 @@ def _validated_weight_check(
         if any(data[key] != getattr(existing, key) for key in ("eligible_count", "shifted_count", "direction")):
             return None
         original_fields = ("meas_id", "expected_kg", "original_kg")
-        if any(
+        if len(existing.samples) != len(data["samples"]) or any(
             any(old[key] != new[key] for key in original_fields)
-            for old, new in zip(existing.samples, data["samples"], strict=True)
+            for old, new in zip(existing.samples, data["samples"])
         ):
             return None
     return {
@@ -690,14 +870,16 @@ def sync_pull(
     for table_name, (model_cls, _) in _SYNC_MODEL_MAP.items():
         if table_name == "vhsnd_session":
             continue
+        if table_name == "household_location_updates" and current_user.role == Role.AWW.value:
+            continue
         q = _scoped_sync_query(db, model_cls, current_user)
         if since_utc is not None:
             change_time = (
                 model_cls.received_at if model_cls in {Measurement, VhsndWeightCheck, FollowupEvent}
                 else model_cls.updated_at
             )
-            if model_cls is Action:
-                q = q.filter((Action.received_at > since_utc) | (Action.updated_at > since_utc))
+            if model_cls in (RECEIPT_MODELS | {Action}) and model_cls is not Measurement:
+                q = q.filter((model_cls.received_at > since_utc) | (model_cls.updated_at > since_utc))
             else:
                 q = q.filter(change_time > since_utc)
         rows = q.all()
@@ -810,6 +992,52 @@ def list_children(
     return [ChildRead.model_validate(r) for r in rows]
 
 
+@api_router.post("/children/onboard", status_code=201, tags=["children"])
+def register_child(payload: OnboardingInput, current_user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    result = onboard_child(db, current_user, payload, datetime.now(timezone.utc))
+    db.commit()
+    return result
+
+
+@api_router.patch("/households/{household_id}/location", tags=["households"])
+def change_household_location(household_id: str, payload: LocationInput,
+                              current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    household, audit = update_location(db, current_user, household_id, payload)
+    result = {"household": model_row(household), "audit": model_row(audit)}
+    db.commit()
+    return result
+
+
+@api_router.patch("/children/{child_id}/status", tags=["children"])
+def change_child_status(child_id: str, payload: MigrationInput, current_user: User = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    child = mark_migrated(db, current_user, child_id, payload)
+    result = {**model_row(child), "enrollment_status": child.status}
+    db.commit()
+    return result
+
+
+@api_router.get("/supervisor/household-location-audit", tags=["supervisor"])
+def household_location_audit(ward_id: Optional[str] = None, current_user: User = Depends(get_current_user),
+                             db: Session = Depends(get_db)):
+    _require_supervisor(current_user)
+    events = db.query(HouseholdLocationUpdate)
+    visits = db.query(Visit).filter(
+        Visit.deleted_at.is_(None), (Visit.gps_status == "OUT_OF_RANGE") | (Visit.dist_bucket == ">450m"),
+    )
+    if ward_id:
+        events = events.filter(HouseholdLocationUpdate.ward_id == ward_id)
+        visits = visits.filter(Visit.ward_id == ward_id)
+    return {
+        "location_updates": [model_row(row) for row in events.order_by(HouseholdLocationUpdate.received_at.desc()).limit(30)],
+        "out_of_range_visits": [
+            {key: value for key, value in model_row(row).items() if key not in {"lat", "lng", "dist_m"}}
+            for row in visits.order_by(Visit.updated_at.desc()).limit(30)
+        ],
+    }
+
+
 @api_router.post(
     "/children",
     response_model=ChildRead,
@@ -822,6 +1050,9 @@ def create_child(
     db: Session = Depends(get_db),
 ) -> ChildRead:
     enforce_ward_scope(current_user, payload.ward_id)
+    household = scoped_row(db, Household, payload.household_id, current_user)
+    if household.ward_id != payload.ward_id:
+        raise HTTPException(422, "Household belongs to another ward")
     if db.get(Child, payload.child_id) is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Child already exists")
 
@@ -1509,6 +1740,7 @@ def get_ward_queue(
         db.query(Child)
         .filter(
             Child.ward_id == scoped_ward,
+            ACTIVE_CHILD,
             Child.deleted_at.is_(None),
             Child.is_practice.is_(False),
         )
@@ -1627,6 +1859,15 @@ def _require_supervisor(current_user: User) -> None:
         )
 
 
+@api_router.get("/queue", response_model=WardQueueResponse, tags=["queue"])
+def get_my_queue(ward_id: Optional[str] = None, asof: Optional[date] = None,
+                 current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    scoped_ward = enforce_ward_scope(current_user, ward_id)
+    if scoped_ward is None:
+        raise HTTPException(422, "Select a ward")
+    return get_ward_queue(scoped_ward, asof, current_user, db)
+
+
 @api_router.get(
     "/supervisor/wards",
     response_model=list[WardMetricsWeeklyRead],
@@ -1660,6 +1901,7 @@ def get_supervisor_summary(
     child_q = db.query(Child).filter(
         Child.deleted_at.is_(None),
         Child.is_practice.is_(False),
+        ACTIVE_CHILD,
     )
     if ward_id:
         child_q = child_q.filter(Child.ward_id == ward_id)
