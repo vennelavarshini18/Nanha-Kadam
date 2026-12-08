@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import actionLibrary from "../../content/action_library.json" with { type: "json" };
 import { resetFeatureFlags, setFeatureFlags } from "../src/lib/features.js";
 import {
   computeWhoWfhZ,
@@ -78,6 +79,51 @@ test("L1 safety floor and L2 STOCKOUT exclusion", () => {
   }
   assert.equal(stockoutOnly.tier, "GREEN");
   assert.ok(!stockoutOnly.l2Flags.includes("SILENT_DROPOFF"));
+});
+
+test("RED actions show the English referral guidance for the actual trigger and age band", () => {
+  const asof = "2026-10-15";
+  const dobByBand = {
+    "0_6M": "2026-07-15",
+    "6_24M": "2025-08-15",
+    "24_36M": "2024-04-15",
+    "36_72M": "2022-10-15",
+  };
+  const measurementsByTrigger = {
+    SAM_WHZ: { z_wfh: -3.5 },
+    SAM_MUAC: { muac_cm: 11.2 },
+    SAM_OEDEMA: { oedema: true },
+  };
+
+  for (const action of actionLibrary.filter((item) => item.active && item.tier === "RED")) {
+    const risk = evaluateChildRisk({
+      child: { dob: dobByBand[action.age_band], sex: "M" },
+      asof,
+      measurements: [{ date: asof, ...measurementsByTrigger[action.trigger] }],
+    });
+    assert.equal(risk.tier, "RED", action.action_code);
+    assert.equal(risk.action.action_code, action.action_code);
+    assert.match(risk.action.action_title_en, /refer|immediate/i);
+    assert.match(risk.action.action_detail_en, /refer|immediate assessment/i);
+    assert.equal(risk.action.action_detail_en, action.action_detail_en);
+  }
+});
+
+test("RED danger signs without matching catalogue copy still show urgent English guidance", (t) => {
+  setFeatureFlags({ lethargy: true, vaccines: false });
+  t.after(resetFeatureFlags);
+  const asof = "2026-10-15";
+  const risk = evaluateChildRisk({
+    child: { dob: "2025-08-15", sex: "M" },
+    asof,
+    measurements: [{ date: asof, muac_cm: 12.2, z_wfh: -2.2 }],
+    attendance: [{ date: asof, present: true, lethargic: true }],
+  });
+  assert.equal(risk.tier, "RED");
+  assert.equal(risk.trigger, "DANGER_SIGN");
+  assert.match(risk.reasonEn, /ANM\/PHC today/);
+  assert.equal(risk.action.action_title_en, "Arrange urgent referral");
+  assert.equal(risk.action.action_detail_en, "Arrange an urgent assessment and record the referral.");
 });
 
 test("Compact L3 probabilities and Layered Authority (L3 can escalate, never downgrade L1)", () => {

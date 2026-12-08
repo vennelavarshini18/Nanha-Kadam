@@ -754,18 +754,21 @@ export function evaluateChildRisk({
   }
 
   const action = selectAction(ageBand, tier, trigger);
+  const useEnglishActionCopy = tier !== "RED" || action.trigger === trigger;
   const actionEn = {
     ...action,
     action_title_en:
-      action.action_title_en ||
+      (useEnglishActionCopy && action.action_title_en) ||
       (tier === "RED"
-        ? "Refer to NRC immediately"
+        ? "Arrange urgent referral"
         : tier === "YELLOW"
           ? "Conduct home visit & nutrition counselling"
           : "Continue routine growth monitoring"),
     action_detail_en:
-      action.action_detail_en ||
-      "Continue regular monthly growth monitoring and family nutrition counselling.",
+      (useEnglishActionCopy && action.action_detail_en) ||
+      (tier === "RED"
+        ? "Arrange an urgent assessment and record the referral."
+        : "Continue regular monthly growth monitoring and family nutrition counselling."),
   };
 
   const kalmanEnabled = isFeatureEnabled("kalman_growth", false);
