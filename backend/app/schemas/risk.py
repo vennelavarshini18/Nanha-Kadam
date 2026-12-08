@@ -1,4 +1,4 @@
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -59,6 +59,9 @@ class PoochhiyeQaRequest(BaseModel):
     question: Optional[str] = Field(default=None, max_length=500)
     question_hi: Optional[str] = Field(default=None, max_length=500)
     age_band: Optional[str] = Field(default=None, max_length=32)
+    ward_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    asof: Optional[date] = None
+    child_id: Optional[str] = Field(default=None, pattern=r"^chd_[A-Za-z0-9_-]+$", max_length=64)
 
 
 class PoochhiyeQaResponse(BaseModel):
@@ -70,6 +73,10 @@ class PoochhiyeQaResponse(BaseModel):
     similarity_score: float = 0.0
     citations: list[GuidelineSnippetRead] = Field(default_factory=list)
     provider_used: Optional[str] = None
+    ward_id: Optional[str] = None
+    trace: list[dict[str, Any]] = Field(default_factory=list)
+    ward_facts: dict[str, Any] = Field(default_factory=dict)
+    suggested_question: Optional[str] = None
 
 
 class WhatIfRequest(BaseModel):

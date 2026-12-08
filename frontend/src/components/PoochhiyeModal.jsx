@@ -1,204 +1,198 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertCircle, BookOpen, Mic, Send, Volume2, X } from "lucide-react";
 import guidelineKb from "../../../content/guideline_kb.json" with { type: "json" };
 import { db } from "../db/dexie.js";
+import { useFieldSpeech } from "../lib/fieldAssist.js";
 import { useLang } from "../lib/i18n.js";
 import { askPoochhiye } from "../lib/poochhiye.js";
 
-const SAMPLE_QUESTIONS = [
-  { hi: "6 महीने पर क्या खिलाएं?", en: "What to feed at 6 months?" },
-  { hi: "दस्त में ORS और जिंक कैसे दें?", en: "How to give ORS and Zinc in diarrhoea?" },
-  { hi: "MUAC कब और कैसे नापते हैं?", en: "When & how to measure MUAC?" },
-  { hi: "NRC में बच्चे को कब भेजें?", en: "When to refer to NRC?" },
+const WARD_QUESTIONS = [
+  ["मेरे वार्ड में कितने लाल बच्चे हैं?", "How many red children are in my ward?"],
+  ["वार्ड में THR राशन की क्या स्थिति है?", "What is the ration status in my ward?"],
+  ["किस बच्चे का टीका बकाया है?", "Which children have overdue vaccines?"],
 ];
+const GUIDEBOOK_QUESTIONS = [
+  ["6 महीने पर क्या खिलाएं?", "What to feed at 6 months?"],
+  ["दस्त में ORS और जिंक कैसे दें?", "How to give ORS and Zinc in diarrhoea?"],
+  ["MUAC कब और कैसे नापते हैं?", "When & how to measure MUAC?"],
+  ["NRC में बच्चे को कब भेजें?", "When to refer to NRC?"],
+];
+const MODES = {
+  CLARIFY_CHILD: ["बच्चे का नाम चुनें", "Choose a child"],
+  CLARIFY_WEIGHT: ["वजन की इकाई चुनें", "Confirm the weight unit"],
+  CHILD_RECORD: ["बच्चे का रिकॉर्ड", "Child record"],
+  WARD_FACTS: ["वार्ड रिकॉर्ड का जवाब", "Ward records answer"],
+  WARD_KB: ["वार्ड और गाइडबुक का जवाब", "Ward and guidebook answer"],
+};
+const SOURCES = {
+  child_record: ["बच्चे का रिकॉर्ड", "Child record"],
+  ward_snapshot: ["वार्ड रिकॉर्ड", "Ward records"],
+  weight_count: ["दर्ज वजन", "Recorded weights"],
+  thr_supply: ["पोषाहार रिकॉर्ड", "Ration records"],
+  vaccine_illness: ["टीकाकरण और बीमारी", "Vaccination and illness records"],
+  guideline_kb: ["गाइडबुक", "Guidebook"],
+};
 
-export default function PoochhiyeModal({ open, session = null, onClose }) {
+export default function PoochhiyeModal({ session, wardInfo, asof, readOnly = false, evaluatedChildren = [], detailsMap = {}, onOpenChild, onClose }) {
   const { lang, tr } = useLang();
   const [question, setQuestion] = useState("");
+  const [voiceLanguage, setVoiceLanguage] = useState(lang);
+  const [voiceError, setVoiceError] = useState("");
   const [snippets, setSnippets] = useState(guidelineKb);
-  const [listening, setListening] = useState(false);
+  const [supplyReports, setSupplyReports] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [searchError, setSearchError] = useState(false);
   const [result, setResult] = useState(null);
+  const request = useRef(null);
+  const input = useRef(null);
+  const wardId = session?.scope === "AWW" ? session.wardId : wardInfo?.ward_id || null;
+  const rosterCount = evaluatedChildren.filter(({ child }) => child && !child.is_practice && !child.deleted_at
+    && (!wardId || child.ward_id === wardId) && (!child.dob || child.dob <= asof)
+    && (!child.enrolled_at || String(child.enrolled_at).slice(0, 10) <= asof)).length;
+  const wardLabel = (lang === "hi" ? wardInfo?.name_hi || wardInfo?.name : wardInfo?.name || wardInfo?.name_hi) || wardId;
+  const nameFor = (child) => tr(child.child_name_hi || child.child_name || "बच्चा", child.child_name || child.child_name_hi || "Child");
+
+  const speech = useFieldSpeech(voiceLanguage, (transcript) => {
+    setQuestion(transcript);
+    setResult(null);
+    setSearchError(false);
+    input.current?.focus();
+  }, () => setVoiceError(tr("आवाज़ समझ नहीं आई। फिर बोलें या सवाल लिखें।", "Speech wasn’t recognised. Try again or type your question.")));
 
   useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    db.kb_snippets
-      .toArray()
-      .then((rows) => {
-        if (!cancelled && Array.isArray(rows) && rows.length > 0) {
-          setSnippets(rows);
-        }
-      })
-      .catch(() => {});
+    let active = true;
+    db.kb_snippets.toArray().then((rows) => {
+      if (!active || !rows.length) return;
+      const cached = new Map(rows.map((row) => [row.chunk_id || row.snippet_id, row]));
+      setSnippets(guidelineKb.map((row) => ({ ...cached.get(row.chunk_id), ...row })));
+    }).catch(() => {});
+    db.supply_reports.toArray().then((rows) => {
+      if (active) setSupplyReports(rows);
+    }).catch(() => {});
     return () => {
-      cancelled = true;
+      active = false;
+      request.current?.abort();
+      globalThis.speechSynthesis?.cancel();
     };
-  }, [open]);
+  }, []);
 
-  if (!open) return null;
-
-  async function handleSubmit(qOverride = null) {
-    const qText = (qOverride ?? question).trim();
-    if (!qText || loading) return;
-    if (qOverride) setQuestion(qText);
+  async function submit(text = question, childId = null) {
+    const q = text.trim();
+    if (!q || request.current || speech.listening) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setQuestion(q);
     setLoading(true);
+    setSearchError(false);
+    setResult(null);
     try {
-      const resp = await askPoochhiye({ question: qText, session, snippets });
-      setResult(resp);
+      const response = await askPoochhiye({ question: q, session, wardId, asof, childId, readOnly, snippets,
+        signal: controller.signal, localContext: { evaluatedChildren, detailsMap, supplyReports } });
+      if (!controller.signal.aborted) setResult(response);
+    } catch {
+      if (!controller.signal.aborted) setSearchError(true);
     } finally {
-      setLoading(false);
+      request.current = null;
+      if (!controller.signal.aborted) setLoading(false);
     }
   }
 
-  function handleMic() {
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRec) return;
-    const rec = new SpeechRec();
-    rec.lang = lang === "en" ? "en-IN" : "hi-IN";
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
-    setListening(true);
-    rec.onresult = (ev) => {
-      const text = ev.results?.[0]?.[0]?.transcript || "";
-      setListening(false);
-      if (text) handleSubmit(text);
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    rec.start();
-  }
-
   function speakAnswer(text) {
-    if (typeof window === "undefined" || !("speechSynthesis" in window) || !text) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = lang === "en" && result.answer_en !== result.answer_hi ? "en-IN" : "hi-IN";
-    utter.rate = 0.95;
-    window.speechSynthesis.speak(utter);
+    const tts = globalThis.speechSynthesis;
+    if (!tts || !text) return;
+    setVoiceError("");
+    tts.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = lang === "hi" ? "hi-IN" : "en-IN";
+    const voices = tts.getVoices();
+    const voice = voices.find(({ lang }) => lang.toLowerCase() === utterance.lang.toLowerCase())
+      || voices.find(({ lang }) => lang.toLowerCase().startsWith(utterance.lang.slice(0, 2)));
+    if (voice) utterance.voice = voice;
+    utterance.onerror = ({ error }) => {
+      if (error !== "interrupted" && error !== "canceled") {
+        setVoiceError(tr("इस डिवाइस पर जवाब सुनाना उपलब्ध नहीं है।", "Read-aloud is unavailable on this device."));
+      }
+    };
+    tts.speak(utterance);
   }
 
-  const hasSpeechRec =
-    typeof window !== "undefined" && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
   const answerText = result && tr(result.answer_hi, result.answer_en);
+  const mode = result?.refused ? ["जवाब उपलब्ध नहीं", "Answer unavailable"] : MODES[result?.mode] || ["गाइडबुक का जवाब", "Guidebook answer"];
+  const child = result?.ward_facts?.child_record;
+  const matches = result?.ward_facts?.child_matches || [];
 
   return (
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="poochhiye-title">
       <div className="sheet-panel stack" style={{ maxHeight: "90vh", overflowY: "auto" }}>
         <div className="row-between">
-          <h2 id="poochhiye-title" style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
-            <BookOpen size={20} color="var(--brand-primary)" aria-hidden="true" />
-            <span>{tr("पूछिए", "Poochhiye")}</span>
-          </h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label={tr("बंद करें", "Close")}>
-            <X size={20} aria-hidden="true" />
-          </button>
+          <h2 id="poochhiye-title" className="inline-flex items-center gap-2"><BookOpen size={20} aria-hidden="true" />{tr("पूछिए", "Poochhiye")}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={tr("बंद करें", "Close")}><X size={20} aria-hidden="true" /></button>
         </div>
-
-        <p className="muted">
-          {tr(
-            "पोषण के सवालों के लिए गाइडबुक उपलब्ध है। दूसरे सवालों के लिए ऑनलाइन AI जवाब दे सकता है।",
-            "Ask about nutrition or get a general AI answer online.",
-          )}
-        </p>
-
-        <div className="pill-row" style={{ gap: "6px", flexWrap: "wrap" }}>
-          {SAMPLE_QUESTIONS.map((sq, i) => (
-            <button
-              key={i}
-              type="button"
-              className="secondary-btn"
-              style={{ width: "auto", fontSize: "12px", padding: "6px 10px" }}
-              onClick={() => handleSubmit(sq.hi)}
-            >
-              {tr(sq.hi, sq.en)}
-            </button>
+        {wardLabel && <p className="info-pill" style={{ alignSelf: "flex-start" }}>{wardLabel} · {tr(`${rosterCount} बच्चे`, `${rosterCount} children`)} · {asof}{readOnly && ` · ${tr("रीप्ले", "Replay")}`}</p>}
+        <div className="pill-row" style={{ flexWrap: "wrap" }}>
+          {([...((wardId && session) ? WARD_QUESTIONS : []), ...GUIDEBOOK_QUESTIONS]).map(([hi, en]) => (
+            <button type="button" className="secondary-btn" key={en} disabled={loading || speech.listening}
+              style={{ width: "auto" }} onClick={() => submit(hi)}>{tr(hi, en)}</button>
           ))}
         </div>
-
-        <form
-          className="row-between"
-          style={{ gap: "8px" }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleSubmit();
-          }}
-        >
-          <input
-            type="text"
-            className="plain-input"
-            style={{ flex: 1 }}
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            placeholder={tr("अपना सवाल लिखें या बोलें...", "Type or speak your question...")}
-          />
-          {hasSpeechRec && (
-            <button
-              type="button"
-              className="secondary-btn"
-              onClick={handleMic}
-              aria-label={tr("बोलकर पूछें", "Voice ask")}
-              style={{ width: "auto", padding: "10px 12px" }}
-            >
-              <Mic size={18} color={listening ? "var(--tier-red)" : undefined} aria-hidden="true" />
-            </button>
-          )}
-          <button
-            type="submit"
-            className="primary-btn"
-            disabled={loading || !question.trim()}
-            style={{ width: "auto", padding: "10px 16px", display: "inline-flex", alignItems: "center", gap: "6px" }}
-          >
-            <Send size={16} aria-hidden="true" />
-            <span>{loading ? tr("खोज...", "...") : tr("पूछें", "Ask")}</span>
+        {speech.available && (
+          <label className="row-between">
+            <span>{tr("बोलने की भाषा", "Voice language")}</span>
+            <select className="plain-input" value={voiceLanguage} disabled={speech.listening} style={{ width: "auto" }}
+              onChange={(event) => { setVoiceLanguage(event.target.value); setVoiceError(""); }}>
+              <option value="hi">हिन्दी</option><option value="en">English</option>
+            </select>
+          </label>
+        )}
+        <form className="row-between" style={{ gap: "8px" }} onSubmit={(event) => { event.preventDefault(); submit(); }}>
+          <input ref={input} type="text" className="plain-input" style={{ flex: 1, minWidth: 0 }} value={question} maxLength={500}
+            aria-label={tr("सवाल", "Question")} readOnly={loading}
+            onChange={(event) => { setQuestion(event.target.value); setResult(null); setSearchError(false); }}
+            placeholder={tr("अपना सवाल लिखें या बोलें", "Type or speak your question")} />
+          {speech.available && <button type="button" className="secondary-btn" disabled={loading || speech.listening}
+            style={{ width: "auto" }} onClick={() => { setVoiceError(""); speech.start(); }} aria-label={tr("बोलकर पूछें", "Voice ask")}>
+            <Mic size={18} aria-hidden="true" />
+          </button>}
+          <button type="submit" className="primary-btn" style={{ width: "auto" }} disabled={loading || speech.listening || !question.trim()}>
+            <Send size={16} aria-hidden="true" /> {loading ? tr("खोज रहे हैं…", "Searching…") : tr("पूछें", "Ask")}
           </button>
         </form>
-
+        {speech.listening && <small role="status">{tr("सुन रहे हैं…", "Listening…")}</small>}
+        {voiceError && <p className="muted" role="status">{voiceError}</p>}
+        {searchError && <p className="muted" role="alert">{tr("सवाल नहीं खोज पाए। दोबारा कोशिश करें।", "Could not look up the question. Try again.")}</p>}
         {result && (
-          <div
-            className="action-box stack"
-            style={{
-              gap: "8px",
-              borderColor: result.refused ? "var(--tier-yellow)" : "var(--brand-primary)",
-              background: result.refused ? "#FDF6EC" : "var(--brand-tint)",
-            }}
-          >
+          <div className="action-box stack" aria-live="polite">
             <div className="row-between">
-              <strong style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                {result.refused && <AlertCircle size={16} color="var(--tier-yellow)" aria-hidden="true" />}
-                <span>
-                  {result.refused
-                    ? tr("जवाब उपलब्ध नहीं", "Answer unavailable")
-                    : result.mode === "GENERAL_AI"
-                      ? tr("सामान्य AI जवाब", "General AI Answer")
-                      : tr("गाइडबुक का जवाब", "Guidebook Answer")}
-                </span>
+              <strong className="inline-flex items-center gap-2">
+                {result.refused && <AlertCircle size={16} aria-hidden="true" />}{tr(...mode)}
               </strong>
-              <button
-                type="button"
-                className="text-link-btn"
-                onClick={() => speakAnswer(answerText)}
-                style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}
-              >
-                <Volume2 size={15} aria-hidden="true" />
-                <span>{tr("सुनें", "Speak")}</span>
-              </button>
+              {globalThis.speechSynthesis && <button type="button" className="text-link-btn" onClick={() => speakAnswer(answerText)}>
+                <Volume2 size={15} aria-hidden="true" /> {tr("सुनें", "Listen")}
+              </button>}
             </div>
-
-            <p className="reason-text" style={{ fontSize: "15px" }}>
-              {answerText}
-            </p>
-
-            {result.citations && result.citations.length > 0 && (
-              <div className="stack" style={{ gap: "6px", borderTop: "1px solid var(--border-subtle)", paddingTop: "8px" }}>
-                <strong style={{ fontSize: "12px" }}>{tr("स्रोत एवं संदर्भ:", "Citations:")}</strong>
-                {result.citations.map((cit) => (
-                  <div key={cit.chunk_id || cit.snippet_id} className="muted" style={{ fontSize: "12px" }}>
-                    <strong>[{cit.chunk_id || cit.snippet_id}] {cit.title_hi}</strong>
-                    <div>{cit.source}</div>
-                  </div>
-                ))}
-              </div>
+            <p className="reason-text">{answerText}</p>
+            {result.mode === "CLARIFY_WEIGHT" && result.suggested_question && (
+              <button type="button" className="secondary-btn" onClick={() => submit(result.suggested_question)}>
+                {tr("हाँ, किलो में गिनें", "Yes, count in kilograms")}
+              </button>
+            )}
+            {matches.length > 0 && <div className="pill-row">{matches.map((match) => (
+              <button type="button" className="secondary-btn" key={match.child_id}
+                onClick={() => submit(nameFor(match), match.child_id)}>{nameFor(match)}</button>
+            ))}</div>}
+            {child && onOpenChild && <button type="button" className="secondary-btn" onClick={() => onOpenChild(child.child_id)}>
+              {tr("बच्चे का रिकॉर्ड खोलें", "Open child record")}
+            </button>}
+            {Boolean(result.trace?.length || result.citations?.length) && (
+              <details key={result.answer_hi}>
+                <summary className="muted">{tr("स्रोत देखें", "View sources")}</summary>
+                <div className="stack" style={{ marginTop: "8px" }}>
+                  <div className="pill-row">{result.trace?.map(({ tool }) => SOURCES[tool] && <span className="info-pill" key={tool}>{tr(...SOURCES[tool])}</span>)}</div>
+                  {result.citations?.map((row) => <div key={row.chunk_id || row.snippet_id} className="muted">
+                    <strong>{row.title_hi}</strong><div>{row.source}</div>
+                  </div>)}
+                </div>
+              </details>
             )}
           </div>
         )}

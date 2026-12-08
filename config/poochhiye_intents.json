@@ -1,0 +1,552 @@
+{
+  "topicWords": {
+    "feeding": [
+      "feeding",
+      "feed",
+      "फीड",
+      "breastfeeding",
+      "breastfeed",
+      "breast milk",
+      "ebf",
+      "स्तनपान",
+      "मां का दूध",
+      "माँ का दूध",
+      "दूध",
+      "खिलाएं",
+      "खिलाएँ",
+      "खिलाना",
+      "खिलाए",
+      "khilaye",
+      "khilayen",
+      "khilaen",
+      "doodh",
+      "stanpan"
+    ],
+    "complementary": [
+      "complementary",
+      "complementary feeding",
+      "ऊपरी आहार",
+      "ऊपरी भोजन",
+      "khichdi",
+      "खिचड़ी",
+      "khana"
+    ],
+    "diarrhoea": [
+      "diarrhoea",
+      "diarrhea",
+      "loose stools",
+      "दस्त",
+      "dast",
+      "ors",
+      "ओआरएस",
+      "zinc",
+      "जिंक"
+    ],
+    "fever": [
+      "fever",
+      "बुखार",
+      "bukhar",
+      "illness",
+      "बीमारी",
+      "bimari",
+      "symptoms",
+      "लक्षण"
+    ],
+    "vaccines": [
+      "vaccines",
+      "vaccine",
+      "vaccination",
+      "vaccinations",
+      "immunisation",
+      "immunization",
+      "uip",
+      "टीका",
+      "टीके",
+      "टीकाकरण",
+      "teeka",
+      "tika",
+      "tikakaran",
+      "bcg",
+      "opv",
+      "mr",
+      "je"
+    ],
+    "thr": [
+      "thr",
+      "ration",
+      "rations",
+      "take home ration",
+      "stockout",
+      "stock out",
+      "राशन",
+      "पोषाहार",
+      "rashan",
+      "poshahar",
+      "स्टॉकआउट",
+      "स्टॉक खत्म"
+    ],
+    "meals": [
+      "hcm",
+      "awc meals",
+      "hot cooked meal",
+      "attendance",
+      "meals",
+      "भोजन",
+      "उपस्थिति",
+      "bhojan",
+      "hazri"
+    ],
+    "referrals": [
+      "referral",
+      "referrals",
+      "refer",
+      "रेफरल",
+      "रेफर",
+      "nrc",
+      "एनआरसी",
+      "hospital referral"
+    ],
+    "discharge": [
+      "discharge",
+      "छुट्टी",
+      "chhutti"
+    ],
+    "post_discharge": [
+      "after discharge",
+      "post discharge",
+      "discharge follow up",
+      "छुट्टी के बाद",
+      "chhutti ke baad"
+    ],
+    "sam": [
+      "sam",
+      "severe acute malnutrition",
+      "गंभीर कुपोषण",
+      "गंभीर तीव्र कुपोषण"
+    ],
+    "mam": [
+      "mam",
+      "moderate acute malnutrition",
+      "मध्यम कुपोषण",
+      "मध्यम तीव्र कुपोषण"
+    ],
+    "cmam": [
+      "cmam",
+      "community management",
+      "समुदाय आधारित"
+    ],
+    "muac": [
+      "muac",
+      "बांह की गोलाई",
+      "बाँह की गोलाई",
+      "baah ki golai"
+    ],
+    "oedema": [
+      "oedema",
+      "edema",
+      "पिटिंग सूजन",
+      "पैरों में सूजन",
+      "ओडीमा",
+      "pair mein sujan",
+      "sujan"
+    ],
+    "measurement": [
+      "measure length",
+      "measure height",
+      "length",
+      "height",
+      "infantometer",
+      "लंबाई",
+      "ऊंचाई",
+      "ऊँचाई",
+      "lambai",
+      "unchai"
+    ],
+    "conversion": [
+      "0.7",
+      "convert length",
+      "convert height",
+      "height adjustment",
+      "समायोजन"
+    ],
+    "growth": [
+      "flatline",
+      "growth faltering",
+      "growth velocity",
+      "वजन नहीं बढ़",
+      "वृद्धि ठहराव",
+      "vajan nahi badh"
+    ],
+    "quality": [
+      "shrinking height",
+      "data quality",
+      "decimal error",
+      "दशमलव",
+      "लंबाई कम"
+    ],
+    "queue": [
+      "today queue",
+      "queue",
+      "priority",
+      "priorities",
+      "red",
+      "yellow",
+      "green",
+      "unassessed",
+      "लाल",
+      "पीला",
+      "पीले",
+      "हरा",
+      "laal",
+      "lal",
+      "peela",
+      "pila",
+      "hara",
+      "follow up",
+      "followups",
+      "फॉलो अप",
+      "प्राथमिकता"
+    ],
+    "visits": [
+      "home visit",
+      "home visits",
+      "गृह भेंट",
+      "गृह भ्रमण",
+      "ghar ki bhet",
+      "ghar jana"
+    ],
+    "readiness": [
+      "readiness",
+      "training status",
+      "trained workers",
+      "तैयारी",
+      "प्रशिक्षण",
+      "taiyari"
+    ]
+  },
+  "wardWords": [
+    "ward",
+    "wards",
+    "my centre",
+    "my center",
+    "my awc",
+    "our centre",
+    "our awc",
+    "sector",
+    "वार्ड",
+    "वॉर्ड",
+    "केंद्र में",
+    "केन्द्र में",
+    "आंगनवाड़ी में",
+    "मेरे केंद्र",
+    "सेक्टर",
+    "ward mein",
+    "ward me",
+    "kendra mein"
+  ],
+  "statusWords": [
+    "how many",
+    "count",
+    "total",
+    "which children",
+    "which child",
+    "list",
+    "status",
+    "summary",
+    "overview",
+    "pending",
+    "overdue",
+    "missed",
+    "stockout",
+    "stock out",
+    "scheduled",
+    "today",
+    "कितने",
+    "कितनी",
+    "किन बच्चों",
+    "किस बच्चे",
+    "कौन",
+    "गिनती",
+    "सूची",
+    "स्थिति",
+    "सारांश",
+    "बकाया",
+    "बाकी",
+    "आज",
+    "छूटा",
+    "kitne",
+    "kitni",
+    "kis bachche",
+    "kaun",
+    "baaki",
+    "bakaya",
+    "aaj"
+  ],
+  "childWords": [
+    "child",
+    "children",
+    "बच्चा",
+    "बच्चे",
+    "बच्चों",
+    "bachcha",
+    "bachche",
+    "bachchon",
+    "bacche"
+  ],
+  "countWords": ["how many", "count", "कितने", "कितनी", "गिनती", "kitne", "kitni"],
+  "rosterQueries": [
+    "how many (?:active )?children(?: (?:are (?:there )?)?in (?:my|our|the) (?:ward|centre|center|awc|sector))?(?: are there)?",
+    "(?:(?:मेरे |हमारे )?(?:वार्ड|वॉर्ड|केंद्र|केन्द्र|सेक्टर) में )?(?:कुल )?कितने (?:सक्रिय )?बच्चे(?: हैं| है)?",
+    "(?:(?:mere |hamare )?(?:ward|kendra|sector) (?:me|mein) )?(?:kul )?kitne (?:bachche|bacche)(?: hain| hai)?",
+    "(?:(?:my|our|the) )?(?:ward|sector) (?:summary|overview)",
+    "(?:वार्ड|सेक्टर) (?:का )?सारांश"
+  ],
+  "weightCount": {
+    "subjects": ["weight", "weights", "weigh", "weighing", "वजन", "वज़न", "भार", "वेट", "vajan", "wajan", "vazan", "wazan"],
+    "units": {
+      "kg": ["kg", "kgs", "kilogram", "kilograms", "kilo", "kilos", "किलो", "किलो ग्राम", "किलोग्राम", "केजी", "के जी", "किग्रा", "कि ग्रा"],
+      "g": ["g", "gram", "grams", "ग्राम", "ग्राम्स"]
+    },
+    "partialKgUnits": ["क", "k"],
+    "comparisons": {
+      "lt": ["under", "less than", "below", "से कम", "se kam"],
+      "lte": ["at most", "at or below", "up to", "or less", "or below", "या उससे कम", "या कम", "तक", "ya usse kam", "ya kam", "tak"],
+      "gt": ["over", "more than", "above", "से अधिक", "से ज्यादा", "से ज़्यादा", "se adhik", "se zyada", "se jyada"],
+      "gte": ["at least", "at or above", "or more", "or above", "या उससे ज्यादा", "या उससे ज़्यादा", "या उससे अधिक", "या अधिक", "ya usse zyada", "ya adhik"]
+    },
+    "scopeEn": "in (?:(?:my|our|the) (?:ward|centre|center|awc)|the sector)",
+    "scopeHi": "(?:मेरे |हमारे )?(?:वार्ड|वॉर्ड|केंद्र|केन्द्र|सेक्टर) में",
+    "scopeHinglish": "(?:mere |hamare )?(?:ward|kendra|sector) (?:me|mein)",
+    "patterns": [
+      "(?:{scopeEn} )?how many children(?: {scopeEn})? (?:weigh |are (?:weighing )?|have (?:a )?(?:recorded )?weight(?: of)? )?{comparison} {amount}(?: {scopeEn})?",
+      "(?:{scopeEn} )?how many children(?: {scopeEn})? (?:weigh |have (?:a )?(?:recorded )?weight(?: of)? ){amount} {comparison}(?: {scopeEn})?",
+      "(?:{scopeHi} )?कितने बच्चों (?:का|के) (?:वजन|वज़न|भार|वेट) {amount} {comparison}(?: है| हैं)?(?: {scopeHi})?",
+      "(?:{scopeHi} )?{amount} {comparison} (?:वजन|वज़न|भार|वेट) वाले कितने बच्चे(?: है| हैं)?(?: {scopeHi})?",
+      "(?:{scopeHi} )?कितने बच्चे {amount} {comparison}(?: (?:वजन|वज़न|भार|वेट) (?:के|वाले))?(?: है| हैं)?(?: {scopeHi})?",
+      "(?:{scopeHinglish} )?kitne (?:bachchon|bachcho|bachon|bachche|bacchon|bacche) (?:ka|ke) (?:vajan|wajan|vazan|wazan|weight) {amount} {comparison}(?: hai| hain)?(?: {scopeHinglish})?",
+      "(?:{scopeHinglish} )?{amount} {comparison} (?:vajan|wajan|vazan|wazan|weight) wale kitne (?:bachche|bacche)(?: hai| hain)?(?: {scopeHinglish})?"
+    ],
+    "labels": {
+      "lt": ["से कम", "below"],
+      "lte": ["या उससे कम", "at or below"],
+      "gt": ["से ज़्यादा", "above"],
+      "gte": ["या उससे ज़्यादा", "at or above"]
+    },
+    "clarification": [
+      "वजन की गिनती के लिए एक सीमा पूछें। जैसे, कितने बच्चों का वजन 5 किलो से कम है?",
+      "Ask for a count with one weight limit. For example, how many children weigh under 5 kg?"
+    ],
+    "unitConfirmation": [
+      "क्या आपका मतलब किलो था? पुष्टि करें या सवाल में वजन की इकाई लिखें।",
+      "Did you mean kilograms? Confirm or edit your question to specify the unit."
+    ]
+  },
+  "guidanceWords": [
+    "what to feed",
+    "how to",
+    "what to do",
+    "how should",
+    "what should",
+    "when to",
+    "what is",
+    "guidelines",
+    "guideline",
+    "recommendation",
+    "criteria",
+    "next step",
+    "कैसे",
+    "कब",
+    "क्या करें",
+    "क्या करना",
+    "क्या खिलाएं",
+    "क्या खिलाएँ",
+    "kaise",
+    "kab",
+    "kya karen",
+    "kya kare",
+    "kya karna",
+    "kya khilaye",
+    "niyam",
+    "नियम",
+    "सलाह"
+  ],
+  "dangerWords": [
+    "danger sign",
+    "danger signs",
+    "warning sign",
+    "warning signs",
+    "खतरे के संकेत",
+    "खतरे का संकेत",
+    "खतरा",
+    "खतरे",
+    "khatre ke sanket",
+    "khatra",
+    "lethargy",
+    "सुस्ती",
+    "सुस्त",
+    "sust",
+    "susti"
+  ],
+  "monthWords": [
+    [
+      "zero",
+      "शून्य"
+    ],
+    [
+      "one",
+      "एक",
+      "ek"
+    ],
+    [
+      "two",
+      "दो",
+      "do"
+    ],
+    [
+      "three",
+      "तीन",
+      "teen"
+    ],
+    [
+      "four",
+      "चार",
+      "char",
+      "chaar"
+    ],
+    [
+      "five",
+      "पाँच",
+      "पांच",
+      "paanch",
+      "panch"
+    ],
+    [
+      "six",
+      "छह",
+      "छः",
+      "chhe"
+    ],
+    [
+      "seven",
+      "सात",
+      "saat"
+    ],
+    [
+      "eight",
+      "आठ",
+      "aath"
+    ],
+    [
+      "nine",
+      "नौ",
+      "nau"
+    ],
+    [
+      "ten",
+      "दस",
+      "das"
+    ],
+    [
+      "eleven",
+      "ग्यारह",
+      "gyarah"
+    ],
+    [
+      "twelve",
+      "बारह",
+      "barah"
+    ]
+  ],
+  "queueWords": [
+    "queue",
+    "priority",
+    "priorities",
+    "top actions",
+    "प्राथमिकता",
+    "फॉलो अप",
+    "follow up"
+  ],
+  "childPrefixes": [
+    "what is wrong with",
+    "what is the problem with",
+    "what problem does",
+    "child record for",
+    "show record for",
+    "record for",
+    "how is the health of",
+    "what s wrong with"
+  ],
+  "childSuffixes": [
+    "को क्या परेशानी है",
+    "को क्या समस्या है",
+    "को क्या दिक्कत है",
+    "की स्थिति क्या है",
+    "के रिकॉर्ड दिखाओ",
+    "का रिकॉर्ड दिखाओ",
+    "ka record dikhao",
+    "ki sthiti kya hai",
+    "ko kya pareshani hai",
+    "ko kya dikkat hai",
+    "ko kya problem hai"
+  ],
+  "guidelineChunks": {
+    "feeding": [
+      "KB_15_IYCF_EBF",
+      "KB_16_IYCF_COMP_FEED"
+    ],
+    "complementary": [
+      "KB_16_IYCF_COMP_FEED"
+    ],
+    "diarrhoea": [
+      "KB_17_DIARRHOEA_ORS_ZINC"
+    ],
+    "vaccines": [
+      "KB_18_UIP_BIRTH_DOSE",
+      "KB_19_UIP_PRIMARY_SERIES",
+      "KB_20_UIP_UP_JE"
+    ],
+    "thr": [
+      "KB_13_ICDS_THR_NORMS"
+    ],
+    "meals": [
+      "KB_14_ICDS_HCM_NORMS"
+    ],
+    "referrals": [
+      "KB_04_NRC_ADMISSION"
+    ],
+    "discharge": [
+      "KB_05_NRC_DISCHARGE"
+    ],
+    "post_discharge": [
+      "KB_06_NRC_FOLLOWUP"
+    ],
+    "sam": [
+      "KB_01_SAM_CRITERIA",
+      "KB_03_SAM_0_6M"
+    ],
+    "mam": [
+      "KB_02_MAM_CRITERIA"
+    ],
+    "cmam": [
+      "KB_07_CMAM_COMMUNITY"
+    ],
+    "muac": [
+      "KB_10_WHO_MUAC_AGE"
+    ],
+    "oedema": [
+      "KB_11_WHO_OEDEMA_CHECK"
+    ],
+    "measurement": [
+      "KB_08_WHO_LENGTH_VS_HEIGHT"
+    ],
+    "conversion": [
+      "KB_09_WHO_0_7_ADJUSTMENT"
+    ],
+    "growth": [
+      "KB_12_WHO_VELOCITY_FLATLINE"
+    ],
+    "quality": [
+      "KB_21_DATA_QUALITY_GUARDIAN"
+    ]
+  }
+}

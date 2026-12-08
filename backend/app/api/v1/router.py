@@ -1464,14 +1464,21 @@ def get_rag_action_advice(
 def post_poochhiye_qa(
     payload: PoochhiyeQaRequest,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> PoochhiyeQaResponse:
     if not is_feature_enabled("poochhiye", default=True):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "feature_disabled", "feature": "poochhiye"},
         )
+    if current_user.role not in {Role.AWW.value, Role.MUKHYA_SEVIKA.value, Role.ADMIN.value}:
+        raise HTTPException(status_code=403, detail="Poochhiye requires worker or supervisor access")
+    ward_id = enforce_ward_scope(current_user, payload.ward_id)
     q = (payload.question or payload.question_hi or "").strip()
-    return PoochhiyeQaResponse(**answer_poochhiye(q, age_band=payload.age_band))
+    return PoochhiyeQaResponse(**answer_poochhiye(
+        q, age_band=payload.age_band, db=db, ward_id=ward_id, asof=payload.asof,
+        child_id=payload.child_id,
+    ))
 
 
 @api_router.get("/actions", response_model=list[ActionRead], tags=["actions"])

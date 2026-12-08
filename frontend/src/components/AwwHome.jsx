@@ -1030,11 +1030,19 @@ export default function AwwHome({
           {tr(`सभी बच्चे देखें (${evaluatedChildren.length})`, `View All Children (${evaluatedChildren.length})`)}
         </button>
 
-        <PoochhiyeModal
-          open={poochhiyeOpen}
+        {poochhiyeOpen && <PoochhiyeModal
           session={session}
+          wardInfo={wardInfo}
+          asof={asof}
+          readOnly={readOnly}
+          evaluatedChildren={evaluatedChildren}
+          detailsMap={detailsMap}
+          onOpenChild={(childId) => {
+            setPoochhiyeOpen(false);
+            onSelectChild(childId);
+          }}
           onClose={() => setPoochhiyeOpen(false)}
-        />
+        />}
       </section>
     );
   }
