@@ -11,10 +11,10 @@ from sqlalchemy import (
     Integer,
     JSON,
     String,
+    Text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.utils.crypto import EncryptedJsonText, EncryptedText
 from app.db.base import Base
 
 
@@ -26,9 +26,9 @@ class VoiceLog(Base):
         String(64), ForeignKey("users.user_id"), nullable=False, index=True
     )
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    transcript_hi: Mapped[str] = mapped_column(EncryptedText("voice_log.transcript_hi"), nullable=False)
+    transcript_hi: Mapped[str] = mapped_column(Text, nullable=False)
     asr_conf: Mapped[float] = mapped_column(Float, nullable=False)
-    extracted_json: Mapped[dict[str, Any]] = mapped_column(EncryptedJsonText("voice_log.extracted_json.notes_hi", "notes_hi"), nullable=False)
+    extracted_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
     confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     corrected_fields: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
 

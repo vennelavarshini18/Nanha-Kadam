@@ -12,7 +12,7 @@ url = make_url(database_url)
 if url.drivername in {"postgres", "postgresql"}:
     url = url.set(drivername="postgresql+psycopg")
 
-engine_options = {"hide_parameters": True}
+engine_options = {}
 if url.get_backend_name() == "sqlite":
     engine_options["connect_args"] = {"check_same_thread": False}
 elif url.get_driver_name() == "psycopg":

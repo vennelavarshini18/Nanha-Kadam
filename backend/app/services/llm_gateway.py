@@ -177,7 +177,7 @@ def _load_json_safe(path: Path) -> dict[str, Any]:
             data = json.loads(path.read_text(encoding="utf-8"))
             return data if isinstance(data, dict) else {}
     except Exception as exc:
-        log.warning("About AI metadata could not be loaded")
+        log.warning("about_ai_json_load_failed path=%s err=%s", path, exc)
     return {}
 
 
@@ -254,6 +254,6 @@ def llm_json(
             )
         except Exception as exc:
             breaker.failure(name)
-            log.warning("LLM request failed for provider %s", name)
+            log.warning("llm_fail provider=%s task=%s err=%s", name, task, exc)
 
     return None

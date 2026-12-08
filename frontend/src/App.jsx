@@ -24,7 +24,7 @@ import SupervisorDashboard from "./components/SupervisorDashboard.jsx";
 import SyncPanel from "./components/SyncPanel.jsx";
 import { queueMeasurementDeletion } from "./lib/measurementDeletion.js";
 import VhsndBatchView from "./components/VhsndBatchView.jsx";
-import { db, ensureDbReady, migrateMaternalLocalStorage, selectRememberedOfflineDatabase, unlockOfflineDatabase } from "./db/dexie.js";
+import { db, ensureDbReady } from "./db/dexie.js";
 import { loadSeedBundle, resetDemoData } from "./db/seed.js";
 import { isFeatureEnabled } from "./lib/features.js";
 import { LanguageProvider, useLang } from "./lib/i18n.js";
@@ -63,12 +63,12 @@ class RouteErrorBoundary extends Component {
     this.state = { hasError: false, message: "" };
   }
 
-  static getDerivedStateFromError() {
-    return { hasError: true, message: "Unexpected rendering error" };
+  static getDerivedStateFromError(error) {
+    return { hasError: true, message: error?.message || "Unexpected rendering error" };
   }
 
-  componentDidCatch() {
-    console.error("RouteErrorBoundary caught");
+  componentDidCatch(error, info) {
+    console.error("RouteErrorBoundary caught:", error, info);
   }
 
   render() {
@@ -135,8 +135,8 @@ function AppInner() {
   const [showOverview, setShowOverview] = useState(false);
   const [showCredentialLogin, setShowCredentialLogin] = useState(false);
   const [view, setView] = useState({ screen: "HOME", childId: null, womanId: null, motherId: null });
-  const [pregnantWomen, setPregnantWomen] = useState([]);
-  const [lactatingMothers, setLactatingMothers] = useState([]);
+  const [pregnantWomen] = useState(() => loadPregnantWomen());
+  const [lactatingMothers] = useState(() => loadLactatingMothers());
 
   const selectedPregnantWoman = useMemo(
     () => (view.womanId ? pregnantWomen.find((w) => w.id === view.womanId) || null : null),
@@ -397,12 +397,6 @@ function AppInner() {
       setLastSyncAt(savedSyncTs);
 
       if (!activeSession) return;
-      await migrateMaternalLocalStorage();
-      const [pregnantProfiles, lactatingProfiles] = await Promise.all([
-        db.pregnant_women.toArray(), db.lactating_mothers.toArray(),
-      ]);
-      setPregnantWomen(pregnantProfiles.length ? pregnantProfiles : activeSession.demoMode ? loadPregnantWomen() : []);
-      setLactatingMothers(lactatingProfiles.length ? lactatingProfiles : activeSession.demoMode ? loadLactatingMothers() : []);
 
       const [
         wards,
@@ -535,8 +529,6 @@ function AppInner() {
     setEvaluatedChildren([]);
     setDetailsMap({});
     setMaternalBeneficiaries([]);
-    setPregnantWomen([]);
-    setLactatingMothers([]);
     setWardInfo(null);
     setSectorMeta({ referrals: [], thrStock: [], users: [] });
     setShowCredentialLogin(showLogin);
@@ -623,9 +615,9 @@ function AppInner() {
     } catch {
       // The browser can disable storage access.
     }
-    selectRememberedOfflineDatabase().then(ensureDbReady)
+    ensureDbReady()
       .then(resumeSession)
-      .catch(() => console.error("Could not restore the session"))
+      .catch((err) => console.error("Could not restore the session:", err))
       .finally(() => setLoading(false));
   }, [resumeSession]);
 
@@ -666,7 +658,7 @@ function AppInner() {
       if (session) {
         handleSyncNow();
       } else {
-        resumeSession().catch(() => console.error("Could not restore the session"));
+        resumeSession().catch((err) => console.error("Could not restore the session:", err));
       }
     };
     const onOffline = () => setIsOnline(false);
@@ -693,7 +685,6 @@ function AppInner() {
       const offlineAccess = await importOfflineAccess(serverAccess);
       const claims = await verifyOfflineAccess(offlineAccess);
       const nextSession = { ...profile, offlineUntil: claims ? claims.exp * 1000 : null };
-      await unlockOfflineDatabase(nextSession, { login: true });
       if (!await saveSessionForCachedAccount(nextSession, token, offlineAccess)) {
         await loadSeedBundle({ ...nextSession, token, offlineAccess });
       }
@@ -723,7 +714,7 @@ function AppInner() {
       setView({ screen: "HOME", childId: null });
       await refreshFromDb(session);
     } catch (err) {
-      console.error("Demo reset failed");
+      console.error("Demo reset failed:", err);
     } finally {
       setLoading(false);
     }

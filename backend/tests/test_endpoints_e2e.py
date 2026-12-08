@@ -421,24 +421,24 @@ def test_field_followup_sync_and_ai_evidence(unit_client, monkeypatch):
     assert push(worker, assignment) == 0
 
     outputs = iter([
+        {"observation": "Ration unavailable", "task": "Check ration delivery", "due": "2026-10-22"},
+        {"result": "CLARIFY", "script_quote": "सिर्फ माँ का दूध"},
         {"tool": "THR"},
         {"owner": "SUPERVISOR", "draft": "Please check ration availability."},
     ])
 
     def fake_llm(task, prompt, schema, validate):
-        assert "Check ration delivery" not in prompt
-        assert "Ration unavailable" not in prompt
         return LLMResult(validate(next(outputs)), "test", 0, 0)
 
     monkeypatch.setattr("app.api.v1.field_assist.llm_json", fake_llm)
     draft = client.post("/api/v1/field-assist/visit-draft", headers=worker, json={
         "transcript": "Ration unavailable. Check in a week.", "asof": "2026-10-15",
     }).json()
-    assert draft["suggestion"] is None
+    assert draft["suggestion"]["due"] == "2026-10-22"
     teach_back = client.post("/api/v1/field-assist/teach-back", headers=worker, json={
         "script_id": "SUN_01_EBF_0_6M", "reply": "पानी पिलाएँ",
     }).json()
-    assert teach_back["suggestion"] is None
+    assert teach_back["suggestion"]["script_quote"] == "सिर्फ माँ का दूध"
     investigation = f"/api/v1/field-assist/followups/{followup_id}/investigate"
     assert client.post(investigation, headers=worker).status_code == 403
     result = client.post(investigation, headers=supervisor).json()

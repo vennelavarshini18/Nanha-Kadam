@@ -1,3 +1,4 @@
+const STORAGE_KEY = "nk_pregnant_women_v1";
 
 export const DANGER_SIGN_DEFS = [
   {
@@ -329,5 +330,26 @@ export function filterAndSortPregnantWomen(women, filterTier = "ALL", searchQuer
 }
 
 export function loadPregnantWomen() {
+  try {
+    if (typeof localStorage !== "undefined") {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    }
+  } catch {
+    // Fallback to seed data when storage is unavailable or corrupted
+  }
   return structuredClone(SEED_PREGNANT_WOMEN);
+}
+
+export function savePregnantWomen(list) {
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    }
+  } catch {
+    // Ignore storage quota errors in offline mode
+  }
 }

@@ -669,7 +669,7 @@ export default function AwwHome({
       );
       await onRefresh();
     } catch (err) {
-      console.error("Failed to save roll call");
+      console.error("Failed to save roll call:", err);
       setRollSavedMsg(
         tr(
           "उपस्थिति सहेजने में समस्या आई। कृपया फिर कोशिश करें।",

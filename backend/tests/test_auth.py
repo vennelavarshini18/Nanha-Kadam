@@ -121,8 +121,8 @@ def test_provisioned_pin_and_session_profile(auth_client, monkeypatch):
     assert _login(client, "usr_provisioned", "539864").status_code == 200
     with sessions() as db:
         stored = db.get(SchemaMeta, "user_pin:usr_provisioned").value
-        assert stored.startswith("$2b$")
-        assert len(stored) == 60
+        assert stored.startswith("pbkdf2-sha256-600000$")
+        assert len(stored.split("$")) == 3
 
 
 def test_offline_access_is_signed_scoped_and_rejected_as_api_credentials(auth_client):

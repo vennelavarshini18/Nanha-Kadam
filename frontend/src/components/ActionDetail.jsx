@@ -124,7 +124,7 @@ export default function ActionDetail({
 
       await onUpdated();
     } catch (err) {
-      console.error("Failed to mark action done");
+      console.error("Failed to mark action done:", err);
     } finally {
       setSaving(false);
     }
@@ -182,7 +182,7 @@ export default function ActionDetail({
       setOverrideNote("");
       await onUpdated();
     } catch (err) {
-      console.error("Failed to log override");
+      console.error("Failed to log override:", err);
     } finally {
       setSaving(false);
     }
