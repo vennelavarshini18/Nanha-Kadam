@@ -17,6 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 from app.services.referrals import REFERRAL_CONTEXTS, referral_status_allowed
+from app.services.ward_audit import IST as AUDIT_IST, build_ward_audit
 
 from app.models.core import (
     Action,
@@ -448,6 +449,22 @@ def sync_push(
         incoming_ts = _to_utc(rec.updated_at)
         data = dict(rec.payload)
         data.pop("received_at", None)
+        if rec.table == "supply_reports" and (
+            data.get("status") == "ESCALATED" or getattr(existing, "status", None) == "ESCALATED"
+        ):
+            if (
+                current_user.role not in {"MUKHYA_SEVIKA", "ADMIN"} or rec.deleted_at
+                or data.get("status") != "ESCALATED" or data.get("kind") != "STOCKOUT"
+                or not isinstance(rec_ward, str) or db.get(Ward, rec_ward) is None
+                or not isinstance(data.get("month"), str)
+                or data.get("report_id") != f"sup_audit_{rec_ward}_{data['month']}"
+                or data.get("reported_by") != current_user.user_id
+            ):
+                rejected_indices.append(index)
+                continue
+            if existing is not None:
+                accepted += 1
+                continue
         if rec.table == "visits" and "gps_coaching" in data:
             if data.get("gps_status") != "VERIFIED" or data["gps_coaching"] not in ("FAST_TRAVEL", "REPEATED_FIX"):
                 data["gps_coaching"] = None
@@ -907,10 +924,17 @@ def sync_pull(
         rations = rations.filter(Child.ward_id == current_user.ward_id)
     if since_utc is not None:
         rations = rations.filter(Thr.pickup_recorded_at > since_utc)
+    ration_updates = [ThrRead.model_validate(row) for row in rations.all()]
+    if current_user.role == Role.AWW.value:
+        db.query(User).filter(
+            User.user_id == current_user.user_id,
+            (User.last_sync_at.is_(None)) | (User.last_sync_at < server_ts),
+        ).update({User.last_sync_at: server_ts}, synchronize_session=False)
+        db.commit()
     return SyncPullResponse(
         since=since,
         records=records,
-        ration_updates=[ThrRead.model_validate(row) for row in rations.all()],
+        ration_updates=ration_updates,
         server_ts=server_ts,
     )
 
@@ -2002,6 +2026,18 @@ def get_supervisor_summary(
         ),
         unconfirmed_nrc_referrals=[ReferralRead.model_validate(r) for r in unconfirmed_refs],
     )
+
+
+@api_router.get("/supervisor/ward-audit", tags=["supervisor"])
+def get_supervisor_ward_audit(
+    asof: Optional[date] = Query(default=None),
+    ward_id: Optional[str] = Query(default=None),
+    age_group: str = Query(default="ALL", pattern="^(ALL|HOME|CENTRE)$"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _require_supervisor(current_user)
+    return build_ward_audit(db, asof or datetime.now(AUDIT_IST).date(), ward_id, age_group)
 
 
 @api_router.get(

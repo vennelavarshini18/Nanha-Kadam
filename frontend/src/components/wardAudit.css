@@ -1,0 +1,284 @@
+.ward-audit {
+  --audit-plum: #4a2545;
+  --audit-plum-hover: #522b5b;
+  --audit-paper: #faf8f5;
+  --audit-stone: #f3efea;
+  --audit-border: #e5dfd6;
+  --audit-muted: #6e626a;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  border: 1px solid var(--audit-border);
+  border-radius: var(--radius-hero);
+  padding: clamp(10px, 1.7vw, 24px);
+  background: var(--audit-paper);
+  color: var(--audit-plum);
+}
+
+.ward-audit :is(h2, h3, p) { margin: 0; }
+.ward-audit h2 { font-size: clamp(1.25rem, 2vw, 1.85rem); line-height: 1.35; }
+.ward-audit-top, .ward-audit-filters, .ward-audit-map-heading,
+.ward-audit-drawer header, .ward-audit-record-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ward-audit-top p { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ward-audit-top p, .ward-audit-map-heading p { color: var(--audit-muted); font-size: .82rem; }
+.ward-audit-sample {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--audit-border);
+  background: var(--audit-stone);
+  font-size: .75rem;
+}
+.ward-audit-print {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--audit-plum);
+  background: var(--audit-plum);
+  color: var(--audit-paper);
+}
+.ward-audit-print:hover, .ward-audit-model:hover { background: var(--audit-plum-hover); }
+.ward-audit-filters { justify-content: flex-start; }
+.ward-audit-lenses, .ward-audit-view, .ward-audit-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.ward-audit-choices { gap: 9px; }
+.ward-audit-filters :is(button, select), .ward-audit-map-heading select {
+  min-height: 40px;
+  padding: 5px 9px;
+  border: 1px solid var(--audit-border);
+  border-radius: 12px;
+  background: var(--audit-stone);
+  color: var(--audit-plum);
+  font-size: .78rem;
+  font-weight: 650;
+}
+.ward-audit-lenses button { border-radius: 999px; }
+.ward-audit-filters button[aria-pressed="true"] {
+  border-color: var(--audit-plum);
+  background: var(--audit-plum);
+  color: white;
+}
+.ward-audit-choices label, .ward-audit-map-heading label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: .76rem;
+  font-weight: 650;
+}
+.ward-audit-filters .ward-audit-model {
+  margin-inline-start: auto;
+  display: grid;
+  gap: 1px;
+  max-width: 100%;
+  border-color: var(--audit-plum);
+  border-radius: 12px;
+  background: var(--audit-plum);
+  color: var(--audit-paper);
+  text-align: left;
+}
+.ward-audit-model span { opacity: .91; font-size: .73rem; }
+.ward-audit-legend { display: flex; flex-wrap: wrap; gap: 6px; }
+.ward-audit-legend span, .ward-audit-alert, .ward-audit-substates span {
+  border-radius: 7px;
+  padding: 2px 6px;
+  font-size: .7rem;
+  font-weight: 650;
+}
+.ward-audit [data-tone="optimal"] { background: #e6ece8; color: #2f483b; }
+.ward-audit [data-tone="low"] { background: #f5ebd9; color: #7a5330; }
+.ward-audit [data-tone="elevated"] { background: #f3d5c0; color: #8c3b1e; }
+.ward-audit [data-tone="priority"] { background: #f6c8c8; color: #8e2425; }
+.ward-audit :is(.ward-audit-cell, .ward-audit-map button)[data-tone="priority"] { border: 1.5px solid #c83e3b; }
+.ward-audit [data-tone="empty"] { background: var(--audit-stone); color: var(--audit-muted); }
+.ward-audit-grid { min-width: 0; width: 100%; }
+.ward-audit-matrix-hidden, .ward-audit-print-age, .ward-audit-mobile-label { display: none; }
+.ward-audit-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 5px;
+  text-align: left;
+}
+.ward-audit-ward-column { width: clamp(190px, 18%, 245px); }
+.ward-audit-table th, .ward-audit-table td { min-width: 0; padding: 0; vertical-align: middle; }
+.ward-audit-table thead th {
+  padding: 8px 6px;
+  font-size: clamp(.72rem, 1.1vw, .9rem);
+  line-height: 1.28;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.ward-audit-table .ward-audit-identity { text-align: left; }
+.ward-audit-table tbody .ward-audit-identity {
+  min-width: 190px;
+  background: var(--audit-stone);
+  border: 1px solid var(--audit-border);
+  padding: 8px 10px;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.ward-audit-total .ward-audit-identity { background: #eae1e9 !important; }
+.ward-audit-identity :is(strong, small) { display: block; }
+.ward-audit-identity small { color: var(--audit-muted); font-size: .76rem; line-height: 1.35; }
+.ward-audit-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  color: var(--audit-muted);
+  font-size: .72rem;
+  line-height: 1.2;
+}
+.ward-audit-sync::before { content: ""; display: block; flex: 0 0 7px; height: 7px; border-radius: 50%; background: #a69b9f; }
+.ward-audit-sync[data-sync="recent"]::before { background: #3d6b52; }
+.ward-audit-sync[data-sync="lagging"]::before { background: #b88655; }
+.ward-audit-slot { position: relative; min-width: 0; }
+.ward-audit-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 76px;
+  width: 100%;
+  padding: 8px 5px;
+  border: 1.5px solid transparent;
+  line-height: 1.15;
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+.ward-audit-cell:hover { transform: scale(1.02); box-shadow: var(--shadow-card); }
+.ward-audit-figure { font-size: clamp(1rem, 1.6vw, 1.38rem); font-variant-numeric: tabular-nums; }
+.ward-audit-figure span { font-size: .72em; }
+.ward-audit-count {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  font-size: .78rem;
+  font-variant-numeric: tabular-nums;
+}
+.ward-audit-alert, .ward-audit-substates span { background: #ffffffb8; overflow-wrap: anywhere; }
+.ward-audit-tooltip {
+  visibility: hidden;
+  position: absolute;
+  z-index: 6;
+  inset: calc(100% - 1px) 0 auto;
+  padding: 7px 8px;
+  border-radius: 10px;
+  background: var(--audit-plum);
+  color: white;
+  box-shadow: var(--shadow-card);
+  font-size: .73rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.ward-audit-tooltip span { display: block; margin-top: 3px; }
+.ward-audit-slot:is(:hover, :focus-within) > .ward-audit-tooltip { visibility: visible; }
+.ward-audit-table tbody tr:nth-last-child(-n + 2) .ward-audit-tooltip { inset: auto 0 calc(100% - 1px); }
+.ward-audit-map-view { display: grid; gap: 10px; }
+.ward-audit-map {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  min-height: 440px;
+  gap: 9px;
+  padding: 10px;
+  border-radius: 18px;
+  background: var(--audit-stone);
+  border: 1px solid var(--audit-border);
+}
+.ward-audit-map button {
+  grid-column: span 2;
+  display: grid;
+  align-content: center;
+  gap: 8px;
+  min-width: 0;
+  border: 1.5px solid var(--audit-border);
+  border-radius: 21px 13px;
+  padding: 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.ward-audit-map button:hover { border-color: var(--audit-plum); }
+.ward-audit-map button:nth-child(4), .ward-audit-map button:nth-child(5) { grid-column: span 3; }
+.ward-audit-map button span { display: flex; align-items: center; gap: 6px; font-size: .84rem; }
+.ward-audit-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(100vw, 32rem);
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  padding: 20px;
+  background: var(--audit-paper);
+  color: var(--audit-plum);
+  border: 0;
+  border-left: 1px solid var(--audit-border);
+  overflow: auto;
+  box-shadow: -10px 0 36px #4a25452c;
+}
+.ward-audit-drawer[open] { display: grid; align-content: start; gap: 13px; animation: audit-slide .19s ease-out; }
+.ward-audit-drawer::backdrop { background: #4a25455c; }
+.ward-audit-drawer header { align-items: flex-start; }
+.ward-audit-drawer h3 { font-size: 1.35rem; }
+.ward-audit-substates, .ward-audit-record-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ward-audit-substates span { background: var(--audit-stone); }
+.ward-audit-records { display: grid; gap: 10px; }
+.ward-audit-records article { background: var(--audit-stone); border: 1px solid var(--audit-border); border-radius: 12px; padding: 12px; display: grid; gap: 6px; }
+@keyframes audit-slide { from { transform: translateX(20px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+@media screen and (max-width: 740px) {
+  .ward-audit-table, .ward-audit-table tbody { display: grid; gap: 8px; }
+  .ward-audit-table colgroup { display: none; }
+  .ward-audit-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+  .ward-audit-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+    border: 1px solid var(--audit-border);
+    border-radius: 12px;
+    padding: 5px;
+  }
+  .ward-audit-table tbody .ward-audit-identity { grid-column: 1 / -1; min-width: 0; }
+  .ward-audit-mobile-label { display: block; font-size: .74rem; font-weight: 650; }
+  .ward-audit-filters .ward-audit-model { margin-inline-start: 0; }
+  .ward-audit-map { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ward-audit-map button, .ward-audit-map button:nth-child(4) { grid-column: span 1; padding: 9px; }
+  .ward-audit-map button:nth-child(5) { grid-column: span 2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ward-audit-drawer[open] { animation: none; }
+  .ward-audit-cell { transition: none; }
+}
+@media print {
+  @page ward-audit-sheet { size: landscape; margin: 10mm; }
+  .shell.shell-supervisor:has(.ward-audit) { display: block; padding: 0; }
+  .shell:has(.ward-audit) > :not(section[aria-labelledby="sup-title"]),
+  section[aria-labelledby="sup-title"]:has(> .ward-audit) > :not(.ward-audit) { display: none !important; }
+  section[aria-labelledby="sup-title"]:has(> .ward-audit) { display: block; padding: 0 !important; }
+  body:has(.ward-audit) .sheet-backdrop { display: none !important; }
+  .ward-audit { page: ward-audit-sheet; display: block; padding: 0; border: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .ward-audit > :not(.no-print) { margin-bottom: 6px; }
+  .ward-audit h2 { font-size: 18pt; }
+  .ward-audit-grid, .ward-audit-print-age { display: block; }
+  .ward-audit-ward-column { width: 18%; }
+  .ward-audit-table :is(th, td), .ward-audit-table tbody .ward-audit-identity { min-width: 0; padding: 4px; font-size: 9pt; }
+  .ward-audit-table tr { break-inside: avoid; }
+  .ward-audit-cell { min-height: 0; padding: 6px 3px; }
+  .ward-audit-figure { font-size: 12pt; }
+  .ward-audit-count, .ward-audit-alert, .ward-audit-sync { font-size: 8pt; }
+}

@@ -64,6 +64,7 @@ class User(Base):
     badge_on: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     abhyas_completed: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
     phone_masked: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    last_sync_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
 
 class Facility(Base):

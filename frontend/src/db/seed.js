@@ -158,7 +158,7 @@ export async function loadSeedBundle({
       await db.sync_queue.clear();
       await db.practice_completion.clear();
     }
-    await db.meta.bulkDelete(["auth_token", "offline_access", "last_sync_at", "cache_owner"]);
+    await db.meta.bulkDelete(["auth_token", "offline_access", "last_sync_at", "cache_owner", `ward_audit_${userId}`, "ward_audit_demo_dq", "ward_heatmap_revision"]);
     await db.meta.bulkPut([
       { key: "schema_version", value: bundle.schema_version ?? schemaVersion },
       { key: "active_scope", value: scope },
@@ -196,6 +196,82 @@ export async function ensureKbSeeded() {
   if (cnt === 0 && KB_SEED_ROWS.length > 0) {
     await db.kb_snippets.bulkPut(KB_SEED_ROWS);
   }
+}
+
+// Remove the previous heatmap examples from demo caches without replacing local records.
+export async function restoreExistingWardAuditData(session) {
+  if (!session?.demoMode || session.scope !== "MUKHYA_SEVIKA") return;
+  const [revision, demoDq] = await db.meta.bulkGet(["ward_heatmap_revision", "ward_audit_demo_dq"]);
+  if (revision?.value !== 1 && !demoDq?.value?.some((row) => /^dq_audit_ward_[1-5]$/.test(row.dq_id))) return;
+
+  let seed;
+  try {
+    const response = await fetch(getSeedBundleUrl(session));
+    if (!response.ok) return;
+    seed = await response.json();
+  } catch {
+    return;
+  }
+  if (seed.ward_heatmap_revision || !seed.tables?.users || !seed.tables?.thr_stock) return;
+
+  const samples = {
+    visits: /^vis_audit_[1-5]_\d+$/,
+    referrals: /^ref_recovery_sample_[1-5]_\d+$/,
+    supply_reports: /^sup_demo_audit_[25]$/,
+    vhsnd_session: /^vhs_audit_ward_[35]$/,
+    vhsnd_weight_checks: /^vhs_audit_ward_[35]$/,
+  };
+  const stores = Object.keys(samples).map((name) => db.table(name));
+  await db.transaction("rw", [...stores, db.meta, db.users, db.thr_stock, db.visit_followup_events, db.sync_queue], async () => {
+    const owner = (await db.meta.get("cache_owner"))?.value;
+    if (owner?.userId !== session.userId || !owner.demoMode) return;
+
+    const pending = new Set((await db.sync_queue.where("status").anyOf("PENDING", "CONFLICT").toArray())
+      .map((row) => `${row.table}:${row.record_id}`));
+    for (const store of stores) {
+      const key = store.schema.primKey.keyPath;
+      const records = await store.filter((row) => samples[store.name].test(row[key]) && row.version === 1
+        && !row.deleted_at && !pending.has(`${store.name}:${row[key]}`)).toArray();
+      await store.bulkDelete(records.map((row) => row[key]));
+    }
+
+    const events = await db.visit_followup_events.toArray();
+    const syntheticTasks = new Map([
+      ["राशन और वजन की पुष्टि करें", ["2026-10-10", "2026-10-13", "परिवार से पुष्टि हुई।"]],
+      ["गृह भेंट की पुष्टि करें", ["2026-10-08", "2026-10-12", "भेंट और परिवार से पुष्टि हुई।"]],
+    ]);
+    for (const assignment of events) {
+      const synthetic = syntheticTasks.get(assignment.task);
+      if (assignment.stage !== "ASSIGNED" || !synthetic || assignment.updated_at?.slice(0, 10) !== synthetic[0]
+        || assignment.note !== "वार्ड समीक्षा में तय काम।") continue;
+      const group = events.filter((event) => event.followup_id === assignment.followup_id);
+      if (group.every((event) => event.version === 1 && !event.deleted_at && !pending.has(`visit_followup_events:${event.event_id}`)
+        && (event === assignment || (event.stage === "CONFIRMED" && event.updated_at?.slice(0, 10) === synthetic[1]
+          && event.note === synthetic[2])))) await db.visit_followup_events.bulkDelete(group.map((event) => event.event_id));
+    }
+
+    const oldSyncTimes = {
+      ward_1: ["2026-10-15T06:16:00", "2026-10-15T06:17:00"],
+      ward_2: ["2026-10-15T06:19:00"],
+      ward_3: ["2026-10-15T06:21:00", "2026-10-15T06:23:00"],
+      ward_4: ["2026-10-13T06:15:00", "2026-10-15T06:23:00"],
+      ward_5: ["2026-10-11T05:30:00", "2026-10-15T06:15:00"],
+    };
+    for (const worker of seed.tables.users.filter((row) => row.role === "AWW")) {
+      const row = await db.users.get(worker.user_id);
+      if (oldSyncTimes[worker.ward_id]?.includes(row?.last_sync_at?.slice(0, 19))) {
+        await db.users.update(worker.user_id, { name: worker.name, name_hi: worker.name_hi, last_sync_at: worker.last_sync_at });
+      }
+    }
+    for (const stock of seed.tables.thr_stock.filter((row) => row.month === "2026-10" && ["ward_2", "ward_5"].includes(row.ward_id))) {
+      const key = [stock.ward_id, stock.month];
+      const saved = await db.thr_stock.get(key);
+      if (saved?.stockout_flag === true && saved.stockout_days === Number(stock.ward_id.at(-1))) {
+        await db.thr_stock.update(key, { stockout_flag: stock.stockout_flag, stockout_days: stock.stockout_days });
+      }
+    }
+    await db.meta.bulkDelete(["ward_audit_demo_dq", "ward_heatmap_revision", `ward_audit_${session.userId}`]);
+  });
 }
 
 export async function seedIfEmpty(options = { scope: "AWW", wardId: "ward_3" }) {

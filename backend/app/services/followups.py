@@ -18,7 +18,7 @@ from app.schemas.sync import SyncRecord
 
 class FollowupInput(BaseModel):
     followup_id: UUID
-    stage: Literal["REPORTED", "ASSIGNED", "CONFIRMED"]
+    stage: Literal["REPORTED", "ASSIGNED", "REMINDED", "CONFIRMED"]
     child_id: str = Field(min_length=1, max_length=64)
     note: str = Field(min_length=1, max_length=500, pattern=r"\S")
     task: Optional[str] = Field(default=None, min_length=1, max_length=240, pattern=r"\S")
@@ -62,11 +62,11 @@ def accept_followup_event(db: Session, user: User, record: SyncRecord) -> bool:
 
     # Serialize transitions for a child, including attempts from different devices.
     child = db.scalar(select(Child).where(Child.child_id == event.child_id).with_for_update())
-    role_needed = "MUKHYA_SEVIKA" if event.stage == "ASSIGNED" else "AWW"
+    role_needed = "MUKHYA_SEVIKA" if event.stage in {"ASSIGNED", "REMINDED"} else "AWW"
     if child is None and event.stage == "REPORTED" and user.role == "AWW" and user.ward_id:
         child = _load_demo_child(db, event.child_id, user.ward_id)
     if (
-        child is None or child.deleted_at or child.is_practice or user.role != role_needed
+        child is None or child.deleted_at or child.is_practice or child.status == "MIGRATED_OUT" or user.role != role_needed
         or (user.role == "AWW" and child.ward_id != user.ward_id)
     ):
         return False
@@ -86,13 +86,29 @@ def accept_followup_event(db: Session, user: User, record: SyncRecord) -> bool:
     if event.stage == "REPORTED":
         valid = not previous and followup_id == event_id and event.task and event.due and event.owner is None
     elif event.stage == "ASSIGNED":
+        direct = not previous and followup_id == event_id and event.owner == "AWW"
+        if direct:
+            matching = db.scalars(select(VisitFollowupEvent).where(
+                VisitFollowupEvent.child_id == child.child_id, VisitFollowupEvent.stage == "ASSIGNED",
+                VisitFollowupEvent.task == event.task, VisitFollowupEvent.deleted_at.is_(None),
+            )).all()
+            matching_ids = [row.followup_id for row in matching]
+            completed = set(db.scalars(select(VisitFollowupEvent.followup_id).where(
+                VisitFollowupEvent.followup_id.in_(matching_ids), VisitFollowupEvent.stage == "CONFIRMED",
+                VisitFollowupEvent.deleted_at.is_(None),
+            )))
+            direct = all(case_id in completed for case_id in matching_ids)
         valid = (
-            set(previous) == {"REPORTED"} and previous["REPORTED"].child_id == child.child_id
+            (direct or (set(previous) == {"REPORTED"} and previous["REPORTED"].child_id == child.child_id))
             and event.owner and event.task and event.due
         )
+    elif event.stage == "REMINDED":
+        valid = ("ASSIGNED" in previous and "REMINDED" not in previous and "CONFIRMED" not in previous
+                 and previous["ASSIGNED"].child_id == child.child_id and event.owner is None
+                 and event.task is None and event.due is None)
     else:
         valid = (
-            set(previous) == {"REPORTED", "ASSIGNED"} and previous["REPORTED"].child_id == child.child_id
+            "ASSIGNED" in previous and "CONFIRMED" not in previous and previous["ASSIGNED"].child_id == child.child_id
             and event.owner is None and event.task is None and event.due is None
         )
     if not valid:

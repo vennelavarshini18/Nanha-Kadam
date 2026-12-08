@@ -198,6 +198,9 @@ function belongsToSyncSession(row, session) {
   if (!session || !canUpload(row.table)) return false;
   if (row.table === "practice_case") return row.payload?.user_id === resolveUserId(session);
   if (row.table === "visit_followup_events") return row.payload?.actor_id === resolveUserId(session);
+  if (row.table === "supply_reports" && row.payload?.status === "ESCALATED") {
+    return session.scope === "MUKHYA_SEVIKA" && row.payload.reported_by === resolveUserId(session);
+  }
   const ward = row.ward_id || row.payload?.ward_id;
   return session.scope !== "AWW" || !ward || ward === session.wardId;
 }

@@ -30,6 +30,7 @@ import {
 import { apiUrl, getAuthToken } from "../lib/syncClient.js";
 import { getChildAvatarSrc } from "../lib/avatarHelper.js";
 import { WeightCheckEvidence } from "./VhsndWeightCheck.jsx";
+import WardAudit from "./WardAudit.jsx";
 
 const WARD_LABELS_HI = {
   ward_1: "वार्ड 1",
@@ -63,6 +64,7 @@ export default function SupervisorDashboard({
   facilities = [],
   thrStock = [],
   users = [],
+  wards = [],
   session = null,
   asof = "2026-10-15",
   readOnly = false,
@@ -770,6 +772,7 @@ export default function SupervisorDashboard({
 
       {supTab === "SECTOR" && (
         <>
+          <WardAudit details={detailsMap} {...{ wards, users, asof, session, readOnly, thrStock, facilities, onSelectChild, onRefresh }} />
           {/* 2-Column Desktop Analytics Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Left: 5-Ward Early Drift Bar Chart */}

@@ -149,8 +149,8 @@ export function buildVisitBriefing(child, measurements = [], risk, followups = [
   }
 
   const isRecorded = (row) => sameChild(row) && (!dateValue(row.updated_at) || availableOn(row.updated_at));
-  const open = followups.find((item) => !isRecorded(item.CONFIRMED) && isRecorded(item.REPORTED)
-    && (item.REPORTED.task || item.REPORTED.due || isRecorded(item.ASSIGNED)));
+  const open = followups.find((item) => !isRecorded(item.CONFIRMED)
+    && (isRecorded(item.ASSIGNED) || (isRecorded(item.REPORTED) && (item.REPORTED.task || item.REPORTED.due))));
   const report = open?.REPORTED;
   const assignment = isRecorded(open?.ASSIGNED) ? open.ASSIGNED : null;
   const task = assignment || report;

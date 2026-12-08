@@ -153,11 +153,12 @@ function FollowupCard({ item, session, onRefresh, childName, readOnly }) {
   const report = item.REPORTED;
   const assignment = item.ASSIGNED;
   const confirmation = item.CONFIRMED;
+  const reminder = item.REMINDED;
   const task = assignment || report;
   const supervisor = session?.scope === "MUKHYA_SEVIKA";
   const [owner, setOwner] = useState("AWW");
   const [note, setNote] = useState("");
-  const [due, setDue] = useState(report.due);
+  const [due, setDue] = useState(task.due);
   const [investigation, setInvestigation] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -185,7 +186,7 @@ function FollowupCard({ item, session, onRefresh, childName, readOnly }) {
     setBusy(true);
     try {
       await saveFollowupEvent({
-        child: report, followupId: report.followup_id, session, note,
+        child: task, followupId: task.followup_id, session, note,
         stage: supervisor ? "ASSIGNED" : "CONFIRMED",
         task: supervisor ? report.task : null, due: supervisor ? due : null, owner: supervisor ? owner : null,
       });
@@ -200,16 +201,17 @@ function FollowupCard({ item, session, onRefresh, childName, readOnly }) {
 
   return (
     <article className="action-box stack">
-      {childName && <strong>{childName} · {report.ward_id.replace("ward_", tr("वार्ड ", "Ward "))}</strong>}
+      {childName && <strong>{childName} · {task.ward_id.replace("ward_", tr("वार्ड ", "Ward "))}</strong>}
       <strong>{task.task}</strong>
-      <p>{report.note}</p>
+      {report && <p>{report.note}</p>}
       <p className="muted">
         {confirmation ? tr("परिवार से पुष्टि हुई", "Confirmed with family")
           : assignment ? tr("काम सौंपा गया", "Assigned") : tr("सौंपना बाकी", "Awaiting assignment")}
         {" · "}{task.due}{overdue ? tr(" · समय सीमा बीती", " · Overdue") : ""}
-        {[report, assignment, confirmation].some((step) => step?.pending) ? tr(" · सिंक बाकी", " · Pending sync") : ""}
+        {[report, assignment, reminder, confirmation].some((step) => step?.pending) ? tr(" · सिंक बाकी", " · Pending sync") : ""}
       </p>
       {assignment && <p>{assignment.owner === "AWW" ? tr("आंगनवाड़ी कार्यकर्ता", "AWW") : tr("मुख्य सेविका", "Supervisor")} · {assignment.note}</p>}
+      {reminder && <p>{tr("मुख्य सेविका का अनुस्मारक", "Supervisor reminder")} · {reminder.note}</p>}
       {confirmation && <p>{confirmation.note}</p>}
       {supervisor && !assignment && !readOnly && (
         <button type="button" className="secondary-btn" onClick={investigate} disabled={busy || report.pending}>
@@ -266,8 +268,11 @@ function FollowupList({ items, conflicts, session, onRefresh, names, readOnly })
     {conflicts.some((event) => event.actor_id === session?.userId) && (
       <p role="alert">{tr("एक बदलाव स्वीकार नहीं हुआ। मौजूदा स्थिति देखें।", "A change could not sync. Review the current status.")}</p>
     )}
-    {items.map((item) => <FollowupCard key={item.REPORTED.followup_id} item={item} session={session}
-      onRefresh={onRefresh} childName={names?.[item.REPORTED.child_id]} readOnly={readOnly} />)}
+    {items.map((item) => {
+      const task = item.ASSIGNED || item.REPORTED;
+      return <FollowupCard key={task.followup_id} item={item} session={session}
+        onRefresh={onRefresh} childName={names?.[task.child_id]} readOnly={readOnly} />;
+    })}
   </>;
 }
 

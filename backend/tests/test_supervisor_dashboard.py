@@ -312,3 +312,44 @@ def test_supervisor_summary_dq_thr_readiness(sup_client: TestClient) -> None:
     assert aww_map["usr_aww_3"]["readiness_status"] == "FIELD_READY"
     assert aww_map["usr_aww_5"]["abhyas_completed"] is False
     assert aww_map["usr_aww_5"]["readiness_status"] == "IN_TRAINING"
+
+def test_ward_audit_scope_sync_receipt_and_worker_assignment(sup_client):
+    worker = {"Authorization": f"Bearer {_login(sup_client, 'usr_aww_3')}"}
+    supervisor = {"Authorization": f"Bearer {_login(sup_client, 'usr_sup_01')}"}
+    endpoint = "/api/v1/supervisor/ward-audit"
+    params = {"asof": "2026-10-15", "ward_id": "ward_3", "age_group": "HOME"}
+    assert sup_client.get(endpoint, headers=worker, params=params).status_code == 403
+    assert sup_client.get("/api/v1/sync/pull", headers=worker).status_code == 200
+    response = sup_client.get(endpoint, headers=supervisor, params=params)
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    [ward] = payload["wards"]
+    assert ward["ward_id"] == "ward_3"
+    assert ward["urgent"]["count"] == 1 and ward["urgent"]["total"] == 2
+    assert ward["last_sync_at"] == payload["last_sync_at"]["ward_3"]
+    assert ward["last_sync_label"].startswith("Synced ")
+    assert "post_sam_recovered" in ward and "gps_verified_pct" in ward and "dq_alerts_count" in ward
+    assert set(ward["trend_30d"]) == {"urgent", "watch", "recovery", "health", "coverage", "gps", "quality", "field", "closure", "stockout"}
+
+    case_id = str(uuid.uuid4())
+
+    def push(stage, headers, event_id, **fields):
+        return sup_client.post("/api/v1/sync/push", headers=headers, json={"device_id": "audit-test", "records": [{
+            "table": "visit_followup_events", "updated_at": "2026-10-15T06:00:00Z",
+            "client_uuid": event_id, "version": 1,
+            "payload": {"followup_id": case_id, "stage": stage, "child_id": "chd_sup_2",
+                        "note": "Ward audit follow-up", **fields},
+        }]}).json()
+
+    fields = {"due": "2026-10-15", "owner": "AWW", "task": "Check care follow-up"}
+    assert push("ASSIGNED", worker, case_id, **fields)["accepted"] == 0
+    assert push("ASSIGNED", supervisor, case_id, **fields)["accepted"] == 1
+    assert push("ASSIGNED", supervisor, case_id, **fields)["accepted"] == 1
+    assert push("REMINDED", supervisor, str(uuid.uuid4()))["accepted"] == 1
+    assert push("CONFIRMED", worker, str(uuid.uuid4()))["accepted"] == 1
+
+    pull = sup_client.get("/api/v1/sync/pull", headers=worker).json()
+    assert {row["payload"]["stage"] for row in pull["records"]
+            if row["table"] == "visit_followup_events" and row["payload"]["followup_id"] == case_id} == {
+                "ASSIGNED", "REMINDED", "CONFIRMED",
+            }

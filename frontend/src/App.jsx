@@ -25,7 +25,7 @@ import SyncPanel from "./components/SyncPanel.jsx";
 import { queueMeasurementDeletion } from "./lib/measurementDeletion.js";
 import VhsndBatchView from "./components/VhsndBatchView.jsx";
 import { db, ensureDbReady } from "./db/dexie.js";
-import { loadSeedBundle, resetDemoData } from "./db/seed.js";
+import { restoreExistingWardAuditData, loadSeedBundle, resetDemoData } from "./db/seed.js";
 import { isFeatureEnabled } from "./lib/features.js";
 import { LanguageProvider, useLang } from "./lib/i18n.js";
 import { evaluateChildRisk, TIER_ORDER } from "./lib/riskEngine.js";
@@ -390,6 +390,7 @@ function AppInner() {
   const refreshFromDb = useCallback(
     async (activeSession) => {
       await ensureDbReady();
+      await restoreExistingWardAuditData(activeSession);
       const { pending, conflicts } = await syncQueueCounts(activeSession);
       setPendingSyncCount(pending);
       setSyncConflictCount(conflicts);
@@ -1285,6 +1286,7 @@ function AppInner() {
           facilities={rawSnapshot?.facilities}
           thrStock={sectorMeta.thrStock}
           users={sectorMeta.users}
+          wards={rawSnapshot?.wards}
           session={session}
           asof={appAsof}
           readOnly={isReplayActive}

@@ -77,8 +77,9 @@ export function useFollowups(childId = null) {
         ...event, pending: states.get(event.event_id) === "PENDING",
       };
     }
-    const items = Array.from(grouped.values()).filter((item) => item.REPORTED)
-      .sort((a, b) => b.REPORTED.updated_at.localeCompare(a.REPORTED.updated_at));
+    const firstEvent = (item) => item.REPORTED || item.ASSIGNED;
+    const items = Array.from(grouped.values()).filter(firstEvent)
+      .sort((a, b) => firstEvent(b).updated_at.localeCompare(firstEvent(a).updated_at));
     return { items, conflicts };
   }, [childId], { items: [], conflicts: [] });
 }
@@ -99,10 +100,19 @@ export async function saveFollowupEvent({ child, followupId, stage, session, not
     ...meta,
   };
   await db.transaction("rw", db.visit_followup_events, db.sync_queue, async () => {
+    if (stage === "ASSIGNED" && !followupId) {
+      const events = await db.visit_followup_events.where("child_id").equals(child.child_id).toArray();
+      const closed = new Set(events.filter((row) => !row.deleted_at && row.stage === "CONFIRMED").map((row) => row.followup_id));
+      for (const row of events) {
+        if (row.deleted_at || row.stage !== "ASSIGNED" || row.task !== event.task || closed.has(row.followup_id)) continue;
+        const pending = await db.sync_queue.get(row.event_id);
+        if (pending?.status !== "CONFLICT") throw new Error("ASSIGNED_ALREADY");
+      }
+    }
     const existing = await db.visit_followup_events.where("followup_id").equals(event.followup_id).toArray();
     for (const prior of existing.filter((row) => row.stage === stage)) {
       const queueItem = await db.sync_queue.get(prior.event_id);
-      if (queueItem?.status !== "CONFLICT") throw new Error("This step is already recorded.");
+      if (queueItem?.status !== "CONFLICT") throw new Error(stage === "ASSIGNED" ? "ASSIGNED_ALREADY" : "This step is already recorded.");
       await db.sync_queue.delete(prior.event_id);
       await db.visit_followup_events.delete(prior.event_id);
     }
