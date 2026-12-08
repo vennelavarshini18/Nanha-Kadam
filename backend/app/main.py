@@ -13,14 +13,10 @@ from app.api.v1.router import api_router
 load_dotenv(find_dotenv(usecwd=True))
 
 app = FastAPI(title="Nanha Kadam API", version=os.getenv("SCHEMA_VERSION", "0.1.0"))
+configured_origins = [origin.strip().rstrip("/") for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:5174",
-        "http://127.0.0.1:5174",
-    ],
+    allow_origins=[origin for origin in configured_origins if origin and origin != "*"],
     allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_credentials=True,
     allow_methods=["*"],

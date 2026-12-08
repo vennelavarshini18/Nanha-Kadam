@@ -2497,6 +2497,11 @@ def demo_reset(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Demo reset is disabled outside DEMO_MODE",
         )
+    if os.getenv("DEMO_RESET_ENABLED", "true").strip().lower() not in {"1", "true", "yes"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Server-side demo reset is disabled for this deployment",
+        )
     counts = seed_database_from_village(db, asof=asof, reset=True)
     return DemoResetResponse(status="reset", asof=asof, counts=counts)
 
