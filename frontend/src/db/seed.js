@@ -142,7 +142,7 @@ export async function loadSeedBundle({
       await db.sync_queue.clear();
       await db.practice_completion.clear();
     }
-    await db.meta.bulkDelete(["auth_token", "offline_access", "last_sync_at"]);
+    await db.meta.bulkDelete(["auth_token", "offline_access", "last_sync_at", "cache_owner"]);
     await db.meta.bulkPut([
       { key: "schema_version", value: bundle.schema_version ?? schemaVersion },
       { key: "active_scope", value: scope },
@@ -154,6 +154,9 @@ export async function loadSeedBundle({
     ]);
     if (token && userId) {
       await db.meta.put({ key: "auth_token", value: { userId, token } });
+    }
+    if (userId && typeof demoMode === "boolean") {
+      await db.meta.put({ key: "cache_owner", value: { userId, scope, wardId, demoMode } });
     }
     if (offlineAccess) {
       await db.meta.put({ key: "offline_access", value: offlineAccess });

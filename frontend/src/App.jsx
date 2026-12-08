@@ -36,7 +36,7 @@ import {
   REPLAY_FRAME_COUNT,
 } from "./lib/replay.js";
 import { importOfflineAccess, verifyOfflineAccess } from "./lib/offlineAccess.js";
-import { restoreAuthenticatedSession, restoreOfflineSession, saveSessionForCachedAccount, syncNow } from "./lib/syncClient.js";
+import { clearLocalSession, restoreAuthenticatedSession, restoreOfflineSession, saveSessionForCachedAccount, syncNow, syncQueueCounts } from "./lib/syncClient.js";
 
 function readStorage(key, fallback) {
   try {
@@ -110,6 +110,7 @@ function AppInner() {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [syncConflictCount, setSyncConflictCount] = useState(0);
   const [lastSyncAt, setLastSyncAt] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState("");
@@ -347,8 +348,9 @@ function AppInner() {
   const refreshFromDb = useCallback(
     async (activeSession) => {
       await ensureDbReady();
-      const syncCount = await db.sync_queue.where("status").equals("PENDING").count();
-      setPendingSyncCount(syncCount);
+      const { pending, conflicts } = await syncQueueCounts(activeSession);
+      setPendingSyncCount(pending);
+      setSyncConflictCount(conflicts);
       const savedSyncTs = (await db.meta.get("last_sync_at"))?.value || null;
       setLastSyncAt(savedSyncTs);
 
@@ -466,7 +468,7 @@ function AppInner() {
     );
   }
 
-  const clearSessionAndReplay = useCallback(async ({ showLogin = false, preserveCacheOwner = false } = {}) => {
+  const clearSessionAndReplay = useCallback(async ({ showLogin = false } = {}) => {
     sessionGenerationRef.current += 1;
     lastFetchedReplayKeyRef.current = "";
     setReplayWeekIdx(null);
@@ -483,16 +485,16 @@ function AppInner() {
     setSettingsOpen(false);
     setSyncPanelOpen(false);
     setSyncAuthRequired(false);
+    setPendingSyncCount(0);
+    setSyncConflictCount(0);
     setView({ screen: "HOME", childId: null });
-    const keys = ["auth_token", "offline_access"];
-    if (!preserveCacheOwner) keys.push("active_scope", "active_ward_id", "active_user_id", "active_demo_mode");
-    await db.meta.bulkDelete(keys);
+    await clearLocalSession();
   }, []);
 
   useEffect(() => {
     if (!session?.offlineUntil) return undefined;
     const timeout = setTimeout(() => {
-      clearSessionAndReplay({ showLogin: true, preserveCacheOwner: true });
+      clearSessionAndReplay({ showLogin: true });
     }, Math.max(0, session.offlineUntil - Date.now()));
     return () => clearTimeout(timeout);
   }, [session?.offlineUntil, clearSessionAndReplay]);
@@ -515,7 +517,7 @@ function AppInner() {
     setSyncMessage(result.message || "");
     if (result.authRequired) {
       if (result.accessRevoked || !activeSession.offlineUntil || activeSession.offlineUntil <= Date.now()) {
-        await clearSessionAndReplay({ showLogin: true, preserveCacheOwner: true });
+        await clearSessionAndReplay({ showLogin: true });
         return false;
       }
       setSyncAuthRequired(true);
@@ -541,7 +543,7 @@ function AppInner() {
     const restored = await restoreAuthenticatedSession();
     if (generation !== sessionGenerationRef.current) return;
     if (!restored) {
-      if (offlineSession) await clearSessionAndReplay({ showLogin: true, preserveCacheOwner: true });
+      if (offlineSession) await clearSessionAndReplay({ showLogin: true });
       return;
     }
     const result = await syncNow(restored);
@@ -565,12 +567,12 @@ function AppInner() {
       .finally(() => setLoading(false));
   }, [resumeSession]);
 
-  const handleSyncNow = useCallback(async () => {
+  const handleSyncNow = useCallback(async (options) => {
     if (!session || isReplayActive) return;
     setSyncing(true);
     setSyncMessage("");
     try {
-      const result = await syncNow(session);
+      const result = await syncNow(session, options);
       if (!await applySyncResult(result, session)) return;
       await refreshFromDb(session);
     } finally {
@@ -668,14 +670,16 @@ function AppInner() {
   }
 
   const selectedDetail = view.childId ? detailsMap[view.childId] : null;
-  const statusDotClass = !isOnline ? "dot-offline" : pendingSyncCount > 0 ? "dot-pending" : "dot-safe";
+  const statusDotClass = !isOnline ? "dot-offline" : pendingSyncCount || syncConflictCount ? "dot-pending" : "dot-safe";
   const statusText = !isOnline
     ? t("statusOffline")
     : syncAuthRequired
       ? tr("सिंक के लिए लॉगिन करें", "Sign in to sync")
-      : pendingSyncCount > 0
-        ? `${pendingSyncCount} ${t("statusPending")}`
-        : t("statusSafe");
+      : syncConflictCount > 0
+        ? tr(`${syncConflictCount} की समीक्षा करें`, `${syncConflictCount} need review`)
+        : pendingSyncCount > 0
+          ? `${pendingSyncCount} ${t("statusPending")}`
+          : t("statusSafe");
 
   const isLandingScreen = !session && !showCredentialLogin && !showOverview;
   const shellClass = isLandingScreen
@@ -1244,6 +1248,7 @@ function AppInner() {
         open={syncPanelOpen}
         isOnline={isOnline}
         pendingCount={pendingSyncCount}
+        conflictCount={syncConflictCount}
         lastSyncAt={lastSyncAt}
         syncing={syncing}
         syncMessage={syncMessage}
@@ -1252,7 +1257,7 @@ function AppInner() {
           setSyncPanelOpen(false);
           setShowCredentialLogin(true);
         }}
-        onRetrySync={handleSyncNow}
+        onRetrySync={() => handleSyncNow({ retryConflicts: true })}
         onClose={() => setSyncPanelOpen(false)}
       />
 

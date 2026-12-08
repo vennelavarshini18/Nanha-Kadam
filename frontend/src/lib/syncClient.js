@@ -88,12 +88,36 @@ async function matchesCachedAccount(session, allowMissingDemoMode = false) {
 
 export async function saveSessionForCachedAccount(session, token, offlineAccess) {
   return db.transaction("rw", db.meta, async () => {
-    if (!await matchesCachedAccount(session)) return false;
+    const owner = (await db.meta.get("cache_owner"))?.value;
+    const { userId, scope, wardId, demoMode } = session;
+    const matches = owner
+      ? owner.userId === userId && owner.scope === scope && owner.wardId === wardId && owner.demoMode === demoMode
+      : await matchesCachedAccount(session);
+    if (!matches) return false;
     await db.meta.bulkPut([
-      { key: "auth_token", value: { userId: session.userId, token } },
+      { key: "cache_owner", value: { userId, scope, wardId, demoMode } },
+      { key: "active_user_id", value: userId },
+      { key: "active_scope", value: scope },
+      { key: "active_ward_id", value: wardId ?? "" },
+      { key: "active_demo_mode", value: demoMode },
+      { key: "auth_token", value: { userId, token } },
       { key: "offline_access", value: offlineAccess },
     ]);
     return true;
+  });
+}
+
+export async function clearLocalSession() {
+  const activeKeys = ["active_user_id", "active_scope", "active_ward_id", "active_demo_mode"];
+  await db.transaction("rw", db.meta, async () => {
+    const [user, scope, ward, demoMode] = await db.meta.bulkGet(activeKeys);
+    if (user?.value && scope?.value && typeof demoMode?.value === "boolean") {
+      await db.meta.put({
+        key: "cache_owner",
+        value: { userId: user.value, scope: scope.value, wardId: ward?.value || null, demoMode: demoMode.value },
+      });
+    }
+    await db.meta.bulkDelete([...activeKeys, "auth_token", "offline_access"]);
   });
 }
 
@@ -166,16 +190,41 @@ async function mergeCompoundRecords(table, incoming, legacyId, keyField) {
 
 let syncTail = Promise.resolve();
 
-/** Serialize local sync triggers so reconnect, automatic sync and manual sync share the outbox. */
-export function syncNow(session) {
+function belongsToSyncSession(row, session) {
+  if (!session || !SYNCABLE_TABLES.has(row.table)) return false;
+  if (row.table === "practice_case") return row.payload?.user_id === resolveUserId(session);
+  if (row.table === "visit_followup_events") return row.payload?.actor_id === resolveUserId(session);
+  const ward = row.ward_id || row.payload?.ward_id;
+  return session.scope !== "AWW" || !ward || ward === session.wardId;
+}
+
+export async function syncQueueCounts(session) {
+  const [rows, practice] = await Promise.all([
+    db.sync_queue.where("status").anyOf("PENDING", "CONFLICT").toArray(),
+    pendingPracticeCompletions(session),
+  ]);
+  const queued = rows.filter((row) => belongsToSyncSession(row, session));
+  const practiceConflicts = practice.filter((row) => row.sync_status === "CONFLICT").length;
+  const queuedPending = queued.filter((row) => row.status === "PENDING").length;
+  return { pending: queuedPending + practice.length - practiceConflicts, conflicts: queued.length - queuedPending + practiceConflicts };
+}
+
+function pendingPracticeCompletions(session) {
+  return session?.scope === "AWW" && resolveUserId(session)
+    ? db.practice_completion.where("user_id").equals(resolveUserId(session)).toArray()
+    : [];
+}
+
+/** Automatic sync submits new changes. Workers can explicitly retry rejected changes as saved. */
+export function syncNow(session, { retryConflicts = false } = {}) {
   const task = syncTail.then(() => navigator.locks
-    ? navigator.locks.request("nanha-kadam-sync", () => runSync(session))
-    : runSync(session));
+    ? navigator.locks.request("nanha-kadam-sync", () => runSync(session, retryConflicts))
+    : runSync(session, retryConflicts));
   syncTail = task.catch(() => {});
   return task;
 }
 
-async function runSync(session) {
+async function runSync(session, retryConflicts) {
   const lang = document.documentElement.lang === "en" ? "en" : "hi";
   const msg = (hi, en) => (lang === "en" ? en : hi);
   const authRequired = (accepted, accessRevoked = false) => ({
@@ -195,20 +244,14 @@ async function runSync(session) {
     };
   }
 
-  const pendingRows = await db.sync_queue.where("status").equals("PENDING").toArray();
-  const practiceRows = session?.scope === "AWW"
-    ? await db.practice_completion.where("user_id").equals(resolveUserId(session)).toArray()
-    : [];
+  const retryStatuses = retryConflicts ? ["PENDING", "CONFLICT"] : ["PENDING"];
+  const pendingRows = await db.sync_queue.where("status").anyOf(retryStatuses).toArray();
+  const practiceRows = (await pendingPracticeCompletions(session))
+    .filter((row) => retryConflicts || row.sync_status !== "CONFLICT");
   const seedAtStart = (await db.meta.get("seeded_at"))?.value;
-  const validRows = pendingRows.filter((r) => {
-    if (!SYNCABLE_TABLES.has(r.table)) return false;
-    if (r.table === "practice_case") return r.payload?.user_id === resolveUserId(session);
-    if (r.table === "visit_followup_events") return r.payload?.actor_id === resolveUserId(session);
-    const ward = r.ward_id || r.payload?.ward_id;
-    return session?.scope !== "AWW" || !ward || ward === session.wardId;
-  });
+  const validRows = pendingRows.filter((row) => belongsToSyncSession(row, session));
   const nonSyncableIds = pendingRows
-    .filter((r) => !SYNCABLE_TABLES.has(r.table))
+    .filter((r) => r.status === "PENDING" && !SYNCABLE_TABLES.has(r.table))
     .map((r) => r.queue_id);
 
   // Clean up any unsupported non-syncable local rows so the pending badge stays accurate
@@ -272,16 +315,17 @@ async function runSync(session) {
       const pushData = await pushRes.json();
       accepted = Number(pushData.accepted ?? 0);
       const conflictSet = new Set(pushData.conflicts || []);
+      const rejectedIndices = Array.isArray(pushData.rejected_indices) ? new Set(pushData.rejected_indices) : null;
+      const wasRejected = (index) => rejectedIndices
+        ? rejectedIndices.has(index)
+        : conflictSet.has(records[index].client_uuid);
 
       const nowIso = new Date().toISOString();
-      const updatedQueue = validRows.map((r) => {
-        const uuid = normalizeUuid36(r.client_uuid);
-        return {
-          ...r,
-          status: conflictSet.has(uuid) ? "CONFLICT" : "SYNCED",
-          synced_at: nowIso,
-        };
-      });
+      const updatedQueue = validRows.map((row, index) => ({
+        ...row,
+        status: wasRejected(index) ? "CONFLICT" : "SYNCED",
+        synced_at: wasRejected(index) ? null : nowIso,
+      }));
       await db.transaction("rw", db.sync_queue, db.practice_completion, async () => {
         for (const row of updatedQueue) {
           const current = await db.sync_queue.get(row.queue_id);
@@ -289,10 +333,13 @@ async function runSync(session) {
             await db.sync_queue.update(row.queue_id, { status: row.status, synced_at: row.synced_at });
           }
         }
-        for (const row of practiceRows) {
+        for (const [index, row] of practiceRows.entries()) {
           const key = [row.user_id, row.case_id];
           const current = await db.practice_completion.get(key);
-          if (current?.client_uuid === row.client_uuid && !conflictSet.has(row.client_uuid)) {
+          if (current?.client_uuid !== row.client_uuid) continue;
+          if (wasRejected(validRows.length + index)) {
+            await db.practice_completion.update(key, { sync_status: "CONFLICT" });
+          } else {
             await db.practice_completion.delete(key);
           }
         }
@@ -344,19 +391,35 @@ async function runSync(session) {
           const winners = incomingList.map((incoming) =>
             resolveLastWriteWins(existingByUuid.get(incoming.client_uuid), incoming),
           );
+          if (tableName === "supply_reports") {
+            // The direct endpoint used a different primary key for the same legacy upload.
+            const replacements = winners.flatMap((winner) => {
+              const local = existingByUuid.get(winner.client_uuid);
+              return local && local.report_id !== winner.report_id ? [local.report_id] : [];
+            });
+            await tbl.bulkDelete(replacements);
+          }
           await tbl.bulkPut(winners);
         }
         if (serverTs) await db.meta.put({ key: "last_sync_at", value: serverTs });
         return true;
       });
       if (!applied) return { ok: false, accepted };
+      const remaining = await syncQueueCounts(session);
       return {
         ok: true,
         accepted,
         lastSyncAt: serverTs,
-        message: accepted > 0
-          ? msg(`${accepted} रिकॉर्ड सिंक हो गए।`, `${accepted} records synced.`)
-          : msg("सभी रिकॉर्ड सिंक हैं।", "All records are synced."),
+        message: remaining.conflicts
+          ? msg(
+              `${accepted} सिंक हुए। ${remaining.conflicts} रिकॉर्ड की समीक्षा ज़रूरी है।`,
+              `${accepted} synced. ${remaining.conflicts} need review.`,
+            )
+          : accepted > 0
+            ? msg(`${accepted} रिकॉर्ड सिंक हो गए।`, `${accepted} records synced.`)
+            : remaining.pending
+              ? msg("कुछ रिकॉर्ड सिंक होने बाकी हैं।", "Some records are still waiting to sync.")
+              : msg("सभी रिकॉर्ड सिंक हैं।", "All records are synced."),
       };
     }
 
