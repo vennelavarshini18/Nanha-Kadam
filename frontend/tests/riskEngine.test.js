@@ -10,6 +10,7 @@ import {
   LENGTH_TO_HEIGHT_AGE_DAYS,
   mergeLayeredTier,
   normalizeLenHt,
+  parseHindiVoiceUtterance,
   scoreCompactL3,
 } from "../src/lib/riskEngine.js";
 
@@ -124,6 +125,32 @@ test("RED danger signs without matching catalogue copy still show urgent English
   assert.match(risk.reasonEn, /ANM\/PHC today/);
   assert.equal(risk.action.action_title_en, "Arrange urgent referral");
   assert.equal(risk.action.action_detail_en, "Arrange an urgent assessment and record the referral.");
+});
+
+test("voice extraction respects negation without dropping nearby positive findings", () => {
+  const cases = [
+    ["No fever, no oedema", false, []],
+    ["बुखार और सूजन नहीं है, दस्त है", false, ["DIARRHOEA"]],
+    ["bukhar nahi, sujan nahin, khansi hai", false, ["COUGH"]],
+    ["No fever or edema, but cough is present", false, ["COUGH"]],
+    ["No fever and oedema is present", true, []],
+    ["बुखार है और सूजन है", true, ["FEVER"]],
+    ["बुखार है, उल्टी नहीं है, सूजन नहीं है", false, ["FEVER"]],
+  ];
+  for (const [transcript, oedema, symptoms] of cases) {
+    const draft = parseHindiVoiceUtterance(transcript);
+    assert.equal(draft.oedema, oedema, transcript);
+    assert.deepEqual(draft.symptoms, symptoms, transcript);
+  }
+
+  const measurementOnly = parseHindiVoiceUtterance("वजन 8.2 किलो लंबाई 72");
+  assert.equal(measurementOnly.oedema, null);
+  assert.equal(measurementOnly.weight_kg, 8.2);
+  assert.equal(measurementOnly.len_ht_cm, 72);
+
+  const conflicting = parseHindiVoiceUtterance("सूजन नहीं है, पैरों में सूजन है");
+  assert.equal(conflicting.oedema, null);
+  assert.deepEqual(conflicting.unclear_fields, ["oedema"]);
 });
 
 test("Compact L3 probabilities and Layered Authority (L3 can escalate, never downgrade L1)", () => {

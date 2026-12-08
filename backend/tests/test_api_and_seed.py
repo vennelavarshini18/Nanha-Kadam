@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+import json
+import sys
+from types import SimpleNamespace
 import uuid
 
 import pytest
@@ -121,7 +124,8 @@ def test_measurement_scoring_and_risk_evaluate(test_client_and_session) -> None:
     assert len(rdata["reasons"]) >= 1
 
 
-def test_voice_extract_hindi(test_client_and_session) -> None:
+def test_voice_extract_hindi(test_client_and_session, monkeypatch) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     client, _ = test_client_and_session
     aww3_token = _login(client, "usr_aww_3")
     r = client.post(
@@ -140,6 +144,62 @@ def test_voice_extract_hindi(test_client_and_session) -> None:
     assert data["len_ht_cm"] == 70.0
     assert data["muac_cm"] == 12.1
     assert set(data["symptoms"]) >= {"DIARRHOEA", "FEVER"}
+
+
+@pytest.mark.parametrize(
+    ("transcript", "oedema", "symptoms", "unclear_oedema"),
+    [
+        ("No fever, no oedema", False, [], False),
+        ("बुखार और सूजन नहीं है, दस्त है", False, ["DIARRHOEA"], False),
+        ("bukhar nahi, sujan nahin, khansi hai", False, ["COUGH"], False),
+        ("No fever or edema, but cough is present", False, ["COUGH"], False),
+        ("No fever and oedema is present", True, [], False),
+        ("बुखार है और सूजन है", True, ["FEVER"], False),
+        ("सूजन नहीं है, पैरों में सूजन है", None, [], True),
+        ("वजन 8.2 किलो लंबाई 72 सेमी", None, [], False),
+    ],
+)
+def test_voice_extract_negated_findings(
+    test_client_and_session, monkeypatch, transcript, oedema, symptoms, unclear_oedema,
+) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    client, _ = test_client_and_session
+    token = _login(client, "usr_aww_3")
+    response = client.post(
+        "/api/v1/voice/extract",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"user_id": "usr_aww_3", "transcript_hi": transcript},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["oedema"] is oedema
+    assert data["symptoms"] == symptoms
+    assert ("oedema" in data["unclear_fields"]) is unclear_oedema
+
+
+def test_voice_extract_does_not_allow_model_to_override_explicit_negation(
+    test_client_and_session, monkeypatch,
+) -> None:
+    model_output = json.dumps({
+        "child_ref": "example", "weight_kg": 8.2, "oedema": True, "symptoms": ["FEVER", "COUGH"],
+    })
+    messages = SimpleNamespace(create=lambda **_: SimpleNamespace(content=[SimpleNamespace(text=model_output)]))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setitem(
+        sys.modules, "anthropic", SimpleNamespace(Anthropic=lambda **_: SimpleNamespace(messages=messages)),
+    )
+    client, _ = test_client_and_session
+    token = _login(client, "usr_aww_3")
+    response = client.post(
+        "/api/v1/voice/extract",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"user_id": "usr_aww_3", "transcript_hi": "बुखार नहीं है, सूजन नहीं है, खांसी है"},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["weight_kg"] == 8.2
+    assert data["oedema"] is False
+    assert data["symptoms"] == ["COUGH"]
 
 
 def test_sync_push_lww_and_pull(test_client_and_session) -> None:
