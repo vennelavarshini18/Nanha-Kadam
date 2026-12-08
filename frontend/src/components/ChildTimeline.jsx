@@ -212,7 +212,15 @@ export default function ChildTimeline({
               : household?.head_name_hi || household?.head_name || "परिवार"}
           </p>
         </div>
-        <p className="reason-text">{lang === "en" ? risk.reasonEn : risk.reasonHi}</p>
+        {(lang === "en" ? risk.reasonEn : risk.reasonHi) && (
+          <p className="reason-text">{lang === "en" ? risk.reasonEn : risk.reasonHi}</p>
+        )}
+        {risk.recoveryGateReason && ["HELD_RECOVERY", "STEP_DOWN"].includes(risk.tierTransition) && (
+          <aside className="rounded-xl border border-[#0F4C45]/25 bg-[#FAF8F5] p-3 text-[#0F4C45]">
+            <strong>{tr("सुधार की निगरानी", "Recovery monitoring")}</strong>
+            <p className="mt-1">{tr(risk.recoveryGateReason.hi, risk.recoveryGateReason.en)}</p>
+          </aside>
+        )}
         {Number.isFinite(sortedMeas[0]?.z_wfh) && (
           <p className="muted">{tr("WHO वजन-लंबाई/ऊँचाई ज़ेड स्कोर", "WHO weight-for-length/height z-score")} · {sortedMeas[0].z_wfh.toFixed(2)}</p>
         )}

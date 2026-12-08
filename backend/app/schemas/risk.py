@@ -29,6 +29,11 @@ class RiskRead(BaseModel):
     action_code: str
     forecast_weeks_low: Optional[float] = None
     forecast_weeks_high: Optional[float] = None
+    tier_transition: Optional[Literal["ESCALATED", "HELD_RECOVERY", "STEP_DOWN", "RECOVERED", "STEADY"]] = Field(
+        default=None, serialization_alias="tierTransition"
+    )
+    recovery_gate_reason: Optional[dict[str, str]] = Field(default=None, serialization_alias="recoveryGateReason")
+    trigger: Optional[str] = None
 
 
 class RiskEvaluateRequest(BaseModel):

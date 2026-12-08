@@ -85,7 +85,7 @@ export function computeLocalWorkerImpact({
     }
 
     for (const ref of detail.referrals || []) {
-      if (!ref.deleted_at && (ref.status === "ADMITTED" || ref.status === "DISCHARGED")) {
+      if (!ref.deleted_at && ["ADMITTED", "DISCHARGED", "COMPLETED"].includes(ref.status)) {
         referralsCompleted += 1;
       }
     }

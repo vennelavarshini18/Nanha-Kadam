@@ -1,0 +1,34 @@
+{
+  "red_reading": {
+    "en": "Keep urgent follow-up. A clean measurement and a check for swelling, danger signs and recent severe illness are needed before reducing follow-up.",
+    "hi": "तुरंत फॉलो-अप जारी रखें। फॉलो-अप कम करने से पहले सही माप लें और सूजन, खतरे के संकेत व हाल की गंभीर बीमारी की जाँच करें।"
+  },
+  "red_confirmation": {
+    "en": "Keep urgent follow-up until improvement is confirmed at two visits at least 14 days apart or a facility discharge is recorded.",
+    "hi": "तुरंत फॉलो-अप जारी रखें। कम से कम 14 दिन के अंतर पर दो भेंटों में सुधार की पुष्टि करें या स्वास्थ्य केंद्र से छुट्टी का रिकॉर्ड देखें।"
+  },
+  "uncertainty": {
+    "en": "Continue the current follow-up. The growth readings and risk estimate do not yet show enough evidence of steady improvement.",
+    "hi": "अभी का फॉलो-अप जारी रखें। वृद्धि के माप और जोखिम का अनुमान अभी लगातार सुधार की पर्याप्त पुष्टि नहीं करते।"
+  },
+  "post_sam_window": {
+    "en": "Continue close monitoring after recent severe malnutrition or referral. The child needs a full monitoring period and two improving readings at least 21 days apart.",
+    "hi": "हाल के गंभीर कुपोषण या रेफरल के बाद नज़दीकी निगरानी जारी रखें। निगरानी की पूरी अवधि और कम से कम 21 दिन के अंतर पर सुधार वाले दो माप ज़रूरी हैं।"
+  },
+  "post_sam_monitoring": {
+    "en": "Improvement is recorded. Start close follow-up and confirm continued improvement at visits at least 21 days apart before returning to routine monitoring.",
+    "hi": "सुधार दर्ज हुआ है। नज़दीकी फॉलो-अप शुरू करें और नियमित निगरानी पर लौटने से पहले कम से कम 21 दिन के अंतर पर भेंटों में सुधार की पुष्टि करें।"
+  },
+  "yellow_reading": {
+    "en": "Continue close follow-up. A clean measurement, stronger growth and cleared warning signs are needed before routine monitoring.",
+    "hi": "नज़दीकी फॉलो-अप जारी रखें। नियमित निगरानी से पहले सही माप, बेहतर वृद्धि और चेतावनी संकेतों का दूर होना ज़रूरी है।"
+  },
+  "yellow_confirmation": {
+    "en": "Continue close follow-up. Confirm improved growth and weight gain on two clean measurements at least 21 days apart.",
+    "hi": "नज़दीकी फॉलो-अप जारी रखें। कम से कम 21 दिन के अंतर पर दो सही मापों में वृद्धि और वजन बढ़ने की पुष्टि करें।"
+  },
+  "recovered": {
+    "en": "The follow-up measurements show sustained improvement. Continue routine growth monitoring.",
+    "hi": "फॉलो-अप के मापों में लगातार सुधार दर्ज है। नियमित वृद्धि निगरानी जारी रखें।"
+  }
+}

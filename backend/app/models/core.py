@@ -467,6 +467,9 @@ class Risk(Base):
     action_code: Mapped[str] = mapped_column(String(64), nullable=False)
     forecast_weeks_low: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     forecast_weeks_high: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    tier_transition: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
+    recovery_gate_reason: Mapped[Optional[dict[str, str]]] = mapped_column(JSON, nullable=True)
+    trigger: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 
 
 class RiskReason(Base):

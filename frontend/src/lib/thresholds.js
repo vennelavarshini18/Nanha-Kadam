@@ -1,8 +1,11 @@
+import recoveryThresholds from "../../../config/recovery_thresholds.json" with { type: "json" };
+
 /**
  * Shared client-side thresholds mirroring config/thresholds.yaml (Part 2)
  * and adding Part 3 constants (Kalman filter, EWMA, Split Conformal, Poochhiye).
  */
 export const THRESHOLDS = Object.freeze({
+  recovery: Object.freeze(recoveryThresholds),
   cluster: Object.freeze({
     rate_min: 0.15,
     n_min: 5,

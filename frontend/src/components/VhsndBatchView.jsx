@@ -12,6 +12,7 @@ import {
 } from "../lib/riskEngine.js";
 import { buildLocalDueList } from "../lib/vhsnd.js";
 import { assessWeighingSession } from "../lib/vhsndWeightCheck.js";
+import { recoveryHistoryRow } from "../lib/recoveryHysteresis.js";
 import VhsndWeightCheck, { saveWeightCheck } from "./VhsndWeightCheck.jsx";
 
 async function queueSession(record, operation) {
@@ -38,6 +39,7 @@ export default function VhsndBatchView({
   actions = [],
   attendance = [],
   households = {},
+  detailsMap = {},
   session = null,
   asof = "2026-10-15",
   readOnly = false,
@@ -310,6 +312,7 @@ export default function VhsndBatchView({
 
       const childHist = measurements.filter((m) => m.child_id === ch.child_id).concat(measRecord);
       const riskRes = evaluateChildRisk({
+        ...detailsMap[ch.child_id],
         child: ch,
         household: households[ch.household_id],
         measurements: childHist,
@@ -318,8 +321,9 @@ export default function VhsndBatchView({
       measRecord.tier = riskRes.tier;
       measRecord.l1_class = riskRes.l1Class;
 
-      await db.transaction("rw", db.measurements, db.sync_queue, async () => {
+      await db.transaction("rw", db.measurements, db.risk, db.sync_queue, async () => {
         await db.measurements.put(measRecord);
+        await db.risk.put(recoveryHistoryRow(measRecord, riskRes));
         await db.sync_queue.put({
           queue_id: createId(ID_PREFIXES.sync_queue),
           table: "measurements",

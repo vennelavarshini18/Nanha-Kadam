@@ -10,8 +10,11 @@ import {
   evaluateKalmanGrowth,
 } from "./kalmanGrowth.js";
 import { THRESHOLDS } from "./thresholds.js";
+import { applyRecoveryHysteresis, recoveryDay, recoveryDaysBetween, usableRecoveryRecord } from "./recoveryHysteresis.js";
 import { evaluateChildSchedule, isVaccinesEnabled } from "./vaccines.js";
 import whoLms from "./whoLms.json" with { type: "json" };
+
+export { applyRecoveryHysteresis };
 
 export function sliceIsoDate(value) {
   if (!value) return null;
@@ -492,7 +495,7 @@ function selectAction(ageBand, tier, trigger) {
  * L1 (WHO/MUAC/Oedema safety floor) -> L2 (Flatline, Silent Drop-off, HCM Drop-off) -> L3 (Compact Logistic).
  * L2 and L3 can only raise a child's tier, never lower it below L1.
  */
-export function evaluateChildRisk({
+function riskSnapshot({
   child,
   household = null,
   measurements = [],
@@ -502,6 +505,7 @@ export function evaluateChildRisk({
   attendance = [],
   centreDays = [],
   asof = "2026-10-15",
+  includeForecast = true,
 }) {
   const asofStr = sliceIsoDate(asof) || "2026-10-15";
   const asofMonth = asofStr.slice(0, 7);
@@ -513,7 +517,9 @@ export function evaluateChildRisk({
       return !dt || dt <= asofStr;
     })
     .sort((a, b) =>
-      String(b.measured_at || b.date || "").localeCompare(String(a.measured_at || a.date || "")),
+      String(b.date || b.measured_at || "").slice(0, 10).localeCompare(String(a.date || a.measured_at || "").slice(0, 10))
+      || String(b.measured_at || "").localeCompare(String(a.measured_at || ""))
+      || String(b.meas_id || "").localeCompare(String(a.meas_id || "")),
     );
   const latest = sortedMeas[0] || null;
   const prev = sortedMeas[1] || null;
@@ -806,8 +812,8 @@ export function evaluateChildRisk({
   };
 
   const kalmanEnabled = isFeatureEnabled("kalman_growth", false);
-  const kalman = kalmanEnabled ? evaluateKalmanGrowth(measurements, asofStr) : null;
-  const forecast = latest?.dq_flagged
+  const kalman = includeForecast && kalmanEnabled ? evaluateKalmanGrowth(measurements, asofStr) : null;
+  const forecast = !includeForecast || latest?.dq_flagged
     ? null
     : kalmanEnabled
       ? computeKalmanForecast(measurements, asofStr) || computeTrajectoryForecast(measurements, asofStr)
@@ -840,6 +846,78 @@ export function evaluateChildRisk({
     reasonHi,
     reasonEn,
     action: actionEn,
+  };
+}
+
+export function evaluateChildRisk({
+  child, measurements = [], illness = [], riskHistory = [], referrals = [], asof = "2026-10-15", ...context
+}) {
+  const day = recoveryDay(asof) || "2026-10-15";
+  const inputs = { ...context, child, illness };
+  const base = riskSnapshot({ ...inputs, measurements, asof: day });
+  const kalmanEnabled = isFeatureEnabled("kalman_growth", false);
+  const clean = measurements.filter((row) => {
+    const measured = recoveryDay(row.date || row.measured_at);
+    return measured && measured <= day && usableRecoveryRecord(row, child.child_id);
+  }).sort((a, b) =>
+    recoveryDay(a.date || a.measured_at).localeCompare(recoveryDay(b.date || b.measured_at))
+    || String(a.measured_at || "").localeCompare(String(b.measured_at || ""))
+    || String(a.meas_id || "").localeCompare(String(b.meas_id || "")));
+
+  function snapshot(risk, date, cleanHistory) {
+    const row = risk.latestMeas;
+    return {
+      date,
+      child_id: child.child_id,
+      measured_on: recoveryDay(row?.date || row?.measured_at),
+      clean: Boolean(row && cleanHistory.includes(row)),
+      age_months: row?.age_months ?? (row?.age_days ?? ageDaysFromDob(child.dob, date)) / 30.4375,
+      weight_kg: row?.weight_kg,
+      z_wfh: row?.z_wfh,
+      muac_cm: row?.muac_cm,
+      oedema: row?.oedema,
+      tier: risk.tier,
+      l1_class: risk.l1Class,
+      l2_flags: risk.l2Flags,
+      p30: risk.p30,
+      p30_upper: risk.p30Interval.high,
+      velocity_z: kalmanEnabled && cleanHistory.length
+        ? Number((evaluateKalmanGrowth(cleanHistory, date)?.velocity_per_day ?? 0).toFixed(8)) : null,
+      severe_illness: illness.some((item) => {
+        const start = recoveryDay(item.start || item.date);
+        return usableRecoveryRecord(item, child.child_id) && item.severity === "SEVERE"
+          && start && start <= date
+          && recoveryDaysBetween(date, recoveryDay(item.end) || start) <= THRESHOLDS.recovery.severe_illness_days;
+      }),
+    };
+  }
+
+  const previous = clean.filter((row) => row !== base.latestMeas);
+  const firstRecent = previous.findIndex((row) => recoveryDaysBetween(day, recoveryDay(row.date || row.measured_at))
+    <= THRESHOLDS.recovery.post_sam_window_days);
+  const start = firstRecent < 0 ? Math.max(0, previous.length - 1) : Math.max(0, firstRecent - 1);
+  const visits = previous.slice(start).map((row, index) => {
+    const date = recoveryDay(row.date || row.measured_at);
+    const history = previous.slice(0, start + index + 1);
+    return snapshot(riskSnapshot({ ...inputs, measurements: history, asof: date, includeForecast: false }), date, history);
+  });
+  const transition = applyRecoveryHysteresis({
+    current: snapshot(base, day, clean), visits, risk_history: riskHistory, referrals, kalman_enabled: kalmanEnabled,
+  });
+  const { tier, tierTransition, recoveryGateReason } = transition;
+  const trigger = transition.trigger || base.trigger;
+  const action = tier === base.tier ? base.action : {
+    action_code: `ACT_${base.ageBand}_${tier === "RED" ? "RED_NRC_REFERRAL" : "YELLOW_COUNSEL"}`,
+    action_title_en: tier === "RED" ? "Keep urgent follow-up" : "Continue close follow-up",
+    action_title_hi: tier === "RED" ? "तुरंत फॉलो-अप जारी रखें" : "नज़दीकी फॉलो-अप जारी रखें",
+    action_detail_en: "Review the recent readings and agree on the next follow-up visit.",
+    action_detail_hi: "हाल के माप देखें और अगली फॉलो-अप भेंट तय करें।",
+  };
+  const showBaseReason = !recoveryGateReason || base.trigger !== "ROUTINE";
+  return {
+    ...base, tier, tierTransition, recoveryGateReason, trigger, action,
+    reasonEn: showBaseReason ? base.reasonEn : "",
+    reasonHi: showBaseReason ? base.reasonHi : "",
   };
 }
 

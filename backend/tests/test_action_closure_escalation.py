@@ -275,14 +275,15 @@ def test_sync_preserves_red_followup_until_a_lower_tier_is_confirmed(db_client, 
         ))
         db.commit()
 
-    def reading(meas_id, hour, weight, muac):
-        timestamp = f"2026-10-15T{hour}:00:00Z"
+    def reading(meas_id, hour, weight, muac, measured_day=day):
+        timestamp = f"{measured_day.isoformat()}T{hour}:00:00Z"
         return {
             "table": "measurements", "client_uuid": str(uuid.uuid4()), "updated_at": timestamp,
             "payload": {
                 "meas_id": meas_id, "child_id": "chd_test_1", "ward_id": "ward_3",
-                "date": day.isoformat(), "measured_at": timestamp, "age_days": 426,
+                "date": measured_day.isoformat(), "measured_at": timestamp, "age_days": 426,
                 "weight_kg": weight, "len_ht_cm": 76.0, "muac_cm": muac, "meas_type": "LENGTH",
+                "oedema": False,
             },
         }
 
@@ -307,15 +308,28 @@ def test_sync_preserves_red_followup_until_a_lower_tier_is_confirmed(db_client, 
         assert action.resolved_at is None
         assert action.version > legacy_closure["version"]
 
-    improved = reading("meas_repeat_improved", "09", 9.8, 13.5)
+    improved = reading("meas_repeat_improved", "09", 9.0, 13.5)
     result = client.post("/api/v1/sync/push", headers=headers, json={
         "device_id": "test", "records": [improved],
     })
     assert result.status_code == 200
     assert result.json()["accepted"] == 1
     with sessions() as db:
+        assert db.get(Risk, ("chd_test_1", day)).tier == "RED"
+        assert db.get(Action, "act_red_repeat").status == status
+
+    confirmed_day = day + timedelta(days=14)
+    confirmed = reading("meas_repeat_confirmed", "09", 9.2, 13.5, confirmed_day)
+    result = client.post("/api/v1/sync/push", headers=headers, json={
+        "device_id": "test", "records": [confirmed],
+    })
+    assert result.status_code == 200, result.text
+    assert result.json()["accepted"] == 1
+    with sessions() as db:
         action = db.get(Action, "act_red_repeat")
-        assert db.get(Risk, ("chd_test_1", day)).tier == "GREEN"
+        risk = db.get(Risk, ("chd_test_1", confirmed_day))
+        assert risk.tier == "YELLOW"
+        assert risk.tier_transition == "STEP_DOWN"
         assert action.status == "RE_MEASURED"
         assert action.resolved_at is not None
 
@@ -324,6 +338,7 @@ def test_remeasurement_auto_closes_action_and_increments_yellow_to_green(db_clie
     client, SessionLocal = db_client
     aww3_headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
     monkeypatch.setenv("FEATURE_VACCINES", "false")
+    monkeypatch.setenv("FEATURE_KALMAN_GROWTH", "false")
 
     # 1. A MAM measurement with no separate overdue-vaccine alert.
     r1 = client.post(
@@ -372,7 +387,7 @@ def test_remeasurement_auto_closes_action_and_increments_yellow_to_green(db_clie
         assert len(open_acts) == 1
         assert open_acts[0].action_id == initial_action_id
 
-    # 3. Re-measure improved to GREEN (9.8 kg at 76.5 cm) -> auto-closes action to RE_MEASURED & increments yellow_to_green
+    # One improved reading still needs confirmation.
     r3 = client.post(
         "/api/v1/measurements",
         headers=aww3_headers,
@@ -389,6 +404,25 @@ def test_remeasurement_auto_closes_action_and_increments_yellow_to_green(db_clie
         },
     )
     assert r3.status_code == 201, r3.text
+    with SessionLocal() as db:
+        assert db.get(Risk, ("chd_test_1", date(2026, 10, 17))).tier == "YELLOW"
+        assert db.get(Action, initial_action_id).status == "OPEN"
+    held = client.post("/api/v1/risk/evaluate", headers=aww3_headers,
+                       json={"child_id": "chd_test_1", "asof": "2026-10-17"})
+    assert held.status_code == 200, held.text
+    assert held.json()["risk"]["tierTransition"] == "HELD_RECOVERY"
+    assert held.json()["risk"]["recoveryGateReason"]["hi"]
+
+    confirmed = client.post(
+        "/api/v1/measurements",
+        headers=aww3_headers,
+        json={
+            "meas_id": "meas_y2g_4", "child_id": "chd_test_1", "date": "2026-11-07",
+            "age_days": 448, "weight_kg": 10.0, "len_ht_cm": 76.5, "meas_type": "LENGTH",
+            "muac_cm": 13.8, "oedema": False,
+        },
+    )
+    assert confirmed.status_code == 201, confirmed.text
 
     with SessionLocal() as db:
         act = db.get(Action, initial_action_id)
@@ -396,10 +430,11 @@ def test_remeasurement_auto_closes_action_and_increments_yellow_to_green(db_clie
         assert act.status == "RE_MEASURED"
         assert act.resolved_at is not None
 
-        impact = db.get(WorkerImpactMonthly, ("usr_aww_3", "2026-10"))
+        assert db.get(Risk, ("chd_test_1", date(2026, 11, 7))).tier_transition == "RECOVERED"
+        impact = db.get(WorkerImpactMonthly, ("usr_aww_3", "2026-11"))
         assert impact is not None
         assert impact.yellow_to_green == 1
-        assert impact.on_time_actions == 1
+        assert impact.on_time_actions == 0
 
 
 def test_overdue_red_action_escalates_to_mukhya_sevika(db_client) -> None:

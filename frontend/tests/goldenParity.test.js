@@ -168,12 +168,13 @@ test("Pure asof slicing ignores future records and toggles kalman_growth safely"
   }
 });
 
-test("Golden vector runner binds automatically across all 7 contract-tests/golden/*.json suites", async () => {
+test("Golden vector runner binds across the shared contract suites", async () => {
   const goldenDir = new URL("../../contract-tests/golden/", import.meta.url);
   assert.ok(existsSync(goldenDir), "contract-tests/golden/ must exist");
 
   const {
     normalizeLenHt,
+    applyRecoveryHysteresis,
     computeWhoWfhZ,
     evaluateChildRisk,
     scoreCompactL3,
@@ -187,12 +188,14 @@ test("Golden vector runner binds automatically across all 7 contract-tests/golde
     "l1_classify.json",
     "l2_flags.json",
     "merge_tier.json",
+    "recovery_hysteresis.json",
     "forecast.json",
     "vaccine_status.json",
     "whatif.json",
   ];
   const actualFiles = readdirSync(goldenDir).filter((f) => f.endsWith(".json")).sort();
-  assert.deepEqual(actualFiles, [...expectedFiles].sort(), "all 7 golden JSON files present");
+  assert.deepEqual(actualFiles, [...expectedFiles].sort(), "all golden JSON files present");
+  const recoveryMessages = JSON.parse(readFileSync(new URL("../../content/recovery_messages.json", import.meta.url), "utf8"));
 
   for (const file of actualFiles) {
     const vectors = JSON.parse(readFileSync(new URL(file, goldenDir), "utf8"));
@@ -289,6 +292,11 @@ test("Golden vector runner binds automatically across all 7 contract-tests/golde
           vec.input.p60 ?? 0,
         );
         assert.equal(got, vec.expected.tier, `${vec.id} tier`);
+      } else if (file === "recovery_hysteresis.json") {
+        const { reason, ...expected } = vec.expected;
+        assert.deepEqual(applyRecoveryHysteresis(vec.input), {
+          ...expected, recoveryGateReason: reason ? recoveryMessages[reason] : null,
+        }, vec.id);
       } else if (file === "forecast.json") {
         try {
           setFeatureFlags({ kalman_growth: false });

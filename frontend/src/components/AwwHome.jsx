@@ -530,6 +530,9 @@ export default function AwwHome({
             thr: detail.thr || [],
             illness: detail.illness || [],
             immunisation: detail.immunisation || [],
+            riskHistory: detail.riskHistory,
+            referrals: detail.referrals,
+            centreDays: detail.centreDays,
             attendance: nextAtt,
             asof: today,
           });

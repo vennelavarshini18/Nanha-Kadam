@@ -51,6 +51,7 @@ const REF_STATUS_LABEL = {
   SENT: { hi: "भेजा गया", en: "Sent" },
   ADMITTED: { hi: "भर्ती पुष्ट", en: "Admitted" },
   DISCHARGED: { hi: "छुट्टी पूर्ण", en: "Discharged" },
+  COMPLETED: { hi: "पूरा हुआ", en: "Completed" },
 };
 
 export default function SupervisorDashboard({
@@ -477,7 +478,7 @@ export default function SupervisorDashboard({
   }, [evaluatedChildren, detailsMap]);
 
   const openReferrals = useMemo(
-    () => referrals.filter((r) => r.status !== "ADMITTED" && r.status !== "DISCHARGED"),
+    () => referrals.filter((r) => !["ADMITTED", "DISCHARGED", "COMPLETED"].includes(r.status)),
     [referrals],
   );
 
@@ -1077,7 +1078,7 @@ export default function SupervisorDashboard({
                 const childInfo = detailsMap[r.child_id]?.child;
                 const cName = pickName(childInfo) || r.child_id;
                 const isAdmitted = r.status === "ADMITTED";
-                const isDischarged = r.status === "DISCHARGED";
+                const isDischarged = ["DISCHARGED", "COMPLETED"].includes(r.status);
                 return (
                   <div key={r.ref_id} className="timeline-row stack">
                     <div className="row-between">

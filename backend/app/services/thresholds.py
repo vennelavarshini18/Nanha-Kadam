@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
@@ -10,6 +11,11 @@ from pydantic import BaseModel, Field
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 THRESHOLDS_PATH = PROJECT_ROOT / "config" / "thresholds.yaml"
+
+
+@lru_cache(maxsize=1)
+def load_recovery_thresholds() -> dict[str, float]:
+    return json.loads((PROJECT_ROOT / "config" / "recovery_thresholds.json").read_text(encoding="utf-8"))
 
 
 class ClusterThresholds(BaseModel):

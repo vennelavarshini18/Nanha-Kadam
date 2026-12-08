@@ -1,0 +1,11 @@
+{
+  "post_sam_window_days": 30,
+  "red_exit_z": -2.8,
+  "red_exit_muac_cm": 11.8,
+  "red_confirm_days": 14,
+  "yellow_exit_z": -1.8,
+  "yellow_exit_muac_cm": 12.7,
+  "yellow_confirm_days": 21,
+  "min_recovery_gain_kg": 0.1,
+  "severe_illness_days": 14
+}

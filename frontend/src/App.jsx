@@ -292,6 +292,8 @@ function AppInner() {
     };
 
     const measBy = groupByChild(sliced.measurements);
+    const riskBy = groupByChild(snapshot.riskHistory);
+    const facilities = Object.fromEntries((snapshot.facilities || []).map((row) => [row.facility_id, row.type]));
     const attBy = groupByChild(sliced.attendance);
     const thrBy = groupByChild(sliced.thr);
     const illBy = groupByChild(sliced.illness);
@@ -299,7 +301,9 @@ function AppInner() {
     const notesBy = groupByChild(sliced.ashaNotes);
     const actionsBy = groupByChild(sliced.actions);
     const visitsBy = groupByChild(sliced.visits);
-    const referralsBy = groupByChild(sliced.referrals);
+    const referralsBy = groupByChild(sliced.referrals.map((row) => ({
+      ...row, facility_type: facilities[row.facility_id] || row.facility_type,
+    })));
     const playsBy = groupByChild(sliced.counsellingPlays);
 
     const nextDetails = {};
@@ -312,6 +316,11 @@ function AppInner() {
         const cIll = illBy[child.child_id] || [];
         const cImm = immBy[child.child_id] || [];
         const cNotes = notesBy[child.child_id] || [];
+        const cReferrals = referralsBy[child.child_id] || [];
+        const cRiskHistory = (riskBy[child.child_id] || []).filter((entry) =>
+          !entry.source_meas_id || cMeas.some((row) => row.meas_id === entry.source_meas_id
+            && row.updated_at === entry.source_measurement_updated_at && !row.dq_flagged));
+        const centreDays = centreDaysByWard[child.ward_id] || [];
 
         const risk = evaluateChildRisk({
           child,
@@ -321,7 +330,9 @@ function AppInner() {
           thr: cThr,
           illness: cIll,
           immunisation: cImm,
-          centreDays: centreDaysByWard[child.ward_id] || [],
+          centreDays,
+          referrals: cReferrals,
+          riskHistory: cRiskHistory,
           asof: targetAsof,
         });
 
@@ -337,7 +348,9 @@ function AppInner() {
           ashaNotes: cNotes,
           actions: actionsBy[child.child_id] || [],
           visits: visitsBy[child.child_id] || [],
-          referrals: referralsBy[child.child_id] || [],
+          referrals: cReferrals,
+          riskHistory: cRiskHistory,
+          centreDays,
           counsellingPlays: playsBy[child.child_id] || [],
         };
         return { child, risk };
@@ -378,6 +391,9 @@ function AppInner() {
         centreDays,
         counsellingPlays,
         maternalRows,
+        riskHistory,
+        facilities,
+        measurementAudits,
       ] = await Promise.all([
         db.ward.toArray(),
         db.households.toArray(),
@@ -396,6 +412,9 @@ function AppInner() {
         db.centre_day.toArray(),
         db.counselling_plays.toArray(),
         db.maternal_beneficiaries.toArray(),
+        db.risk.toArray(),
+        db.facility.toArray(),
+        db.measurement_audit.toArray(),
       ]);
 
       setMaternalBeneficiaries(
@@ -409,11 +428,12 @@ function AppInner() {
         return dt && dt > mx ? dt : mx;
       }, "2026-10-15");
 
+      const rejectedReadings = new Set(measurementAudits.filter((row) => row.accepted === false).map((row) => row.meas_id));
       const nextSnapshot = {
         wards,
         households,
         children,
-        measurements,
+        measurements: measurements.map((row) => rejectedReadings.has(row.meas_id) ? { ...row, dq_flagged: true } : row),
         attendance,
         thr,
         illness,
@@ -426,6 +446,8 @@ function AppInner() {
         users,
         centreDays,
         counsellingPlays,
+        riskHistory,
+        facilities,
       };
       setDemoAsof(maxRecordDate);
       setRawSnapshot(nextSnapshot);
@@ -975,6 +997,7 @@ function AppInner() {
           measurements={Object.values(detailsMap).flatMap((d) => d.measurements || [])}
           actions={Object.values(detailsMap).flatMap((d) => d.actions || [])}
           attendance={Object.values(detailsMap).flatMap((d) => d.attendance || [])}
+          detailsMap={detailsMap}
           households={Object.fromEntries(
             Object.values(detailsMap)
               .filter((d) => d.household)
@@ -1202,6 +1225,7 @@ function AppInner() {
           prevMeas={selectedDetail.risk.latestMeas}
           editingMeasurement={editedMeasurement}
           measurements={selectedDetail.measurements}
+          riskContext={selectedDetail}
           isOnline={isOnline}
           session={session}
           readOnly={isReplayActive || selectedDetail.child.status === "MIGRATED_OUT"}

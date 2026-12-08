@@ -725,7 +725,7 @@ def sync_push(
             _record_referral_event(db, row, current_user, incoming_ts)
 
         if child is not None and (rec.deleted_at is None or is_deletion) and rec.table in {
-            "measurements", "attendance", "illness", "immunisation",
+            "measurements", "attendance", "illness", "immunisation", "referrals",
         }:
             record_date = getattr(row, "date", None) or getattr(row, "start", None) or getattr(row, "given", None)
             asof = record_date or incoming_ts.date()
@@ -1602,6 +1602,7 @@ def create_referral(
     db.add(ref)
     db.flush()
     _record_referral_event(db, ref, current_user, now_utc)
+    evaluate_child_risk(db, child.child_id, now_utc.date(), persist=True)
     db.commit()
     db.refresh(ref)
     return ReferralRead.model_validate(ref)
@@ -1632,12 +1633,14 @@ def update_referral_status(
 
     if payload.discharged_on is not None:
         ref.discharged_on = payload.discharged_on
-    elif payload.status == ReferralStatus.DISCHARGED and ref.discharged_on is None:
+    elif payload.status in (ReferralStatus.DISCHARGED, ReferralStatus.COMPLETED) and ref.discharged_on is None:
         ref.discharged_on = now_utc.date()
 
     ref.version += 1
     ref.updated_at = now_utc
     _record_referral_event(db, ref, current_user, now_utc)
+    db.flush()
+    evaluate_child_risk(db, ref.child_id, now_utc.date(), persist=True)
     db.commit()
     db.refresh(ref)
     return ReferralRead.model_validate(ref)
@@ -2492,6 +2495,7 @@ def record_attendance_activity(
         is_lethargic = False
 
     existing = db.get(Attendance, (payload.child_id, payload.date))
+    corrected_lethargy = existing is not None and existing.lethargic and not is_lethargic
     if existing is not None:
         existing.present = payload.present
         existing.hcm_taken = payload.hcm_taken if payload.present else False
@@ -2517,7 +2521,13 @@ def record_attendance_activity(
         )
     db.flush()
 
-    risk_obj, _ = evaluate_child_risk(db, payload.child_id, payload.date, persist=True)
+    risk_history = None
+    if corrected_lethargy:
+        risk_history = [
+            row for row in db.query(Risk).filter(Risk.child_id == payload.child_id, Risk.asof <= payload.date).all()
+            if row.asof < payload.date or row.l1_class == "SAM" or "DANGER_SIGN" not in (row.l2_flags or [])
+        ]
+    risk_obj, _ = evaluate_child_risk(db, payload.child_id, payload.date, persist=True, risk_history=risk_history)
     danger = "DANGER_SIGN" in (risk_obj.l2_flags or [])
     if not danger:
         # Close any open DANGER_SIGN action created on same-day undo

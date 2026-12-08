@@ -236,7 +236,7 @@ def compute_ward_impact(
         .filter(
             Referral.child_id.in_(child_ids),
             Referral.deleted_at.is_(None),
-            Referral.status.in_(["ADMITTED", "DISCHARGED"]),
+            Referral.status.in_(["ADMITTED", "DISCHARGED", "COMPLETED"]),
         )
         .count()
     )

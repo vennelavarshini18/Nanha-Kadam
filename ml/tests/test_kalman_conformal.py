@@ -63,7 +63,7 @@ def test_golden_contract_matches_python() -> None:
         assert actual == case["expected"]
 
 
-def test_all_seven_golden_contracts_match_python() -> None:
+def test_all_golden_contracts_match_python() -> None:
     import sys
     from datetime import date
 
@@ -75,6 +75,7 @@ def test_all_seven_golden_contracts_match_python() -> None:
     from app.services.forecast import compute_z_forecast
     from app.services.risk_engine import (
         apply_muac_band_fallback,
+        apply_recovery_hysteresis,
         compute_child_risk_objects,
         merge_layered_tier,
     )
@@ -88,6 +89,7 @@ def test_all_seven_golden_contracts_match_python() -> None:
         "l1_classify.json",
         "l2_flags.json",
         "merge_tier.json",
+        "recovery_hysteresis.json",
         "forecast.json",
         "vaccine_status.json",
         "whatif.json",
@@ -210,6 +212,13 @@ def test_all_seven_golden_contracts_match_python() -> None:
                     )
                     == exp["tier"]
                 )
+            elif fname == "recovery_hysteresis.json":
+                recovery_messages = json.loads((REPO_ROOT / "content/recovery_messages.json").read_text(encoding="utf-8"))
+                reason = exp["reason"]
+                assert apply_recovery_hysteresis(**inp) == {
+                    "tier": exp["tier"], "tierTransition": exp["tierTransition"], "trigger": exp["trigger"],
+                    "recoveryGateReason": recovery_messages[reason] if reason else None,
+                }, vec["id"]
             elif fname == "forecast.json":
                 raw_pts = inp["measurements"]
                 latest_flagged = bool(raw_pts[-1]["dq_flagged"]) if raw_pts else False

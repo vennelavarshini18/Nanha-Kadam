@@ -47,7 +47,7 @@ export const PRACTICE_STEP_OPTIONS = [
   { id: "HOME_VISIT_NUTRITION", hi: "गृह भेंट करें और पोषण परामर्श दें", en: "Conduct home visit & nutrition counselling" },
   { id: "PLAY_SUNAIYE_AUDIO", hi: "सुनिए ऑडियो चलाकर माँ को ऊपरी आहार सिखाएँ", en: "Play Sunaiye complementary feeding audio" },
   { id: "REFER_ANM_VHND", hi: "ANM/VHND में छूटा टीका लगवाने भेजें (खुद न लगाएँ)", en: "Coordinate ANM/VHND for overdue dose" },
-  { id: "CLOSE_ACTION_GREEN", hi: "सुधार पर कार्रवाई पूर्ण (RE_MEASURED) बंद करें", en: "Close action cleanly on weight improvement" },
+  { id: "CONTINUE_RECOVERY_MONITORING", hi: "सुधार दर्ज करें और फॉलो-अप जारी रखें", en: "Record improvement and continue follow-up" },
   { id: "REFER_ANM_DANGER", hi: "खतरे का संकेत — आज ही ANM/PHC दिखाएँ", en: "Danger sign — refer to ANM/PHC today" },
 ];
 
@@ -328,35 +328,36 @@ export const ABHYAS_CASES = [
     actions: [
       { action_id: "act_prac_06", child_id: "chd_prac_06", trigger: "MAM_WHZ", tier: "YELLOW", action_code: "ACT_6_24M_YELLOW_MAM_WHZ", status: "DONE", created: "2026-09-16T09:00:00Z" },
     ],
+    riskHistory: [{ child_id: "chd_prac_06", asof: "2026-09-15", tier: "YELLOW" }],
     immunisation: buildCleanImmunisations("2025-06-15"),
     asof: PRACTICE_ASOF,
-    title_hi: "केस 6 (फॉलो-अप क्लोज़र): दोबारा माप में वजन सुधार",
-    title_en: "Case 6 (Closure): Re-measure Improves Weight (YELLOW → GREEN)",
+    title_hi: "केस 6 (फॉलो-अप): पहले सुधार वाले माप के बाद क्या करें?",
+    title_en: "Case 6 (Follow-up) — The first improved measurement",
     scenario_hi:
-      "पिछले महीने आरव पीली (YELLOW, 8.0 किग्रा, WHZ -2.1) श्रेणी में था और गृह भेंट कार्य 'पूर्ण (DONE)' चिह्नित है। आज दोबारा माप में वजन बढ़कर 9.2 किग्रा और लंबाई 78.0 सेमी (WHZ -0.9) हो गई है। दोबारा माप दर्ज कर कार्रवाई बंद करें।",
+      "पिछले महीने आरव पीली श्रेणी में था और गृह भेंट पूरी हो चुकी है। आज उसका वजन 9.2 किग्रा और लंबाई 78.0 सेमी है। यह सुधार वाला पहला माप है। माप दर्ज करें और अगला कदम चुनें।",
     scenario_en:
-      "Last month Aarav was YELLOW (8.0 kg, WHZ -2.1) with home-visit action DONE waiting for re-measurement. Today he weighs 9.2 kg (78.0 cm, WHZ -0.9). Re-score and close the action.",
+      "Aarav was on Watch last month and his home visit was completed. Today he weighs 9.2 kg and measures 78.0 cm. This is his first improved reading. Record it and choose the next step.",
     defaultInputs: { weight_kg: "9.2", len_ht_cm: "78.0" },
-    expectedTier: "GREEN",
-    expectedActionCode: "ACT_6_24M_GREEN_ROUTINE_FOLLOWUP",
-    expectedStep: "CLOSE_ACTION_GREEN",
+    expectedTier: "YELLOW",
+    expectedActionCode: "ACT_6_24M_YELLOW_COUNSEL",
+    expectedStep: "CONTINUE_RECOVERY_MONITORING",
     hints_hi: [
-      "संकेत 1: जब तक नया माप नहीं भरा जाता, 'DONE' कार्रवाई पूरी तरह बंद (RE_MEASURED) नहीं होती।",
-      "संकेत 2: 9.2 किग्रा और 78.0 सेमी पर नया WHZ सामान्य (> -2 SD) हो जाता है -> GREEN!",
-      "उत्तर: वजन 9.2 व लंबाई 78.0 रखकर GREEN और 'सुधार पर कार्रवाई पूर्ण (RE_MEASURED) बंद करें' चुनें।",
+      "संकेत 1: गृह भेंट पूरी हुई है। बच्चे के माप की निगरानी अभी जारी है।",
+      "संकेत 2: नियमित निगरानी से पहले कम से कम 21 दिन के अंतर पर दो मापों में सुधार की पुष्टि करें।",
+      "उत्तर: 9.2 किग्रा और 78.0 सेमी दर्ज करें, पीली श्रेणी रखें और फॉलो-अप जारी रखें।",
     ],
     hints_en: [
-      "Hint 1: A DONE action remains pending until a follow-up measurement closes it (RE_MEASURED).",
-      "Hint 2: At 9.2 kg / 78.0 cm his WFH z-score returns to normal -> GREEN.",
-      "Answer: Keep 9.2 kg / 78.0 cm, choose GREEN, and 'Close action cleanly on weight improvement'.",
+      "Hint 1. The home visit is complete. Growth monitoring is still due.",
+      "Hint 2. Returning to routine monitoring requires two improving readings at least 21 days apart.",
+      "Answer. Record 9.2 kg and 78.0 cm, keep the child on Watch, and continue follow-up.",
     ],
     feedback_hi: {
-      pass: "शाबाश! दोबारा माप में सुधार दर्ज होते ही कार्रवाई RE_MEASURED के रूप में बंद होती है और बच्चा GREEN हो जाता है।",
-      fail: "सुधार के बाद की नई श्रेणी (GREEN) और कार्रवाई क्लोज़र कदम की पुनः जांच करें।",
+      pass: "सुधार दर्ज हो गया। अगली भेंट में सुधार की पुष्टि के लिए पीली श्रेणी में निगरानी जारी रखें।",
+      fail: "देखें कि सुधार वाले कितने माप दर्ज हैं और अगला फॉलो-अप चुनें।",
     },
     feedback_en: {
-      pass: "Awesome! Follow-up re-measurement closes the loop cleanly to RE_MEASURED and moves the child back to GREEN.",
-      fail: "Check the improved follow-up tier (GREEN) and select the closure action step.",
+      pass: "Improvement is recorded. Continue close follow-up on Watch and confirm progress at the next visit.",
+      fail: "Check how many improved readings are recorded and choose the next follow-up step.",
     },
   },
   {
@@ -555,6 +556,7 @@ export function runAbhyasCase(caseDef, answers = {}, { attempt = 1 } = {}) {
     thr: caseDef.thr || [],
     illness: caseDef.illness || [],
     immunisation: caseDef.immunisation || [],
+    riskHistory: caseDef.riskHistory || [],
     asof: caseDef.asof || PRACTICE_ASOF,
   });
 
@@ -608,15 +610,6 @@ export async function submitAbhyasCaseAttempt({
   const res = runAbhyasCase(caseDef, answers, { attempt });
   const nowIso = new Date().toISOString();
   const userId = resolveUserId(session);
-
-  if (caseDef.interactiveMode === "CLOSURE_REMEASURE" && res.passed && storage.practice_actions) {
-    await storage.practice_actions.put({
-      action_id: `act_prac_06`,
-      child_id: caseDef.child.child_id,
-      status: "RE_MEASURED",
-      resolved_at: nowIso,
-    });
-  }
 
   await storage.practice_progress.put({
     case_id: caseId,

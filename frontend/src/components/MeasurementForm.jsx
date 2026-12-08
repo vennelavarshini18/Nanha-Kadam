@@ -13,6 +13,7 @@ import {
   validateMeasurementPlausibility,
 } from "../lib/riskEngine.js";
 import { assessGrowthReading } from "../lib/kalmanGrowth.js";
+import { recoveryHistoryRow } from "../lib/recoveryHysteresis.js";
 import { indiaDate } from "../lib/calendarDate.js";
 import { extractVoiceFields } from "../lib/syncClient.js";
 import VoiceConfirmModal from "./VoiceConfirmModal.jsx";
@@ -48,6 +49,7 @@ export default function MeasurementForm({
   prevMeas: mostRecentMeasurement,
   editingMeasurement,
   measurements = [],
+  riskContext = {},
   isOnline = navigator.onLine,
   session = null,
   readOnly = false,
@@ -250,9 +252,13 @@ export default function MeasurementForm({
       };
 
       const existingMeas = await db.measurements.where("child_id").equals(child.child_id).toArray();
+      const flaggedIds = new Set(measurements.filter((row) => row.dq_flagged).map((row) => row.meas_id));
       const scored = evaluateChildRisk({
+        ...riskContext,
         child,
-        measurements: [...(original ? history : existingMeas), provisionalMeas],
+        riskHistory: (riskContext.riskHistory || []).filter((row) => !original || row.asof < asof),
+        measurements: [...(original ? history : existingMeas.map((row) =>
+          flaggedIds.has(row.meas_id) ? { ...row, dq_flagged: true } : row)), provisionalMeas],
         asof,
       });
       provisionalMeas.l1_class = scored.l1Class;
@@ -296,6 +302,7 @@ export default function MeasurementForm({
         "rw",
         db.measurements,
         db.measurement_audit,
+        db.risk,
         db.sync_queue,
         async () => {
           if (original) {
@@ -307,9 +314,11 @@ export default function MeasurementForm({
             await db.sync_queue.where("record_id").equals(measId)
               .filter((row) => row.status === "CONFLICT" && row.payload?.correction_base_version != null)
               .modify({ status: "SUPERSEDED" });
+            await db.risk.where("child_id").equals(child.child_id).filter((row) => row.asof >= asof).delete();
           }
           await db.measurements.put(provisionalMeas);
           await db.measurement_audit.put(auditRow);
+          if (!original) await db.risk.put(recoveryHistoryRow(provisionalMeas, scored));
           await db.sync_queue.put(syncRow);
           return true;
         },

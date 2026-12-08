@@ -1,0 +1,1184 @@
+[
+  {
+    "id": "red_to_normal_single_visit_stays_red",
+    "input": {
+      "current": {
+        "date": "2026-11-03",
+        "measured_on": "2026-11-03",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "RED",
+          "child_id": "child"
+        }
+      ],
+      "referrals": [],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "RED",
+      "tierTransition": "HELD_RECOVERY",
+      "reason": "red_confirmation",
+      "trigger": null
+    }
+  },
+  {
+    "id": "red_two_visits_ago_still_counts_without_history",
+    "input": {
+      "current": {
+        "date": "2026-11-10",
+        "measured_on": "2026-11-10",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [
+        {
+          "date": "2026-11-01",
+          "measured_on": "2026-11-01",
+          "child_id": "child",
+          "clean": true,
+          "age_months": 15,
+          "weight_kg": 7.6,
+          "z_wfh": -3.2,
+          "muac_cm": 13,
+          "oedema": false,
+          "tier": "RED",
+          "l1_class": "SAM",
+          "l2_flags": [],
+          "p30": 0.1,
+          "p30_upper": 0.18,
+          "velocity_z": 0.01
+        },
+        {
+          "date": "2026-11-08",
+          "measured_on": "2026-11-08",
+          "child_id": "child",
+          "clean": true,
+          "age_months": 15,
+          "weight_kg": 8.0,
+          "z_wfh": -1.6,
+          "muac_cm": 13,
+          "oedema": false,
+          "tier": "GREEN",
+          "l1_class": "NORMAL",
+          "l2_flags": [],
+          "p30": 0.1,
+          "p30_upper": 0.18,
+          "velocity_z": 0.01
+        }
+      ],
+      "risk_history": [],
+      "referrals": [],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "RED",
+      "tierTransition": "HELD_RECOVERY",
+      "reason": "red_confirmation",
+      "trigger": null
+    }
+  },
+  {
+    "id": "resolved_oedema_allows_point_two_kg_loss",
+    "input": {
+      "current": {
+        "date": "2026-11-05",
+        "measured_on": "2026-11-05",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 7.4,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [
+        {
+          "date": "2026-11-01",
+          "measured_on": "2026-11-01",
+          "child_id": "child",
+          "clean": true,
+          "age_months": 15,
+          "weight_kg": 7.6,
+          "z_wfh": -3.2,
+          "muac_cm": 13,
+          "oedema": true,
+          "tier": "RED",
+          "l1_class": "SAM",
+          "l2_flags": [],
+          "p30": 0.1,
+          "p30_upper": 0.18,
+          "velocity_z": 0.01
+        }
+      ],
+      "risk_history": [],
+      "referrals": [],
+      "kalman_enabled": true
+    },
+    "expected": {
+      "tier": "YELLOW",
+      "tierTransition": "STEP_DOWN",
+      "reason": "post_sam_monitoring",
+      "trigger": "POST_SAM_MONITORING"
+    }
+  },
+  {
+    "id": "no_same_day_oedema_step_down",
+    "input": {
+      "current": {
+        "date": "2026-11-01",
+        "measured_on": "2026-11-01",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 7.4,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [
+        {
+          "date": "2026-11-01",
+          "measured_on": "2026-11-01",
+          "child_id": "child",
+          "clean": true,
+          "age_months": 15,
+          "weight_kg": 7.6,
+          "z_wfh": -3.2,
+          "muac_cm": 13,
+          "oedema": true,
+          "tier": "RED",
+          "l1_class": "SAM",
+          "l2_flags": [],
+          "p30": 0.1,
+          "p30_upper": 0.18,
+          "velocity_z": 0.01
+        }
+      ],
+      "risk_history": [],
+      "referrals": [],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "RED",
+      "tierTransition": "HELD_RECOVERY",
+      "reason": "red_confirmation",
+      "trigger": null
+    }
+  },
+  {
+    "id": "red_exit_two_clean_visits_fourteen_days_apart",
+    "input": {
+      "current": {
+        "date": "2026-11-20",
+        "measured_on": "2026-11-20",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -2.7,
+        "muac_cm": 11.8,
+        "oedema": false,
+        "tier": "YELLOW",
+        "l1_class": "MAM",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [
+        {
+          "date": "2026-11-06",
+          "measured_on": "2026-11-06",
+          "child_id": "child",
+          "clean": true,
+          "age_months": 15,
+          "weight_kg": 8.0,
+          "z_wfh": -2.8,
+          "muac_cm": 11.8,
+          "oedema": false,
+          "tier": "YELLOW",
+          "l1_class": "MAM",
+          "l2_flags": [],
+          "p30": 0.1,
+          "p30_upper": 0.18,
+          "velocity_z": 0.01
+        }
+      ],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "RED",
+          "child_id": "child"
+        }
+      ],
+      "referrals": [],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "YELLOW",
+      "tierTransition": "STEP_DOWN",
+      "reason": "post_sam_monitoring",
+      "trigger": "POST_SAM_MONITORING"
+    }
+  },
+  {
+    "id": "red_exit_thirteen_days_is_too_soon",
+    "input": {
+      "current": {
+        "date": "2026-11-19",
+        "measured_on": "2026-11-19",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [
+        {
+          "date": "2026-11-06",
+          "measured_on": "2026-11-06",
+          "child_id": "child",
+          "clean": true,
+          "age_months": 15,
+          "weight_kg": 8.0,
+          "z_wfh": -1.6,
+          "muac_cm": 13,
+          "oedema": false,
+          "tier": "GREEN",
+          "l1_class": "NORMAL",
+          "l2_flags": [],
+          "p30": 0.1,
+          "p30_upper": 0.18,
+          "velocity_z": 0.01
+        }
+      ],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "RED",
+          "child_id": "child"
+        }
+      ],
+      "referrals": [],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "RED",
+      "tierTransition": "HELD_RECOVERY",
+      "reason": "red_confirmation",
+      "trigger": null
+    }
+  },
+  {
+    "id": "yellow_exit_two_clean_visits_twenty_one_days_apart",
+    "input": {
+      "current": {
+        "date": "2026-11-24",
+        "measured_on": "2026-11-24",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [
+        {
+          "date": "2026-11-03",
+          "measured_on": "2026-11-03",
+          "child_id": "child",
+          "clean": true,
+          "age_months": 15,
+          "weight_kg": 8.0,
+          "z_wfh": -1.8,
+          "muac_cm": 12.7,
+          "oedema": false,
+          "tier": "GREEN",
+          "l1_class": "NORMAL",
+          "l2_flags": [],
+          "p30": 0.1,
+          "p30_upper": 0.18,
+          "velocity_z": 0.01
+        }
+      ],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "YELLOW",
+          "child_id": "child"
+        }
+      ],
+      "referrals": [],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "GREEN",
+      "tierTransition": "RECOVERED",
+      "reason": "recovered",
+      "trigger": null
+    }
+  },
+  {
+    "id": "yellow_exit_borderline_z_keeps_tier",
+    "input": {
+      "current": {
+        "date": "2026-11-24",
+        "measured_on": "2026-11-24",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.95,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [
+        {
+          "date": "2026-11-03",
+          "measured_on": "2026-11-03",
+          "child_id": "child",
+          "clean": true,
+          "age_months": 15,
+          "weight_kg": 8.0,
+          "z_wfh": -1.6,
+          "muac_cm": 13,
+          "oedema": false,
+          "tier": "GREEN",
+          "l1_class": "NORMAL",
+          "l2_flags": [],
+          "p30": 0.1,
+          "p30_upper": 0.18,
+          "velocity_z": 0.01
+        }
+      ],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "YELLOW",
+          "child_id": "child"
+        }
+      ],
+      "referrals": [],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "YELLOW",
+      "tierTransition": "HELD_RECOVERY",
+      "reason": "yellow_reading",
+      "trigger": null
+    }
+  },
+  {
+    "id": "yellow_exit_negative_kalman_velocity_keeps_tier",
+    "input": {
+      "current": {
+        "date": "2026-11-24",
+        "measured_on": "2026-11-24",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": -0.001
+      },
+      "visits": [
+        {
+          "date": "2026-11-03",
+          "measured_on": "2026-11-03",
+          "child_id": "child",
+          "clean": true,
+          "age_months": 15,
+          "weight_kg": 8.0,
+          "z_wfh": -1.6,
+          "muac_cm": 13,
+          "oedema": false,
+          "tier": "GREEN",
+          "l1_class": "NORMAL",
+          "l2_flags": [],
+          "p30": 0.1,
+          "p30_upper": 0.18,
+          "velocity_z": 0.01
+        }
+      ],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "YELLOW",
+          "child_id": "child"
+        }
+      ],
+      "referrals": [],
+      "kalman_enabled": true
+    },
+    "expected": {
+      "tier": "YELLOW",
+      "tierTransition": "HELD_RECOVERY",
+      "reason": "uncertainty",
+      "trigger": null
+    }
+  },
+  {
+    "id": "yellow_exit_upper_bound_at_cutoff_keeps_tier",
+    "input": {
+      "current": {
+        "date": "2026-11-24",
+        "measured_on": "2026-11-24",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.2,
+        "velocity_z": 0.01
+      },
+      "visits": [
+        {
+          "date": "2026-11-03",
+          "measured_on": "2026-11-03",
+          "child_id": "child",
+          "clean": true,
+          "age_months": 15,
+          "weight_kg": 8.0,
+          "z_wfh": -1.6,
+          "muac_cm": 13,
+          "oedema": false,
+          "tier": "GREEN",
+          "l1_class": "NORMAL",
+          "l2_flags": [],
+          "p30": 0.1,
+          "p30_upper": 0.18,
+          "velocity_z": 0.01
+        }
+      ],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "YELLOW",
+          "child_id": "child"
+        }
+      ],
+      "referrals": [],
+      "kalman_enabled": true
+    },
+    "expected": {
+      "tier": "YELLOW",
+      "tierTransition": "HELD_RECOVERY",
+      "reason": "uncertainty",
+      "trigger": null
+    }
+  },
+  {
+    "id": "red_exit_upper_bound_at_cutoff_keeps_tier",
+    "input": {
+      "current": {
+        "date": "2026-11-24",
+        "measured_on": "2026-11-24",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.55,
+        "velocity_z": 0.01
+      },
+      "visits": [
+        {
+          "date": "2026-11-03",
+          "measured_on": "2026-11-03",
+          "child_id": "child",
+          "clean": true,
+          "age_months": 15,
+          "weight_kg": 8.0,
+          "z_wfh": -1.6,
+          "muac_cm": 13,
+          "oedema": false,
+          "tier": "GREEN",
+          "l1_class": "NORMAL",
+          "l2_flags": [],
+          "p30": 0.1,
+          "p30_upper": 0.18,
+          "velocity_z": 0.01
+        }
+      ],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "RED",
+          "child_id": "child"
+        }
+      ],
+      "referrals": [],
+      "kalman_enabled": true
+    },
+    "expected": {
+      "tier": "RED",
+      "tierTransition": "HELD_RECOVERY",
+      "reason": "uncertainty",
+      "trigger": null
+    }
+  },
+  {
+    "id": "active_sam_safety_floor",
+    "input": {
+      "current": {
+        "date": "2026-11-24",
+        "measured_on": "2026-11-24",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 10.9,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "SAM",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "YELLOW",
+          "child_id": "child"
+        }
+      ],
+      "referrals": [],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "RED",
+      "tierTransition": "ESCALATED",
+      "reason": null,
+      "trigger": null
+    }
+  },
+  {
+    "id": "active_mam_safety_floor",
+    "input": {
+      "current": {
+        "date": "2026-11-24",
+        "measured_on": "2026-11-24",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 12.0,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "MAM",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "YELLOW",
+          "child_id": "child"
+        }
+      ],
+      "referrals": [],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "YELLOW",
+      "tierTransition": "STEADY",
+      "reason": null,
+      "trigger": null
+    }
+  },
+  {
+    "id": "recent_nrc_referral_prevents_green",
+    "input": {
+      "current": {
+        "date": "2026-11-24",
+        "measured_on": "2026-11-24",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [],
+      "risk_history": [],
+      "referrals": [
+        {
+          "created": "2026-11-12",
+          "facility_id": "fac_nrc_01",
+          "status": "ADMITTED"
+        }
+      ],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "YELLOW",
+      "tierTransition": "HELD_RECOVERY",
+      "reason": "post_sam_window",
+      "trigger": "POST_SAM_STEPDOWN"
+    }
+  },
+  {
+    "id": "phc_completion_can_confirm_red_step_down",
+    "input": {
+      "current": {
+        "date": "2026-11-10",
+        "measured_on": "2026-11-10",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "RED",
+          "child_id": "child"
+        }
+      ],
+      "referrals": [
+        {
+          "created": "2026-11-01",
+          "discharged_on": "2026-11-08",
+          "status": "COMPLETED",
+          "facility_type": "PHC"
+        }
+      ],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "YELLOW",
+      "tierTransition": "STEP_DOWN",
+      "reason": "post_sam_monitoring",
+      "trigger": "POST_SAM_MONITORING"
+    }
+  },
+  {
+    "id": "future_discharge_status_cannot_confirm_step_down",
+    "input": {
+      "current": {
+        "date": "2026-11-10",
+        "measured_on": "2026-11-10",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "RED",
+          "child_id": "child"
+        }
+      ],
+      "referrals": [
+        {
+          "created": "2026-11-01",
+          "discharged_on": "2026-11-08",
+          "updated_at": "2026-11-11",
+          "status": "COMPLETED",
+          "facility_type": "PHC"
+        }
+      ],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "RED",
+      "tierTransition": "HELD_RECOVERY",
+      "reason": "red_confirmation",
+      "trigger": null
+    }
+  },
+  {
+    "id": "red_exit_recent_danger_holds_even_after_discharge",
+    "input": {
+      "current": {
+        "date": "2026-11-10",
+        "measured_on": "2026-11-10",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "RED",
+          "child_id": "child"
+        },
+        {
+          "asof": "2026-11-05",
+          "tier": "RED",
+          "child_id": "child",
+          "l2_flags": [
+            "DANGER_SIGN"
+          ]
+        }
+      ],
+      "referrals": [
+        {
+          "created": "2026-11-01",
+          "discharged_on": "2026-11-09",
+          "status": "DISCHARGED"
+        }
+      ],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "RED",
+      "tierTransition": "HELD_RECOVERY",
+      "reason": "red_reading",
+      "trigger": null
+    }
+  },
+  {
+    "id": "red_exit_severe_illness_holds",
+    "input": {
+      "current": {
+        "date": "2026-11-20",
+        "measured_on": "2026-11-20",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01,
+        "severe_illness": true
+      },
+      "visits": [
+        {
+          "date": "2026-11-03",
+          "measured_on": "2026-11-03",
+          "child_id": "child",
+          "clean": true,
+          "age_months": 15,
+          "weight_kg": 8.0,
+          "z_wfh": -1.6,
+          "muac_cm": 13,
+          "oedema": false,
+          "tier": "GREEN",
+          "l1_class": "NORMAL",
+          "l2_flags": [],
+          "p30": 0.1,
+          "p30_upper": 0.18,
+          "velocity_z": 0.01
+        }
+      ],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "RED",
+          "child_id": "child"
+        }
+      ],
+      "referrals": [],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "RED",
+      "tierTransition": "HELD_RECOVERY",
+      "reason": "red_reading",
+      "trigger": null
+    }
+  },
+  {
+    "id": "post_sam_uses_only_visits_from_yellow_monitoring",
+    "input": {
+      "current": {
+        "date": "2026-12-02",
+        "measured_on": "2026-12-02",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [
+        {
+          "date": "2026-11-03",
+          "measured_on": "2026-11-03",
+          "child_id": "child",
+          "clean": true,
+          "age_months": 15,
+          "weight_kg": 8.0,
+          "z_wfh": -1.6,
+          "muac_cm": 13,
+          "oedema": false,
+          "tier": "GREEN",
+          "l1_class": "NORMAL",
+          "l2_flags": [],
+          "p30": 0.1,
+          "p30_upper": 0.18,
+          "velocity_z": 0.01
+        }
+      ],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "RED",
+          "child_id": "child"
+        },
+        {
+          "asof": "2026-11-14",
+          "tier": "YELLOW",
+          "child_id": "child",
+          "trigger": "POST_SAM_MONITORING"
+        }
+      ],
+      "referrals": [],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "YELLOW",
+      "tierTransition": "HELD_RECOVERY",
+      "reason": "yellow_confirmation",
+      "trigger": "POST_SAM_MONITORING"
+    }
+  },
+  {
+    "id": "full_post_sam_monitoring_can_recover",
+    "input": {
+      "current": {
+        "date": "2026-12-10",
+        "measured_on": "2026-12-10",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [
+        {
+          "date": "2026-11-19",
+          "measured_on": "2026-11-19",
+          "child_id": "child",
+          "clean": true,
+          "age_months": 15,
+          "weight_kg": 8.0,
+          "z_wfh": -1.6,
+          "muac_cm": 13,
+          "oedema": false,
+          "tier": "GREEN",
+          "l1_class": "NORMAL",
+          "l2_flags": [],
+          "p30": 0.1,
+          "p30_upper": 0.18,
+          "velocity_z": 0.01
+        }
+      ],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "RED",
+          "child_id": "child"
+        },
+        {
+          "asof": "2026-11-17",
+          "tier": "YELLOW",
+          "child_id": "child",
+          "trigger": "POST_SAM_MONITORING"
+        }
+      ],
+      "referrals": [],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "GREEN",
+      "tierTransition": "RECOVERED",
+      "reason": "recovered",
+      "trigger": null
+    }
+  },
+  {
+    "id": "yellow_requires_weight_gain_even_after_oedema_resolves",
+    "input": {
+      "current": {
+        "date": "2026-12-10",
+        "measured_on": "2026-12-10",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 7.8,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [
+        {
+          "date": "2026-11-19",
+          "measured_on": "2026-11-19",
+          "child_id": "child",
+          "clean": true,
+          "age_months": 15,
+          "weight_kg": 8.0,
+          "z_wfh": -1.6,
+          "muac_cm": 13,
+          "oedema": false,
+          "tier": "GREEN",
+          "l1_class": "NORMAL",
+          "l2_flags": [],
+          "p30": 0.1,
+          "p30_upper": 0.18,
+          "velocity_z": 0.01
+        }
+      ],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "RED",
+          "child_id": "child"
+        },
+        {
+          "asof": "2026-11-17",
+          "tier": "YELLOW",
+          "child_id": "child",
+          "trigger": "POST_SAM_MONITORING"
+        }
+      ],
+      "referrals": [],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "YELLOW",
+      "tierTransition": "HELD_RECOVERY",
+      "reason": "yellow_confirmation",
+      "trigger": "POST_SAM_MONITORING"
+    }
+  },
+  {
+    "id": "future_and_ineligible_red_records_are_ignored",
+    "input": {
+      "current": {
+        "date": "2026-11-24",
+        "measured_on": "2026-11-24",
+        "child_id": "child",
+        "clean": true,
+        "age_months": 15,
+        "weight_kg": 8.2,
+        "z_wfh": -1.6,
+        "muac_cm": 13,
+        "oedema": false,
+        "tier": "GREEN",
+        "l1_class": "NORMAL",
+        "l2_flags": [],
+        "p30": 0.1,
+        "p30_upper": 0.18,
+        "velocity_z": 0.01
+      },
+      "visits": [
+        {
+          "date": "2026-11-01",
+          "measured_on": "2026-11-01",
+          "child_id": "child",
+          "clean": true,
+          "age_months": 15,
+          "weight_kg": 7.6,
+          "z_wfh": -3.2,
+          "muac_cm": 13,
+          "oedema": false,
+          "tier": "RED",
+          "l1_class": "SAM",
+          "l2_flags": [],
+          "p30": 0.1,
+          "p30_upper": 0.18,
+          "velocity_z": 0.01,
+          "dq_flagged": true
+        }
+      ],
+      "risk_history": [
+        {
+          "asof": "2026-11-01",
+          "tier": "RED",
+          "child_id": "child",
+          "dq_flagged": true
+        },
+        {
+          "asof": "2026-11-02",
+          "tier": "RED",
+          "child_id": "child",
+          "is_practice": true
+        },
+        {
+          "asof": "2026-11-03",
+          "tier": "RED",
+          "child_id": "child",
+          "deleted_at": "2026-11-04"
+        },
+        {
+          "asof": "2026-11-04",
+          "tier": "RED",
+          "child_id": "other"
+        },
+        {
+          "asof": "2026-11-25",
+          "tier": "RED",
+          "child_id": "child"
+        }
+      ],
+      "referrals": [
+        {
+          "created": "2026-11-25",
+          "status": "ACTIVE"
+        }
+      ],
+      "kalman_enabled": false
+    },
+    "expected": {
+      "tier": "GREEN",
+      "tierTransition": "STEADY",
+      "reason": null,
+      "trigger": null
+    }
+  }
+]

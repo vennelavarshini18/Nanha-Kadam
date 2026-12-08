@@ -14,7 +14,7 @@
     "visit_type": ["HOME_VISIT", "FOLLOW_UP", "NRC_CHECK"],
     "gps_status": ["VERIFIED", "WEAK", "UNVERIFIED"],
     "action_status": ["OPEN", "DONE", "RE_MEASURED", "ESCALATED"],
-    "referral_status": ["GENERATED", "SENT", "ADMITTED", "DISCHARGED"],
+    "referral_status": ["GENERATED", "SENT", "ADMITTED", "DISCHARGED", "COMPLETED"],
     "training_status": ["NOT_STARTED", "IN_PROGRESS", "COMPLETED"]
   }
 }
