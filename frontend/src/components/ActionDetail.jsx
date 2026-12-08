@@ -286,8 +286,8 @@ export default function ActionDetail({
         </div>
         <p className="muted">
           {tr(
-            "यह कार्रवाई तब तक खुली रहेगी जब तक बच्चे का नया माप दर्ज न हो जाए।",
-            "This action stays open until a new measurement is recorded for the child.",
+            "सिंक के बाद नए माप की समीक्षा होगी। जोखिम स्तर कम होने पर यह फॉलो-अप पूरा होगा।",
+            "After sync, the new measurement is reviewed. A lower risk tier completes this follow-up.",
           )}
         </p>
 

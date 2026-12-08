@@ -1,5 +1,6 @@
 import { IMPACT_BADGES } from "../lib/impact.js";
 import { useEffect, useMemo, useState } from "react";
+import { useLiveQuery } from "dexie-react-hooks";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -23,6 +24,7 @@ import { useLang } from "../lib/i18n.js";
 import { computeLocalWorkerImpact } from "../lib/impact.js";
 import { apiUrl, getAuthToken } from "../lib/syncClient.js";
 import { getChildAvatarSrc } from "../lib/avatarHelper.js";
+import { WeightCheckEvidence } from "./VhsndWeightCheck.jsx";
 
 const WARD_LABELS_HI = {
   ward_1: "वार्ड 1",
@@ -82,6 +84,14 @@ export default function SupervisorDashboard({
   const [serverClusters, setServerClusters] = useState({});
   const [visitsSummary, setVisitsSummary] = useState(null);
   const [copiedDqWard, setCopiedDqWard] = useState("");
+  const weightChecks = useLiveQuery(async () => {
+    if (readOnly) return [];
+    const checks = (await db.vhsnd_weight_checks.orderBy("updated_at").reverse().toArray())
+      .filter((check) => !check.deleted_at);
+    const sessions = await db.vhsnd_session.bulkGet(checks.map((check) => check.session_id));
+    return checks.map((check, index) => ({ check, session: sessions[index] }))
+      .filter((row) => row.session && !row.session.deleted_at);
+  }, [readOnly], []);
   const [clusterAckMap, setClusterAckMap] = useState(() => {
     try {
       return JSON.parse(window.localStorage.getItem("nk_cluster_ack") || "{}");
@@ -1242,6 +1252,25 @@ export default function SupervisorDashboard({
                   </span>
                 </div>
               </div>
+              {weightChecks.length > 0 && (
+                <section aria-label={tr("वजन सत्र की जाँच", "Weighing session verifications")} className="stack">
+                  <h4>{tr("वजन सत्र की जाँच", "Weighing session verifications")}</h4>
+                  {weightChecks.map(({ check, session: weighing }) => (
+                    <details key={check.session_id} className="action-box">
+                      <summary>
+                        {WARD_LABELS[check.ward_id] || check.ward_id} · {weighing.session_date} · {tr("तराजू", "Scale")} {weighing.scale_label}
+                        {" · "}{check.completed_by ? tr("दोबारा माप दर्ज हैं", "Repeat readings recorded") : tr("जाँच बाकी है", "Verification pending")}
+                      </summary>
+                      <p>
+                        {check.direction === "LOWER"
+                          ? tr(`${check.eligible_count} में से ${check.shifted_count} माप अनुमान से कम`, `${check.shifted_count} of ${check.eligible_count} comparable readings were lower than expected`)
+                          : tr(`${check.eligible_count} में से ${check.shifted_count} माप अनुमान से अधिक`, `${check.shifted_count} of ${check.eligible_count} comparable readings were higher than expected`)}
+                      </p>
+                      <WeightCheckEvidence check={check} />
+                    </details>
+                  ))}
+                </section>
+              )}
               {wardHeapingRows.length > 0 && (
                 <div className="action-box stack" style={{ gap: "6px" }}>
                   <strong style={{ fontSize: "13px" }}>

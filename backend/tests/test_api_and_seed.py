@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+import json
+import sys
+from types import SimpleNamespace
 import uuid
 
 import pytest
@@ -121,7 +124,8 @@ def test_measurement_scoring_and_risk_evaluate(test_client_and_session) -> None:
     assert len(rdata["reasons"]) >= 1
 
 
-def test_voice_extract_hindi(test_client_and_session) -> None:
+def test_voice_extract_hindi(test_client_and_session, monkeypatch) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     client, _ = test_client_and_session
     aww3_token = _login(client, "usr_aww_3")
     r = client.post(
@@ -140,6 +144,62 @@ def test_voice_extract_hindi(test_client_and_session) -> None:
     assert data["len_ht_cm"] == 70.0
     assert data["muac_cm"] == 12.1
     assert set(data["symptoms"]) >= {"DIARRHOEA", "FEVER"}
+
+
+@pytest.mark.parametrize(
+    ("transcript", "oedema", "symptoms", "unclear_oedema"),
+    [
+        ("No fever, no oedema", False, [], False),
+        ("बुखार और सूजन नहीं है, दस्त है", False, ["DIARRHOEA"], False),
+        ("bukhar nahi, sujan nahin, khansi hai", False, ["COUGH"], False),
+        ("No fever or edema, but cough is present", False, ["COUGH"], False),
+        ("No fever and oedema is present", True, [], False),
+        ("बुखार है और सूजन है", True, ["FEVER"], False),
+        ("सूजन नहीं है, पैरों में सूजन है", None, [], True),
+        ("वजन 8.2 किलो लंबाई 72 सेमी", None, [], False),
+    ],
+)
+def test_voice_extract_negated_findings(
+    test_client_and_session, monkeypatch, transcript, oedema, symptoms, unclear_oedema,
+) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    client, _ = test_client_and_session
+    token = _login(client, "usr_aww_3")
+    response = client.post(
+        "/api/v1/voice/extract",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"user_id": "usr_aww_3", "transcript_hi": transcript},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["oedema"] is oedema
+    assert data["symptoms"] == symptoms
+    assert ("oedema" in data["unclear_fields"]) is unclear_oedema
+
+
+def test_voice_extract_does_not_allow_model_to_override_explicit_negation(
+    test_client_and_session, monkeypatch,
+) -> None:
+    model_output = json.dumps({
+        "child_ref": "example", "weight_kg": 8.2, "oedema": True, "symptoms": ["FEVER", "COUGH"],
+    })
+    messages = SimpleNamespace(create=lambda **_: SimpleNamespace(content=[SimpleNamespace(text=model_output)]))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setitem(
+        sys.modules, "anthropic", SimpleNamespace(Anthropic=lambda **_: SimpleNamespace(messages=messages)),
+    )
+    client, _ = test_client_and_session
+    token = _login(client, "usr_aww_3")
+    response = client.post(
+        "/api/v1/voice/extract",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"user_id": "usr_aww_3", "transcript_hi": "बुखार नहीं है, सूजन नहीं है, खांसी है"},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["weight_kg"] == 8.2
+    assert data["oedema"] is False
+    assert data["symptoms"] == ["COUGH"]
 
 
 def test_sync_push_lww_and_pull(test_client_and_session) -> None:
@@ -215,6 +275,76 @@ def test_sync_push_lww_and_pull(test_client_and_session) -> None:
     )
     assert r_pull.status_code == 200
     assert any(rec["client_uuid"] == cuuid for rec in r_pull.json()["records"])
+
+
+def test_delayed_offline_measurement_is_visible_to_another_device(test_client_and_session) -> None:
+    sender, _ = test_client_and_session
+    sender_headers = {"Authorization": f"Bearer {_login(sender, 'usr_aww_3')}"}
+    with TestClient(fastapi_app) as receiver:
+        receiver_headers = {"Authorization": f"Bearer {_login(receiver, 'usr_aww_3')}"}
+        child = sender.get("/api/v1/children", headers=sender_headers).json()[0]
+        first_pull = receiver.get("/api/v1/sync/pull", headers=receiver_headers)
+        assert first_pull.status_code == 200, first_pull.text
+        cursor = first_pull.json()["server_ts"]
+        device_time = (datetime.fromisoformat(cursor) - timedelta(days=7)).isoformat()
+        record = {
+            "table": "measurements",
+            "client_uuid": str(uuid.uuid4()),
+            "updated_at": device_time,
+            "version": 1,
+            "payload": {
+                "meas_id": f"meas_delayed_{uuid.uuid4().hex[:8]}",
+                "child_id": child["child_id"],
+                "ward_id": "ward_3",
+                "date": "2026-10-16",
+                "measured_at": device_time,
+                "age_days": 430,
+                "weight_kg": 9.4,
+                "len_ht_cm": 76.5,
+                "meas_type": "LENGTH",
+                "muac_cm": 13.5,
+                "received_at": device_time,
+            },
+        }
+
+        def push(change):
+            response = sender.post(
+                "/api/v1/sync/push", headers=sender_headers,
+                json={"device_id": "field-device", "records": [change]},
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["accepted"] == 1
+            assert response.json()["conflicts"] == []
+
+        def pull_after(since):
+            response = receiver.get("/api/v1/sync/pull", headers=receiver_headers, params={"since": since})
+            assert response.status_code == 200, response.text
+            result = response.json()
+            records = [row for row in result["records"] if row["client_uuid"] == record["client_uuid"]]
+            return result["server_ts"], records
+
+        push(record)
+        cursor, changes = pull_after(cursor)
+        assert len(changes) == 1
+        assert datetime.fromisoformat(changes[0]["updated_at"]) == datetime.fromisoformat(device_time)
+        assert "received_at" not in changes[0]["payload"]
+
+        push(record)
+        cursor, changes = pull_after(cursor)
+        assert changes == []
+
+        # An offline deletion must also reach devices whose cursor is ahead of the device clock.
+        deletion = {
+            **record,
+            "version": 2,
+            "deleted_at": device_time,
+            "payload": {"meas_id": record["payload"]["meas_id"], "child_id": child["child_id"]},
+        }
+        push(deletion)
+        _, changes = pull_after(cursor)
+        assert len(changes) == 1
+        assert changes[0]["version"] == 2
+        assert datetime.fromisoformat(changes[0]["deleted_at"]) == datetime.fromisoformat(device_time)
 
 
 def test_l0_guardian_and_measurement_audit(test_client_and_session) -> None:

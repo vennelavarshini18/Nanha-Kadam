@@ -33,6 +33,8 @@ const SEED_TABLES = [
   "risk_reasons",
   "training_progress",
   "vhsnd_session",
+  "vhsnd_weight_checks",
+  "followup_events",
   "supply_reports",
   "counselling_plays",
   "visit_plan",

@@ -1,0 +1,14 @@
+{
+  "word_characters": "a-z0-9\\u0900-\\u097f",
+  "negative_prefix": "(?:(?:no|without|denies)\\s+(?:(?:any|signs?\\s+of|evidence\\s+of)\\s+)?|(?:not|बिना|बगैर|बग़ैर|bina|न)\\s+)",
+  "negative_suffix": "(?:\\s*[:=]\\s*|\\s+)(?:(?:भी|बिल्कुल|अब|तो|bhi|bilkul|ab|toh?)\\s+)*(?:नहीं|नही|नहिं|nahin?|nhi|absent|(?:is\\s+)?not\\s+present|negative)",
+  "conjunction": "\\s+(?:or|nor|और|या|aur|ya)\\s+",
+  "findings": {
+    "FEVER": "बुखार|bukha{1,2}r|ताप|fever",
+    "DIARRHOEA": "दस्त|dast|पेचिश|लूज\\s*मोशन|diarrhoea|diarrhea|loose(?:\\s*(?:motions?|stools?))?",
+    "COUGH": "खांसी|खाँसी|khansi|khaansi|जुकाम|cough(?:s|ing)?",
+    "VOMITING": "उल्टी|ulti|वमन|vomit(?:s|ed|ing)?",
+    "LETHARGY": "सुस्ती|सुस्त|कमजोरी|थकान|letharg(?:y|ic)",
+    "OEDEMA": "सूजन|soojan|sujan|पैर(?:ों)?\\s*फूल(?:े|ना)?|oedema|edema|swelling"
+  }
+}

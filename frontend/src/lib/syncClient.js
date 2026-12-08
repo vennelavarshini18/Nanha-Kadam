@@ -13,6 +13,8 @@ const SYNCABLE_TABLES = new Set([
   "actions",
   "referrals",
   "vhsnd_session",
+  "vhsnd_weight_checks",
+  "followup_events",
   "supply_reports",
   "practice_case",
   "counselling_plays",
@@ -106,10 +108,18 @@ export async function getAuthToken(session) {
   throw new Error("Missing access_token");
 }
 
-/**
- * Push pending sync_queue items to FastAPI /api/v1/sync/push and pull latest changes.
- */
-export async function syncNow(session) {
+let syncTail = Promise.resolve();
+
+/** Serialize local sync triggers so reconnect, automatic sync and manual sync share the outbox. */
+export function syncNow(session) {
+  const task = syncTail.then(() => navigator.locks
+    ? navigator.locks.request("nanha-kadam-sync", () => runSync(session))
+    : runSync(session));
+  syncTail = task.catch(() => {});
+  return task;
+}
+
+async function runSync(session) {
   const lang = document.documentElement.lang === "en" ? "en" : "hi";
   const msg = (hi, en) => (lang === "en" ? en : hi);
 
@@ -160,6 +170,13 @@ export async function syncNow(session) {
   try {
     let accepted = 0;
     if (validRows.length > 0 || practiceRows.length > 0) {
+      const order = { vhsnd_session: -1, vhsnd_weight_checks: 1, followup_events: 2 };
+      // Batch sessions precede their measurements, and verification references those measurements.
+      validRows.sort((a, b) =>
+        (order[a.table] ?? 0) - (order[b.table] ?? 0) ||
+        String(a.updated_at).localeCompare(String(b.updated_at)) ||
+        a.version - b.version,
+      );
       const records = validRows.map((r) => ({
         table: r.table,
         client_uuid: normalizeUuid36(r.client_uuid),
@@ -223,7 +240,10 @@ export async function syncNow(session) {
       });
       await db.transaction("rw", db.sync_queue, db.practice_completion, async () => {
         for (const row of updatedQueue) {
-          await db.sync_queue.update(row.queue_id, { status: row.status, synced_at: row.synced_at });
+          const current = await db.sync_queue.get(row.queue_id);
+          if (current?.version === row.version && current?.updated_at === row.updated_at) {
+            await db.sync_queue.update(row.queue_id, { status: row.status, synced_at: row.synced_at });
+          }
         }
         for (const row of practiceRows) {
           const key = [row.user_id, row.case_id];

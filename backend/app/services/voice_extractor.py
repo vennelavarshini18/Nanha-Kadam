@@ -9,6 +9,7 @@ import os
 import re
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 from sqlalchemy.orm import Session
 
@@ -17,13 +18,38 @@ from app.schemas.voice import VoiceMeasurementExtraction
 
 _DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 
-_SYMPTOM_PATTERNS: list[tuple[str, str]] = [
-    (r"(दस्त|पेचिश|लूज\s*मोशन|diarrhoea|loose\s*motion)", "DIARRHOEA"),
-    (r"(बुखार|ताप|fever)", "FEVER"),
-    (r"(खांसी|खाँसी|जुकाम|cough)", "COUGH"),
-    (r"(उल्टी|वमन|vomit)", "VOMITING"),
-    (r"(सुस्ती|सुस्त|कमजोरी|थकान|letharg)", "LETHARGY"),
-]
+_FINDINGS_CONFIG = Path(__file__).resolve().parents[3] / "content" / "voice_findings.json"
+_FINDINGS = json.loads(_FINDINGS_CONFIG.read_text(encoding="utf-8"))
+_FINDING_WORDS = {
+    code: re.compile(pattern, re.IGNORECASE) for code, pattern in _FINDINGS["findings"].items()
+}
+_FINDING_BOUNDARY = f"[{_FINDINGS['word_characters']}]"
+_FINDING_ALTERNATIVES = "|".join(_FINDINGS["findings"].values())
+_FINDING_WORD = rf"(?<!{_FINDING_BOUNDARY})(?:{_FINDING_ALTERNATIVES})(?!{_FINDING_BOUNDARY})"
+_FINDING_TOKEN = re.compile(_FINDING_WORD, re.IGNORECASE)
+_FINDING_GROUP = re.compile(
+    rf"(?<!{_FINDING_BOUNDARY})({_FINDINGS['negative_prefix']})?"
+    rf"({_FINDING_WORD}(?:{_FINDINGS['conjunction']}{_FINDING_WORD})*)"
+    rf"({_FINDINGS['negative_suffix']}(?!{_FINDING_BOUNDARY}))?",
+    re.IGNORECASE,
+)
+
+
+def _extract_findings(text: str) -> tuple[set[str], set[str]]:
+    present: set[str] = set()
+    absent: set[str] = set()
+    for prefix, group, suffix in _FINDING_GROUP.findall(text):
+        observations = absent if prefix or suffix else present
+        for word in _FINDING_TOKEN.findall(group):
+            code = next(code for code, pattern in _FINDING_WORDS.items() if pattern.fullmatch(word))
+            observations.add(code)
+    return present, absent
+
+
+def _oedema_value(present: set[str], absent: set[str]) -> Optional[bool]:
+    seen_positive = "OEDEMA" in present
+    seen_negative = "OEDEMA" in absent
+    return None if seen_positive == seen_negative else seen_positive
 
 
 def _normalize_digits(text: str) -> str:
@@ -65,16 +91,8 @@ def deterministic_hindi_extract(transcript_hi: str) -> VoiceMeasurementExtractio
         if 7.0 <= val <= 25.0:
             muac_cm = val
 
-    oedema: Optional[bool] = None
-    if re.search(r"(सूजन\s*नहीं|no\s*oedema|बिना\s*सूजन)", lower):
-        oedema = False
-    elif re.search(r"(सूजन|पैर\s*फूल|oedema|edema)", lower):
-        oedema = True
-
-    symptoms: list[str] = []
-    for pattern, code in _SYMPTOM_PATTERNS:
-        if re.search(pattern, lower) and code not in symptoms:
-            symptoms.append(code)
+    present, absent = _extract_findings(lower)
+    symptoms = [code for code in _FINDING_WORDS if code != "OEDEMA" and code in present and code not in absent]
 
     # Extract child reference (first word or token before "का/की/के")
     child_ref = "अज्ञात बच्चा"
@@ -89,13 +107,15 @@ def deterministic_hindi_extract(transcript_hi: str) -> VoiceMeasurementExtractio
         unclear.append("weight_kg")
     if len_ht_cm is None:
         unclear.append("len_ht_cm")
+    if "OEDEMA" in present and "OEDEMA" in absent:
+        unclear.append("oedema")
 
     return VoiceMeasurementExtraction(
         child_ref=child_ref,
         weight_kg=weight_kg,
         len_ht_cm=len_ht_cm,
         muac_cm=muac_cm,
-        oedema=oedema,
+        oedema=_oedema_value(present, absent),
         symptoms=symptoms,
         notes_hi=transcript_hi.strip(),
         unclear_fields=unclear,
@@ -122,6 +142,8 @@ def extract_voice_measurement(
                 "child_ref (string), weight_kg (float|null 1-35), len_ht_cm (float|null 40-130), "
                 "muac_cm (float|null 7-25), oedema (bool|null), "
                 "symptoms (list of FEVER|DIARRHOEA|COUGH|VOMITING|LETHARGY), notes_hi (string), unclear_fields (list[str]).\n"
+                "Include only affirmed symptoms. Return oedema=false when swelling is explicitly denied, "
+                "and null when it is unmentioned or unclear.\n"
                 f"Transcript: {transcript_hi}"
             )
             msg = client.messages.create(
@@ -137,6 +159,14 @@ def extract_voice_measurement(
 
     if extraction is None:
         extraction = deterministic_hindi_extract(transcript_hi)
+    else:
+        # A model response must not turn a recognized denial into a positive finding.
+        present, absent = _extract_findings(transcript_hi)
+        extraction.symptoms = [symptom for symptom in extraction.symptoms if symptom not in absent]
+        if "OEDEMA" in absent:
+            extraction.oedema = _oedema_value(present, absent)
+            if extraction.oedema is None and "oedema" not in extraction.unclear_fields:
+                extraction.unclear_fields.append("oedema")
 
     # Log utterance
     db.add(

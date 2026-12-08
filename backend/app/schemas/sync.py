@@ -25,6 +25,8 @@ class SyncRecord(BaseModel):
         "actions",
         "referrals",
         "vhsnd_session",
+        "vhsnd_weight_checks",
+        "followup_events",
         "supply_reports",
         "practice_case",
         "counselling_plays",

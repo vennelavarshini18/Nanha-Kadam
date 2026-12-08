@@ -150,6 +150,16 @@ db.version(7).stores({
 });
 
 db.version(8).stores({
+  vhsnd_weight_checks: `session_id, ward_id, ${SYNC_INDEXES}`,
+  practice_completion: "[user_id+case_id], user_id",
+});
+
+db.version(9).stores({
+  followup_events: `event_id, ward_id, case_id, ${SYNC_INDEXES}`,
+});
+
+// Install the practice store on devices that already ran the remote version 9.
+db.version(10).stores({
   practice_completion: "[user_id+case_id], user_id",
 });
 
