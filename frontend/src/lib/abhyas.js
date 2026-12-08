@@ -1,5 +1,5 @@
 import abhyasData from "../../../content/abhyas_cases.json" with { type: "json" };
-import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
+import { buildSyncMeta, db } from "../db/dexie.js";
 import {
   ageDaysFromDob,
   ageMonthsFromDob,
@@ -592,7 +592,7 @@ export function runAbhyasCase(caseDef, answers = {}, { attempt = 1 } = {}) {
 }
 
 /**
- * Persist practice attempt in `practice_*` Dexie stores and emit ONLY a lightweight `practice_case` event.
+ * Persist practice answers locally and stage only completion metadata in the training outbox.
  * Never touches real ward `children`, `measurements`, `actions`, or operational outbox tables.
  */
 export async function submitAbhyasCaseAttempt({
@@ -655,22 +655,11 @@ export async function submitAbhyasCaseAttempt({
       }
     }
 
-    if (storage.sync_queue) {
-      const meta = buildSyncMeta({ updated_at: nowIso });
-      await storage.sync_queue.put({
-        queue_id: createId(ID_PREFIXES.sync_queue),
-        table: "practice_case",
-        record_id: caseId,
-        operation: "EVENT",
-        status: "PENDING",
-        created_at: nowIso,
-        ...meta,
-        payload: {
-          case_id: caseId,
-          passed: true,
-          user_id: userId,
-          completed_at: nowIso,
-        },
+    if (storage.practice_completion) {
+      await storage.practice_completion.put({
+        case_id: caseId,
+        user_id: userId,
+        ...buildSyncMeta({ updated_at: nowIso }),
       });
     }
   }

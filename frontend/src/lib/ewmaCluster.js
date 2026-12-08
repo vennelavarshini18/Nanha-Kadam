@@ -254,6 +254,7 @@ export function computeLocalVisitsSummary({
       if (v.gps_status === "VERIFIED") row.verified_count += 1;
       else if (v.gps_status === "NEAR") row.near_count += 1;
       else row.unverified_count += 1;
+      if (v.gps_coaching) row.coaching_count = (row.coaching_count || 0) + 1;
     }
   }
 
@@ -267,6 +268,7 @@ export function computeLocalVisitsSummary({
     total_visits,
     verified_count,
     verified_pct: total_visits > 0 ? Math.round((verified_count / total_visits) * 1000) / 10 : 0,
+    coaching_count: wards.reduce((sum, ward) => sum + (ward.coaching_count || 0), 0),
     wards,
   };
 }

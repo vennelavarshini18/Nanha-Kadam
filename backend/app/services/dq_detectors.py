@@ -30,6 +30,13 @@ def detect_heaping_share(values: list[float], min_n: int = 20, share_max: float 
     return share if share > share_max else None
 
 
+def common_weight_rounding_share(values: list[float], min_n: int) -> Optional[float]:
+    """Return the combined .0/.5 share once enough measurements are available."""
+    if len(values) < max(1, min_n):
+        return None
+    return sum(round(value * 10) % 5 == 0 for value in values) / len(values)
+
+
 def is_live_vhsnd_measurement(meas: Measurement, live_session_ids: set[str]) -> bool:
     """Return True if measurement belongs to a LIVE VHSND session (exempt from bulk flag)."""
     if meas.entry_mode == "LIVE":

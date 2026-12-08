@@ -7,10 +7,16 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.models.core import Action, Child, MeasurementAudit, TrainingProgress, User
+from app.models.core import Action, Child, Measurement, MeasurementAudit, TrainingProgress, User
 from app.models.derived import DqEvent, ReadinessStatus
 from app.models.enums import ActionStatus, ReadinessState
 from app.services.thresholds import ThresholdsConfig, load_thresholds
+from app.services.dq_detectors import common_weight_rounding_share
+
+PRACTICE_CASE_IDS = (
+    "ABHYAS_01_MEASURE", "ABHYAS_02_MUAC_RED", "ABHYAS_03_FLATLINE", "ABHYAS_04_COUNSELLING",
+    "ABHYAS_05_VACCINE", "ABHYAS_06_CLOSURE", "ABHYAS_07_OEDEMA", "ABHYAS_08_LETHARGY",
+)
 
 ENCOURAGEMENT_HI: dict[str, str] = {
     ReadinessState.FIELD_READY.value: "आप तैयार हैं ✓",
@@ -73,7 +79,7 @@ def evaluate_and_persist_readiness(
     user: User,
     asof: Optional[date] = None,
     cfg: Optional[ThresholdsConfig] = None,
-) -> tuple[str, list[str], int, int]:
+) -> tuple[str, list[str], int, int, list[str]]:
     """Compute readiness for an AWW user, persist in readiness_status, and return summary."""
     eval_date = asof or datetime.now(timezone.utc).date()
     thresholds = cfg or load_thresholds()
@@ -87,7 +93,7 @@ def evaluate_and_persist_readiness(
     for tp in tp_rows:
         modules_seen[tp.module] = tp
     modules_total = len(modules_seen)
-    modules_completed = sum(1 for tp in modules_seen.values() if tp.status == "COMPLETED")
+    modules_completed = sum(1 for tp in modules_seen.values() if tp.status in {"COMPLETED", "PASSED"})
 
     audits = (
         db.query(MeasurementAudit)
@@ -142,6 +148,40 @@ def evaluate_and_persist_readiness(
         cfg=thresholds,
     )
 
+    month_start = eval_date.replace(day=1)
+    measurements = (
+        db.query(Measurement.weight_kg, Measurement.age_days, Measurement.meas_type, MeasurementAudit.guardian_msg)
+        .join(MeasurementAudit, MeasurementAudit.meas_id == Measurement.meas_id)
+        .filter(
+            MeasurementAudit.entered_by == user.user_id,
+            Measurement.deleted_at.is_(None),
+            Measurement.is_practice.is_(False),
+            Measurement.date.between(month_start, eval_date),
+        )
+        .all()
+    )
+    rounding = common_weight_rounding_share(
+        [float(row.weight_kg) for row in measurements], thresholds.dq.min_measurements_for_rate,
+    )
+    warnings = sum(
+        1 for row in measurements
+        if row.guardian_msg or (row.meas_type == "LENGTH" and row.age_days >= 731)
+        or (row.meas_type == "HEIGHT" and row.age_days < 731)
+    )
+    repeated_warnings = warnings >= 3 and warnings / len(measurements) >= thresholds.readiness.dq_flag_rate_support
+    recommended = []
+    if (rounding is not None and rounding >= 0.40) or repeated_warnings:
+        recommended.append(PRACTICE_CASE_IDS[0])
+        status_val = ReadinessState.NEEDS_SUPPORT.value
+        suggestions.append("माप और उपकरण की रीडिंग का छोटा अभ्यास करें।")
+    if not user.abhyas_completed:
+        unfinished = [
+            case_id for case_id in PRACTICE_CASE_IDS
+            if case_id not in modules_seen or modules_seen[case_id].status not in {"PASSED", "COMPLETED"}
+            or (modules_seen[case_id].score is not None and modules_seen[case_id].score < 80)
+        ]
+        recommended.extend(case_id for case_id in unfinished[:2] if case_id not in recommended)
+
     existing = db.get(ReadinessStatus, (user.user_id, eval_date))
     if existing is not None:
         existing.status = status_val
@@ -156,4 +196,4 @@ def evaluate_and_persist_readiness(
             )
         )
 
-    return status_val, suggestions, modules_total, modules_completed
+    return status_val, suggestions, modules_total, modules_completed, recommended

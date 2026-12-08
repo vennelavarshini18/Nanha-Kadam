@@ -19,6 +19,7 @@ function createInMemoryDexieMock() {
     practice_measurements: [],
     practice_actions: [],
     practice_progress: [],
+    practice_completion: [],
     training_progress: [],
     users: [{ user_id: "usr_aww_3", ward_id: "ward_3", abhyas_completed: false, training_status: "IN_PROGRESS" }],
     sync_queue: [],
@@ -60,6 +61,7 @@ function createInMemoryDexieMock() {
     practice_measurements: makeTable("practice_measurements", "meas_id"),
     practice_actions: makeTable("practice_actions", "action_id"),
     practice_progress: makeTable("practice_progress", "case_id"),
+    practice_completion: makeTable("practice_completion", "case_id"),
     training_progress: makeTable("training_progress", "training_id"),
     users: makeTable("users", "user_id"),
     sync_queue: makeTable("sync_queue", "queue_id"),
@@ -161,9 +163,9 @@ test("F7 Abhyas all 8 cases pass on real engine, wrong answers yield hint ladder
   assert.equal(mockDb.stores.actions.length, 0);
   assert.equal(mockDb.stores.users[0].abhyas_completed, true);
 
-  // Sync outbox contains ONLY `practice_case` events, never any `practice_*` data rows
-  assert.equal(mockDb.stores.sync_queue.length, 8);
-  assert.ok(mockDb.stores.sync_queue.every((q) => q.table === "practice_case"));
+  assert.equal(mockDb.stores.sync_queue.length, 0);
+  assert.equal(mockDb.stores.practice_completion.length, 8);
+  assert.ok(mockDb.stores.practice_completion.every((row) => row.case_id && !("answers" in row)));
 });
 
 test("F11 buildZScoreForecastSeries computes Kalman trajectory and 80% projection band", () => {

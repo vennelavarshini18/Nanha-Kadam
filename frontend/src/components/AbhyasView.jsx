@@ -1,3 +1,6 @@
+import { fetchPracticeRecommendations, getPracticeHint } from "../lib/abhyasCoach.js";
+import { syncNow } from "../lib/syncClient.js";
+import PracticeVoiceDrill from "./PracticeVoiceDrill.jsx";
 import { useEffect, useRef, useState } from "react";
 import { Award, BookOpen, CheckCircle2, HelpCircle, Play, RotateCcw, Square, Volume2 } from "lucide-react";
 import sunaiyeScripts from "../../../content/sunaiye_scripts.json";
@@ -59,6 +62,8 @@ export default function AbhyasView({
 }) {
   const { lang, tr } = useLang();
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const [recommended, setRecommended] = useState([]);
+  const [coachHint, setCoachHint] = useState(null);
   const [progressMap, setProgressMap] = useState({});
   const [chosenTier, setChosenTier] = useState("");
   const [chosenStep, setChosenStep] = useState("");
@@ -87,6 +92,15 @@ export default function AbhyasView({
 
   const activeCase = ABHYAS_CASES[selectedIdx] || ABHYAS_CASES[0];
   const [hydratedProgress, setHydratedProgress] = useState(false);
+
+  useEffect(() => {
+    if (!session || readOnly || !navigator.onLine) return;
+    const controller = new AbortController();
+    fetchPracticeRecommendations(session, asof, controller.signal)
+      .then((ids) => { if (!controller.signal.aborted) setRecommended(ids); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [session, asof, readOnly]);
 
   function syncCaseFormState(caseDef, saved = null) {
     if (!caseDef) return;
@@ -132,6 +146,10 @@ export default function AbhyasView({
 
   const passedCount = ABHYAS_CASES.filter((c) => progressMap[c.case_id]?.passed).length;
   const allComplete = passedCount >= ABHYAS_CASES.length;
+  const practiceSuggestions = recommended.length > 0
+    ? recommended
+    : ABHYAS_CASES.filter((item) => !progressMap[item.case_id]?.passed)
+      .slice(0, 2).map((item) => item.case_id);
   const activeCaseAttempt = attemptsByCase[activeCase.case_id] || 0;
   const activeHintLevel = hintLevelByCase[activeCase.case_id] || 0;
 
@@ -189,7 +207,15 @@ export default function AbhyasView({
       }));
     }
     setEvalResult(res);
+    setCoachHint(null);
+    if (!res.passed) {
+      const caseId = activeCase.case_id;
+      getPracticeHint(caseId, session)
+        .then((hint) => { if (hint) setCoachHint({ caseId, hint }); })
+        .catch(() => {});
+    }
     if (res.passed) {
+      if (session && navigator.onLine) void syncNow(session).catch(() => {});
       setProgressMap((prev) => ({
         ...prev,
         [activeCase.case_id]: { case_id: activeCase.case_id, passed: true, answers },
@@ -266,6 +292,19 @@ export default function AbhyasView({
           )}
         </p>
 
+        {!readOnly && <PracticeVoiceDrill />}
+        {(recommended.length > 0 || practiceSuggestions.length > 0) && (
+          <div className="stack">
+            <strong>{tr("आपके लिए सुझाया गया अभ्यास", "Recommended practice")}</strong>
+            {practiceSuggestions.map((caseId) => {
+              const index = ABHYAS_CASES.findIndex((item) => item.case_id === caseId);
+              if (index < 0) return null;
+              return <button key={caseId} type="button" className="secondary-btn" onClick={() => setSelectedIdx(index)}>
+                {tr(ABHYAS_CASES[index].title_hi, ABHYAS_CASES[index].title_en)}
+              </button>;
+            })}
+          </div>
+        )}
         {/* 8-Tile Case Selector Grid */}
         <div
           style={{
@@ -550,6 +589,12 @@ export default function AbhyasView({
           {shownHint && (
             <div className="card" style={{ background: "#FFFBEB", borderColor: "#FCD34D", padding: "10px 12px" }}>
               <p style={{ margin: 0, fontSize: "13px", color: "#78350F" }}>{shownHint}</p>
+              {!evalResult?.passed && coachHint?.caseId === activeCase.case_id && (
+                <p className="muted">
+                  {tr(coachHint.hint.answer_hi, coachHint.hint.answer_en || coachHint.hint.answer_hi)}
+                  {" · "}{coachHint.hint.citations?.[0]?.source}
+                </p>
+              )}
             </div>
           )}
         </article>

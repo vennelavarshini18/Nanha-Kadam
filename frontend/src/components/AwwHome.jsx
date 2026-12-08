@@ -253,8 +253,14 @@ export default function AwwHome({
   }, [topThree, detailsMap, todayIso]);
 
   const homeVisitList = useMemo(() => {
-    return filterAndSortHomeVisits(evaluatedChildren, { tierFilter: "ALL" });
-  }, [evaluatedChildren]);
+    const items = filterAndSortHomeVisits(evaluatedChildren, { tierFilter: "ALL" });
+    if (!isFeatureEnabled("gps", true) || items.length < 2) return items;
+    const pins = items.map(({ child }) => detailsMap?.[child.child_id]?.household).filter(Boolean);
+    const origin = pins.find((pin) => Number.isFinite(pin.lat) && Number.isFinite(pin.lng));
+    if (!origin) return items;
+    const households = Object.fromEntries(pins.map((pin) => [pin.household_id, pin]));
+    return planHomeVisitRoute({ items, households, startPin: origin, maxVisits: items.length }).stops.map((stop) => stop.item);
+  }, [evaluatedChildren, detailsMap]);
 
   const homeVisitCounts = useMemo(
     () => getHomeVisitCounts(homeVisitList),

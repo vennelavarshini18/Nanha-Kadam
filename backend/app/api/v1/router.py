@@ -130,6 +130,7 @@ from app.services.dq_detectors import is_live_vhsnd_measurement, run_dq_detector
 from app.services.features import is_feature_enabled, require_feature
 from app.services.impact import (
     compute_ward_impact,
+    draft_worker_praise,
     list_supervisor_impacts,
     verify_ward_impact,
 )
@@ -138,6 +139,7 @@ from app.services.rag import answer_poochhiye, get_grounded_action_advice, retri
 from app.services.readiness import (
     ENCOURAGEMENT_EN,
     ENCOURAGEMENT_HI,
+    PRACTICE_CASE_IDS,
     evaluate_and_persist_readiness,
 )
 from app.services.risk_engine import (
@@ -220,7 +222,7 @@ def sync_push(
     for rec in payload.records:
         if rec.table == "practice_case":
             case_id = str(rec.payload.get("case_id") or rec.payload.get("module") or "").strip()
-            if not case_id:
+            if case_id not in PRACTICE_CASE_IDS or current_user.role != Role.AWW.value:
                 conflicts.append(rec.client_uuid)
                 continue
             passed = bool(rec.payload.get("passed", False))
@@ -259,6 +261,7 @@ def sync_push(
                 .filter(
                     TrainingProgress.user_id == target_uid,
                     TrainingProgress.status == "PASSED",
+                    TrainingProgress.module.in_(PRACTICE_CASE_IDS),
                 )
                 .count()
             )
@@ -326,6 +329,9 @@ def sync_push(
 
         incoming_ts = _to_utc(rec.updated_at)
         data = dict(rec.payload)
+        if rec.table == "visits" and "gps_coaching" in data:
+            if data.get("gps_status") != "VERIFIED" or data["gps_coaching"] not in ("FAST_TRAVEL", "REPEATED_FIX"):
+                data["gps_coaching"] = None
         child_id = data.get("child_id") or getattr(existing, "child_id", None)
         child = db.get(Child, child_id) if child_id and rec.table != "children" else None
         if current_user.role == Role.AWW.value and any(
@@ -400,7 +406,7 @@ def sync_push(
 
         if existing is not None:
             for col in model_cls.__table__.columns:
-                if rec.table == "visits" and col.name in {"lat", "lng"}:
+                if rec.table == "visits" and col.name in {"lat", "lng", "dist_m"}:
                     continue
                 if col.name in data and not col.primary_key:
                     setattr(existing, col.name, _parse_payload_value(col.type, data[col.name]))
@@ -408,7 +414,7 @@ def sync_push(
         else:
             kwargs: dict[str, Any] = {}
             for col in model_cls.__table__.columns:
-                if rec.table == "visits" and col.name in {"lat", "lng"}:
+                if rec.table == "visits" and col.name in {"lat", "lng", "dist_m"}:
                     continue
                 if col.name in data:
                     kwargs[col.name] = _parse_payload_value(col.type, data[col.name])
@@ -467,6 +473,8 @@ def sync_pull(
             row_payload: dict[str, Any] = {}
             for col in model_cls.__table__.columns:
                 if col.name in {"client_uuid", "updated_at", "version", "deleted_at"}:
+                    continue
+                if table_name == "visits" and col.name in {"lat", "lng", "dist_m"}:
                     continue
                 val = getattr(row, col.name)
                 if isinstance(val, (date, datetime)):
@@ -1727,7 +1735,7 @@ def get_my_readiness(
     db: Session = Depends(get_db),
 ) -> WorkerReadinessMeResponse:
     require_feature("readiness")
-    status_val, suggestions, _, _ = evaluate_and_persist_readiness(db, current_user, asof=asof)
+    status_val, suggestions, _, _, recommended = evaluate_and_persist_readiness(db, current_user, asof=asof)
     db.commit()
     return WorkerReadinessMeResponse(
         user_id=current_user.user_id,
@@ -1735,6 +1743,7 @@ def get_my_readiness(
         readiness_status=status_val,
         encouragement_hi=ENCOURAGEMENT_HI.get(status_val, "आप तैयार हैं ✓"),
         encouragement_en=ENCOURAGEMENT_EN.get(status_val, "You are field ready ✓"),
+        recommended_cases=recommended,
         abhyas_completed=bool(current_user.abhyas_completed),
         coaching_suggestions=suggestions,
     )
@@ -1774,7 +1783,7 @@ def get_supervisor_readiness(
 
     for u in awws:
         u_tps = tp_by_user.get(u.user_id, [])
-        status_val, suggestions, modules_total, modules_completed = evaluate_and_persist_readiness(
+        status_val, suggestions, modules_total, modules_completed, recommended = evaluate_and_persist_readiness(
             db, u, asof=asof
         )
         abhyas_done = bool(u.abhyas_completed)
@@ -1794,6 +1803,7 @@ def get_supervisor_readiness(
                 abhyas_completed=abhyas_done,
                 readiness_status=status_val,
                 coaching_suggestions=suggestions,
+                recommended_cases=recommended,
                 modules_total=modules_total,
                 modules_completed=modules_completed,
                 training_progress=[
@@ -2371,6 +2381,7 @@ def get_supervisor_visits_summary(
                 near_count=n_near,
                 unverified_count=n_unv,
                 verified_pct=pct,
+                coaching_count=sum(1 for v in w_visits if v.gps_coaching),
             )
         )
         tot_all += n_total
@@ -2380,6 +2391,7 @@ def get_supervisor_visits_summary(
 
     tot_pct = round((tot_ver * 100.0) / tot_all, 1) if tot_all > 0 else 0.0
     return SupervisorVisitsSummaryResponse(
+        coaching_count=sum(item.coaching_count for item in ward_items),
         total_visits=tot_all,
         verified_count=tot_ver,
         near_count=tot_near,
@@ -2613,6 +2625,20 @@ def get_supervisor_impact(
         non_ranking=True,
         items=[WorkerImpactRead(**row) for row in items],
     )
+
+
+@api_router.post("/supervisor/impact/{ward_id}/draft-praise", tags=["supervisor", "impact"])
+def draft_supervisor_praise(
+    ward_id: str,
+    month: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    require_feature("impact")
+    _require_supervisor(current_user)
+    if db.get(Ward, ward_id) is None:
+        raise HTTPException(status_code=404, detail="Ward not found")
+    return {"praise_hi": draft_worker_praise(compute_ward_impact(db, ward_id, month=month))}
 
 
 @api_router.post(

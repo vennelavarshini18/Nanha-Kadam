@@ -60,7 +60,7 @@ export function getSeedBundleUrl({ scope = "AWW", wardId = "ward_3" } = {}) {
  * Clear all operational, reference, and sync_queue tables in NanhaKadamDB.
  */
 export async function clearAllAppTables() {
-  const allStores = [...SEED_TABLES, ...PRACTICE_TABLES, "kb_snippets", "sync_queue"];
+  const allStores = [...SEED_TABLES, ...PRACTICE_TABLES, "practice_completion", "kb_snippets", "sync_queue"];
   await db.transaction("rw", allStores.map((name) => db.table(name)), async () => {
     for (const name of allStores) {
       await db.table(name).clear();
@@ -86,7 +86,7 @@ export async function loadSeedBundle({
   const bundle = await response.json();
   const tables = bundle.tables || {};
 
-  const writeStores = [...SEED_TABLES, ...PRACTICE_TABLES, "kb_snippets", "sync_queue", "meta"];
+  const writeStores = [...SEED_TABLES, ...PRACTICE_TABLES, "practice_completion", "kb_snippets", "sync_queue", "meta"];
   await db.transaction("rw", writeStores.map((name) => db.table(name)), async () => {
     const pending = clearPending ? [] : await db.sync_queue.where("status").equals("PENDING").toArray();
     const restore = new Map();
@@ -132,7 +132,10 @@ export async function loadSeedBundle({
     for (const pName of PRACTICE_TABLES) {
       await db.table(pName).clear();
     }
-    if (clearPending) await db.sync_queue.clear();
+    if (clearPending) {
+      await db.sync_queue.clear();
+      await db.practice_completion.clear();
+    }
     await db.meta.bulkDelete(["auth_token", "last_sync_at"]);
     await db.meta.bulkPut([
       { key: "schema_version", value: bundle.schema_version ?? schemaVersion },

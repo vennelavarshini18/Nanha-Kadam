@@ -133,6 +133,7 @@ def test_sync_strips_raw_visit_coordinates_and_preserves_bucket(gps_client) -> N
                         "dist_bucket": "<=150m",
                         "accuracy_m": 18.0,
                         "gps_status": "VERIFIED",
+                        "gps_coaching": "FAST_TRAVEL",
                         "outcome": "COMPLETED",
                     },
                 }
@@ -150,6 +151,15 @@ def test_sync_strips_raw_visit_coordinates_and_preserves_bucket(gps_client) -> N
         assert v.dist_bucket == "<=150m"
         assert v.accuracy_m == 18.0
         assert v.gps_status == "VERIFIED"
+        assert v.gps_coaching == "FAST_TRAVEL"
+
+    sup_headers = {"Authorization": f"Bearer {_login(client, 'usr_sup_01')}"}
+    summary = client.get("/api/v1/supervisor/visits/summary", headers=sup_headers)
+    assert summary.status_code == 200, summary.text
+    assert summary.json()["coaching_count"] == 1
+    records = client.get("/api/v1/sync/pull", headers=aww_headers).json()["records"]
+    visit = next(row["payload"] for row in records if row["client_uuid"] == vis_uuid)
+    assert not {"lat", "lng", "dist_m"} & visit.keys()
 
 
 def test_supervisor_visits_summary_aggregates_and_no_coords(

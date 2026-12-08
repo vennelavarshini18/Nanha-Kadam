@@ -11,6 +11,19 @@ export const GPS_DEFAULTS = {
 };
 
 const householdGpsCache = new Map();
+let previousVerified = null;
+
+export function detectVisitCoaching(previous, current, cfg = GPS_DEFAULTS) {
+  if (!previous || previous.workerId !== current.workerId || previous.householdId === current.householdId) return null;
+  const elapsed = current.ts - previous.ts;
+  if (elapsed <= 0 || elapsed > 120_000) return null;
+  const distance = haversineMeters(previous.lat, previous.lng, current.lat, current.lng);
+  if (distance >= 8000) return "FAST_TRAVEL";
+  if (distance === 0 && haversineMeters(previous.pin.lat, previous.pin.lng, current.pin.lat, current.pin.lng) > cfg.radius_m) {
+    return "REPEATED_FIX";
+  }
+  return null;
+}
 
 function toRad(deg) {
   return (deg * Math.PI) / 180;
@@ -56,7 +69,9 @@ export function classifyGpsDistance(
 /**
  * Passive soft GPS check: never throws, never blocks saving, and never returns raw lat/lng.
  */
-export function captureSoftPosition(household = null, timeoutMs = GPS_DEFAULTS.timeout_s * 1000) {
+export function captureSoftPosition(household = null, timeoutMs = GPS_DEFAULTS.timeout_s * 1000, workerId = null) {
+  const unavailable = { dist_bucket: "UNVERIFIED", accuracy_m: null, gps_status: "UNVERIFIED" };
+  if (!isFeatureEnabled("gps", true)) return Promise.resolve(unavailable);
   const hhId = household?.household_id;
   if (hhId && householdGpsCache.has(hhId)) {
     const cached = householdGpsCache.get(hhId);
@@ -72,10 +87,7 @@ export function captureSoftPosition(household = null, timeoutMs = GPS_DEFAULTS.t
   }
 
   return new Promise((resolve) => {
-    if (!isFeatureEnabled("gps", true)) {
-      resolve({ dist_bucket: "UNVERIFIED", accuracy_m: null, gps_status: "UNVERIFIED" });
-      return;
-    }
+
     if (
       typeof navigator === "undefined" ||
       !navigator.geolocation ||
@@ -83,32 +95,55 @@ export function captureSoftPosition(household = null, timeoutMs = GPS_DEFAULTS.t
       typeof household.lat !== "number" ||
       typeof household.lng !== "number"
     ) {
-      resolve({ dist_bucket: "UNVERIFIED", accuracy_m: null, gps_status: "UNVERIFIED" });
+      resolve(unavailable);
       return;
     }
 
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = Number(pos.coords.latitude);
-        const lng = Number(pos.coords.longitude);
-        const acc = pos.coords.accuracy != null ? Math.round(Number(pos.coords.accuracy)) : null;
-        const distM = Math.round(haversineMeters(lat, lng, household.lat, household.lng));
-        const { gps_status, dist_bucket } = classifyGpsDistance(distM, acc);
-        const result = {
-          dist_bucket,
-          accuracy_m: acc,
-          gps_status,
-        };
-        if (hhId) {
-          householdGpsCache.set(hhId, { ...result, ts: Date.now() });
-        }
-        resolve(result);
-      },
-      () => {
-        resolve({ dist_bucket: "UNVERIFIED", accuracy_m: null, gps_status: "UNVERIFIED" });
-      },
-      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 60000 },
-    );
+    let finished = false;
+    const finish = (result) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(deadline);
+      resolve(result);
+    };
+    const fallback = () => finish(unavailable);
+    const deadline = setTimeout(fallback, timeoutMs);
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (finished) return;
+          const lat = Number(pos.coords.latitude);
+          const lng = Number(pos.coords.longitude);
+          const accuracy = pos.coords.accuracy;
+          const { gps_status, dist_bucket } = classifyGpsDistance(
+            haversineMeters(lat, lng, household.lat, household.lng),
+            accuracy,
+          );
+          let gps_coaching = null;
+          if (gps_status === "VERIFIED" && workerId && hhId && Number.isFinite(accuracy)) {
+            // Keep just the previous fix in memory. The outbox receives only the coaching code.
+            const pin = { lat: household.lat, lng: household.lng };
+            const current = { workerId, householdId: hhId, lat, lng, pin, ts: pos.timestamp };
+            gps_coaching = detectVisitCoaching(previousVerified, current);
+            previousVerified = current;
+            setTimeout(() => {
+              if (previousVerified === current) previousVerified = null;
+            }, 120_000);
+          }
+          const result = {
+            dist_bucket,
+            accuracy_m: Number.isFinite(accuracy) ? Math.round(accuracy) : null,
+            gps_status,
+          };
+          if (hhId) householdGpsCache.set(hhId, { ...result, ts: Date.now() });
+          finish({ ...result, gps_coaching });
+        },
+        fallback,
+        { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 60000 },
+      );
+    } catch {
+      fallback();
+    }
   });
 }
 
@@ -122,25 +157,28 @@ export const GPS_BADGE_HI = {
 /**
  * Save a home visit with privacy-preserving soft GPS verification (no raw lat/lng).
  */
-export async function recordSoftHomeVisit({ child, household, outcome = "COMPLETED" }) {
-  const geo = await captureSoftPosition(household);
+export async function recordSoftHomeVisit({ child, household, outcome = "COMPLETED", userId }) {
+  const wardNum = String(child.ward_id || "ward_3").replace("ward_", "");
+  const workerId = userId || `usr_aww_${wardNum}`;
+  const geo = await captureSoftPosition(household, undefined, workerId);
   const nowIso = new Date().toISOString();
   const today = nowIso.slice(0, 10);
   const visitId = createId(ID_PREFIXES.visits);
   const meta = buildSyncMeta({ updated_at: nowIso });
-  const wardNum = String(child.ward_id || "ward_3").replace("ward_", "");
+
 
   const visitRow = {
     visit_id: visitId,
     child_id: child.child_id,
     ward_id: child.ward_id,
-    user_id: `usr_aww_${wardNum}`,
+    user_id: workerId,
     planned: today,
     actual: today,
     type: "HOME_VISIT",
     dist_bucket: geo.dist_bucket,
     accuracy_m: geo.accuracy_m,
     gps_status: geo.gps_status,
+    gps_coaching: geo.gps_coaching ?? null,
     outcome,
     ...meta,
   };

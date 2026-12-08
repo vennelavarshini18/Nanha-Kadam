@@ -123,6 +123,9 @@ export async function syncNow(session) {
   }
 
   const pendingRows = await db.sync_queue.where("status").equals("PENDING").toArray();
+  const practiceRows = session?.scope === "AWW"
+    ? await db.practice_completion.where("user_id").equals(resolveUserId(session)).toArray()
+    : [];
   const seedAtStart = (await db.meta.get("seeded_at"))?.value;
   const validRows = pendingRows.filter((r) => {
     if (!SYNCABLE_TABLES.has(r.table)) return false;
@@ -156,7 +159,7 @@ export async function syncNow(session) {
 
   try {
     let accepted = 0;
-    if (validRows.length > 0) {
+    if (validRows.length > 0 || practiceRows.length > 0) {
       const records = validRows.map((r) => ({
         table: r.table,
         client_uuid: normalizeUuid36(r.client_uuid),
@@ -168,6 +171,13 @@ export async function syncNow(session) {
           client_uuid: normalizeUuid36(r.client_uuid),
         },
       }));
+      records.push(...practiceRows.map((row) => ({
+        table: "practice_case",
+        client_uuid: row.client_uuid,
+        updated_at: row.updated_at,
+        version: row.version,
+        payload: { case_id: row.case_id, passed: true },
+      })));
 
       let pushRes = await fetch(apiUrl("/api/v1/sync/push"), {
         method: "POST",
@@ -211,9 +221,16 @@ export async function syncNow(session) {
           synced_at: nowIso,
         };
       });
-      await db.transaction("rw", db.sync_queue, async () => {
+      await db.transaction("rw", db.sync_queue, db.practice_completion, async () => {
         for (const row of updatedQueue) {
           await db.sync_queue.update(row.queue_id, { status: row.status, synced_at: row.synced_at });
+        }
+        for (const row of practiceRows) {
+          const key = [row.user_id, row.case_id];
+          const current = await db.practice_completion.get(key);
+          if (current?.client_uuid === row.client_uuid && !conflictSet.has(row.client_uuid)) {
+            await db.practice_completion.delete(key);
+          }
         }
       });
     }

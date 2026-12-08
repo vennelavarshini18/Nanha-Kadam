@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import calendar
+import json
 from datetime import date, datetime, timezone
 from typing import Any, Optional
 
@@ -13,6 +14,8 @@ from app.models.core import Action, Child, Measurement, MeasurementAudit, Referr
 from app.models.derived import DqEvent, ImpactVerification, WorkerImpactMonthly
 from app.models.hero import CounsellingPlay
 from app.services.thresholds import load_thresholds
+from app.services.dq_detectors import common_weight_rounding_share, detect_heaping_share
+from app.services.llm_gateway import llm_json
 
 _TIER_SEVERITY = {"GREEN": 0, "YELLOW": 1, "RED": 2}
 
@@ -55,6 +58,7 @@ def compute_ward_impact(
     _ensure_impact_table(db)
     thresholds = load_thresholds().impact
     month_str, cutoff_date = _month_cutoff(month, db)
+    month_start = cutoff_date.replace(day=1)
 
     ward = db.get(Ward, ward_id)
     target_uid = user_id or (ward.aww_user_id if ward else None)
@@ -75,7 +79,10 @@ def compute_ward_impact(
 
     if not child_ids:
         rec_id = f"imp_{ward_id}_{month_str}"
-        ver = db.query(ImpactVerification).filter(ImpactVerification.ward_id == ward_id, ImpactVerification.month == month_str).first()
+        ver = db.query(ImpactVerification).filter(
+            ImpactVerification.ward_id == ward_id, ImpactVerification.month == month_str,
+            ImpactVerification.user_id == target_uid,
+        ).first()
         return {
             "id": ver.id if ver else rec_id,
             "user_id": target_uid,
@@ -109,7 +116,10 @@ def compute_ward_impact(
     if all_meas_ids:
         for (mid,) in (
             db.query(MeasurementAudit.meas_id)
-            .filter(MeasurementAudit.meas_id.in_(all_meas_ids), MeasurementAudit.accepted.is_(False))
+            .filter(
+                MeasurementAudit.meas_id.in_(all_meas_ids),
+                (MeasurementAudit.accepted.is_(False)) | (MeasurementAudit.guardian_msg.is_not(None)),
+            )
             .all()
         ):
             flagged_meas_ids.add(mid)
@@ -151,6 +161,11 @@ def compute_ward_impact(
     children_followed = 0
     flagged_early = 0
     improved = 0
+    yellow_to_green = 0
+    red_to_yellow = 0
+    month_weights = [float(m.weight_kg) for m in raw_meas_rows if month_start <= m.date <= cutoff_date]
+    rounding_share = common_weight_rounding_share(month_weights, load_thresholds().dq.min_measurements_for_rate)
+    heaping = (rounding_share is not None and rounding_share >= 0.40) or detect_heaping_share(month_weights) is not None
     for cid in child_ids:
         clean_list = meas_by_child.get(cid, [])
         v_list = visits_by_child.get(cid, [])
@@ -168,6 +183,15 @@ def compute_ward_impact(
                     r2 = _TIER_SEVERITY.get(rk.tier)
                 if r1 is not None and r2 is not None and r2 < r1:
                     improved += 1
+            if month_start <= last_m.date and not heaping:
+                prior = next((
+                    m for m in reversed(clean_list[:-1])
+                    if (last_m.date - m.date).days >= thresholds.min_days_between
+                ), None)
+                if prior is not None:
+                    transition = (_meas_tier_rank(prior), _meas_tier_rank(last_m))
+                    yellow_to_green += transition == (1, 0)
+                    red_to_yellow += transition == (2, 1)
 
     actions = (
         db.query(Action)
@@ -176,6 +200,36 @@ def compute_ward_impact(
     )
     actions_opened = len(actions)
     actions_closed = sum(1 for a in actions if a.status in {"DONE", "RE_MEASURED", "CLOSED"})
+    due_this_month = [a for a in actions if month_start <= a.due <= cutoff_date]
+    def finished_on_time(action: Action) -> bool:
+        return bool(action.status in {"DONE", "RE_MEASURED", "CLOSED"}
+                    and action.resolved_at and action.resolved_at.date() <= action.due)
+
+    on_time = sum(finished_on_time(a) for a in due_this_month)
+    on_time_streak = 0
+    for action in sorted(due_this_month, key=lambda a: (a.due, a.created, a.action_id), reverse=True):
+        if not finished_on_time(action):
+            break
+        on_time_streak += 1
+    on_time_pct = round(100 * on_time / len(due_this_month)) if due_this_month else None
+    eligible = {c.child_id for c in children if 0 <= (cutoff_date - c.dob).days < 1096}
+    visited = {
+        v.child_id for v in visit_rows
+        if v.type == "HOME_VISIT" and v.actual and month_start <= v.actual <= cutoff_date
+    }
+    verified_visits = sum(
+        1 for v in visit_rows if v.type == "HOME_VISIT" and v.actual
+        and month_start <= v.actual <= cutoff_date and v.gps_status == "VERIFIED" and not v.gps_coaching
+    )
+    badges = []
+    if on_time_pct is not None and on_time_pct >= 90:
+        badges.append("TIMELY_FOLLOWUP")
+    if yellow_to_green or red_to_yellow:
+        badges.append("RECOVERY")
+    if len(month_weights) >= load_thresholds().dq.min_measurements_for_rate and not heaping and not flagged_meas_ids:
+        badges.append("MEASUREMENT_QUALITY")
+    if eligible and eligible <= visited:
+        badges.append("HOME_VISIT_COVERAGE")
 
     referrals_completed = (
         db.query(Referral)
@@ -198,7 +252,10 @@ def compute_ward_impact(
 
     ver = (
         db.query(ImpactVerification)
-        .filter(ImpactVerification.ward_id == ward_id, ImpactVerification.month == month_str)
+        .filter(
+            ImpactVerification.ward_id == ward_id, ImpactVerification.month == month_str,
+            ImpactVerification.user_id == target_uid,
+        )
         .first()
     )
     return {
@@ -211,6 +268,13 @@ def compute_ward_impact(
         "improved": improved,
         "actions_closed": actions_closed,
         "actions_opened": actions_opened,
+        "yellow_to_green": yellow_to_green,
+        "red_to_yellow": red_to_yellow,
+        "on_time_pct": on_time_pct,
+        "on_time_followups": on_time,
+        "on_time_streak": on_time_streak,
+        "verified_visits_month": verified_visits,
+        "badges": badges,
         "referrals_completed": referrals_completed,
         "visits_confirmed": visits_confirmed,
         "counselling_plays": counselling_plays,
@@ -218,6 +282,35 @@ def compute_ward_impact(
         "verified_by": ver.verified_by if ver else None,
         "praise_note": ver.praise_note if ver else None,
     }
+
+
+def draft_worker_praise(metrics: dict[str, Any]) -> str:
+    counts = {key: metrics.get(key) for key in (
+        "yellow_to_green", "red_to_yellow", "on_time_pct", "verified_visits_month",
+    )}
+    fallback = "बच्चों की देखभाल और नियमित फॉलो-अप के लिए आपके प्रयासों की सराहना है।"
+    if counts["on_time_pct"] is not None and counts["on_time_pct"] > 0:
+        fallback += f" इस माह {counts['on_time_pct']}% फॉलो-अप समय पर हुए।"
+    schema = {
+        "type": "object",
+        "properties": {"praise_hi": {"type": "string", "minLength": 1, "maxLength": 300}},
+        "required": ["praise_hi"],
+    }
+
+    def validate(out: dict[str, Any]) -> dict[str, Any]:
+        praise = out.get("praise_hi")
+        if not isinstance(praise, str) or not 1 <= len(praise.strip()) <= 300:
+            raise ValueError("Invalid praise draft")
+        return {"praise_hi": praise.strip()}
+
+    result = llm_json(
+        "impact_praise",
+        "Draft two short supportive Hindi sentences using only these anonymized counts. "
+        "Do not infer names, places, performance judgments, or medical advice. " + json.dumps(counts),
+        schema,
+        validate,
+    )
+    return result.out["praise_hi"] if result else fallback
 
 
 def list_supervisor_impacts(
@@ -301,6 +394,7 @@ def verify_ward_impact(
             )
         )
     else:
+        row.user_id = metrics["user_id"]
         row.verified_at = ts
         row.verified_by = supervisor_user_id
         row.praise_note = clean_praise
@@ -312,13 +406,13 @@ def verify_ward_impact(
                 WorkerImpactMonthly(
                     user_id=metrics["user_id"],
                     month=month_str,
-                    yellow_to_green=metrics["improved"],
-                    on_time_actions=metrics["actions_closed"],
+                    yellow_to_green=metrics.get("yellow_to_green", 0),
+                    on_time_actions=metrics.get("on_time_followups", 0),
                 )
             )
         else:
-            wim.yellow_to_green = metrics["improved"]
-            wim.on_time_actions = metrics["actions_closed"]
+            wim.yellow_to_green = metrics.get("yellow_to_green", 0)
+            wim.on_time_actions = metrics.get("on_time_followups", 0)
 
     db.commit()
     return compute_ward_impact(db, target_ward_id, user_id=metrics["user_id"], month=month_str)

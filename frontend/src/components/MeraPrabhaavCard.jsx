@@ -1,3 +1,4 @@
+import { IMPACT_BADGES } from "../lib/impact.js";
 import { useEffect, useMemo, useState } from "react";
 import { Award, CheckCircle2, Clock, Share2, Sparkles, TrendingUp } from "lucide-react";
 import { isFeatureEnabled } from "../lib/features.js";
@@ -5,16 +6,6 @@ import { useLang } from "../lib/i18n.js";
 import { computeLocalWorkerImpact, renderImpactPngBlob } from "../lib/impact.js";
 import { apiUrl, getAuthToken } from "../lib/syncClient.js";
 import { StatTile, TierBadge } from "../ui/Primitives.jsx";
-
-function readLocalVerification(wardId, month) {
-  try {
-    const raw = window.localStorage.getItem("nk_impact_verified");
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed?.[`${wardId}:${month}`] || null;
-  } catch {
-    return null;
-  }
-}
 
 export default function MeraPrabhaavCard({
   evaluatedChildren = [],
@@ -60,7 +51,6 @@ export default function MeraPrabhaavCard({
 
   if (!impactEnabled) return null;
 
-  const localVerify = readLocalVerification(wardId, localStats.month);
   const stats = serverImpact
     ? {
         ...localStats,
@@ -72,8 +62,8 @@ export default function MeraPrabhaavCard({
       }
     : localStats;
 
-  const verifiedAt = stats.verified_at || localVerify?.verified_at || null;
-  const praiseNote = stats.praise_note || localVerify?.praise_note || "";
+  const verifiedAt = stats.verified_at || null;
+  const praiseNote = stats.praise_note || "";
   const isVerified = Boolean(verifiedAt);
 
   async function handleShareCard() {
@@ -179,6 +169,13 @@ export default function MeraPrabhaavCard({
         />
       </div>
 
+      {stats.on_time_streak > 0 && <p className="muted">{tr(
+        `लगातार ${stats.on_time_streak} फॉलो-अप समय पर`,
+        `${stats.on_time_streak} consecutive on-time follow-ups`,
+      )}</p>}
+      {(stats.badges || []).map((badge) => IMPACT_BADGES[badge] && (
+        <span key={badge} className="tier-inline tier-inline-GREEN">{tr(...IMPACT_BADGES[badge])}</span>
+      ))}
       {praiseNote && (
         <div
           className="action-box"

@@ -116,6 +116,7 @@ export default function ActionDetail({
           child,
           household,
           outcome: "ACTION_DONE",
+          userId: session?.userId,
         });
         setGpsBadge(badgeText);
       }

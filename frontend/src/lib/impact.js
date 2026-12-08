@@ -2,6 +2,13 @@ import { THRESHOLDS } from "./thresholds.js";
 
 const TIER_SEVERITY = { GREEN: 0, YELLOW: 1, RED: 2 };
 
+export const IMPACT_BADGES = {
+  TIMELY_FOLLOWUP: ["समय पर फॉलो-अप", "Timely Follow-up"],
+  RECOVERY: ["पोषण सुधार मित्र", "Nutrition Recovery"],
+  MEASUREMENT_QUALITY: ["माप की गुणवत्ता", "Measurement Quality"],
+  HOME_VISIT_COVERAGE: ["पूरी गृह भेंट कवरेज", "Home Visit Coverage"],
+};
+
 function isoDate(val) {
   if (!val) return null;
   const s = String(val).trim().slice(0, 10);

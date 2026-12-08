@@ -1,3 +1,4 @@
+import { IMPACT_BADGES } from "../lib/impact.js";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -74,13 +75,8 @@ export default function SupervisorDashboard({
   const [readinessByWard, setReadinessByWard] = useState({});
   const [impactRows, setImpactRows] = useState({});
   const [praiseDrafts, setPraiseDrafts] = useState({});
-  const [verifiedImpactMap, setVerifiedImpactMap] = useState(() => {
-    try {
-      return JSON.parse(window.localStorage.getItem("nk_impact_verified") || "{}");
-    } catch {
-      return {};
-    }
-  });
+  const [praiseBusy, setPraiseBusy] = useState(false);
+  const [praiseError, setPraiseError] = useState({});
   const [copiedCdpo, setCopiedCdpo] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [serverClusters, setServerClusters] = useState({});
@@ -151,7 +147,7 @@ export default function SupervisorDashboard({
     if (!readinessEnabled || typeof navigator === "undefined" || !navigator.onLine) return;
     try {
       const token = await getAuthToken(session || { scope: "MUKHYA_SEVIKA" });
-      const res = await fetch(apiUrl("/api/v1/supervisor/readiness"), {
+      const res = await fetch(apiUrl(`/api/v1/supervisor/readiness?asof=${encodeURIComponent(asof)}`), {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
@@ -171,7 +167,7 @@ export default function SupervisorDashboard({
     if (!impactEnabled || typeof navigator === "undefined" || !navigator.onLine) return;
     try {
       const token = await getAuthToken(session || { scope: "MUKHYA_SEVIKA" });
-      const res = await fetch(apiUrl("/api/v1/supervisor/impact"), {
+      const res = await fetch(apiUrl(`/api/v1/supervisor/impact?month=${encodeURIComponent(asof.slice(0, 7))}`), {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
@@ -180,7 +176,12 @@ export default function SupervisorDashboard({
         for (const row of data?.items || data || []) {
           if (row.ward_id) byWard[row.ward_id] = row;
         }
-        setImpactRows(byWard);
+        setImpactRows((current) => Object.fromEntries(Object.entries(byWard).map(([wardId, incoming]) => {
+          const saved = current[wardId];
+          const savedAt = Date.parse(saved?.verified_at || "") || 0;
+          const incomingAt = Date.parse(incoming.verified_at || "") || 0;
+          return [wardId, saved?.month === incoming.month && savedAt > incomingAt ? saved : incoming];
+        })));
       }
     } catch {
       // Offline / fallback to local aggregate
@@ -198,7 +199,7 @@ export default function SupervisorDashboard({
       loadReadiness();
       loadSupervisorImpact();
     }
-  }, [supTab, dqAuditEnabled, thrViewEnabled, readinessEnabled, impactEnabled]);
+  }, [supTab, dqAuditEnabled, thrViewEnabled, readinessEnabled, impactEnabled, asof]);
 
   function handleUpdateClusterState(wardId, statusVal) {
     if (readOnly) return;
@@ -215,43 +216,52 @@ export default function SupervisorDashboard({
     }
   }
 
-  async function handleVerifyImpact(wardStat, localMetrics) {
-    if (readOnly) return;
-    const monthStr = localMetrics.month;
-    const praise =
-      (praiseDrafts[wardStat.wardId] || "").trim() ||
-      tr("नियमित गृह भेंट और फॉलो-अप के लिए शाबाश!", "Great work on regular home visits and follow-ups!");
-    const nowIso = new Date().toISOString();
-    const recordId = impactRows[wardStat.wardId]?.id || wardStat.aww?.user_id || wardStat.wardId;
-    if (typeof navigator !== "undefined" && navigator.onLine) {
-      try {
-        const token = await getAuthToken(session || { scope: "MUKHYA_SEVIKA" });
-        await fetch(apiUrl(`/api/v1/supervisor/impact/${recordId}/verify`), {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            month: monthStr,
-            praise_note: praise,
-            verified_at: nowIso,
-          }),
-        });
-      } catch {
-        // Persist local verification offline
-      }
-    }
-    const key = `${wardStat.wardId}:${monthStr}`;
-    const next = {
-      ...verifiedImpactMap,
-      [key]: { verified_at: nowIso, praise_note: praise },
-    };
-    setVerifiedImpactMap(next);
+  async function handleDraftPraise(wardId, month) {
+    if (readOnly || praiseBusy) return;
+    setPraiseBusy(true);
+    let draft = "बच्चों की देखभाल और नियमित फॉलो-अप के लिए आपके प्रयासों की सराहना है।";
     try {
-      window.localStorage.setItem("nk_impact_verified", JSON.stringify(next));
+      if (navigator.onLine) {
+        const token = await getAuthToken(session);
+        const response = await fetch(apiUrl(`/api/v1/supervisor/impact/${wardId}/draft-praise?month=${encodeURIComponent(month)}`), {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (response.ok) draft = (await response.json()).praise_hi || draft;
+      }
     } catch {
-      // Ignore storage errors
+      // Use the local Hindi template when the server is unavailable.
+    } finally {
+      setPraiseDrafts((current) => ({ ...current, [wardId]: draft }));
+      setPraiseBusy(false);
+    }
+  }
+
+  async function handleVerifyImpact(wardStat, localMetrics) {
+    if (readOnly || praiseBusy) return;
+    const wardId = wardStat.wardId;
+    const recordId = impactRows[wardId]?.id || wardId;
+    const praise = (praiseDrafts[wardId] || "").trim();
+    if (!praise) return;
+    setPraiseBusy(true);
+    setPraiseError((current) => ({ ...current, [wardId]: "" }));
+    try {
+      const token = await getAuthToken(session);
+      const response = await fetch(apiUrl(`/api/v1/supervisor/impact/${recordId}/verify`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ month: localMetrics.month, praise_note: praise }),
+      });
+      if (!response.ok) throw new Error("Praise could not be saved");
+      const saved = await response.json();
+      setImpactRows((current) => ({ ...current, [wardId]: saved }));
+    } catch {
+      setPraiseError((current) => ({ ...current, [wardId]: tr(
+        "शाबाशी भेजी नहीं जा सकी। दोबारा कोशिश करें।",
+        "Could not send praise. Please try again.",
+      ) }));
+    } finally {
+      setPraiseBusy(false);
     }
   }
 
@@ -869,6 +879,12 @@ export default function SupervisorDashboard({
                     <span>{tr(`गृह भेंट सत्यापन: ${effectiveVisitsSummary.verified_count}/${effectiveVisitsSummary.total_visits} (${effectiveVisitsSummary.verified_pct}%)`, `Home visits verified: ${effectiveVisitsSummary.verified_count}/${effectiveVisitsSummary.total_visits} (${effectiveVisitsSummary.verified_pct}%)`)}</span>
                     <span>{tr("बैंगनी: EWMA · टेराकोटा: UCL", "Plum: EWMA · Terracotta: UCL")}</span>
                   </div>
+                  {effectiveVisitsSummary.coaching_count > 0 && (
+                    <p className="muted">{tr(
+                      `${effectiveVisitsSummary.coaching_count} भेंटों में स्थान संकेत की समीक्षा सुझाई गई है।`,
+                      `Location check suggested for ${effectiveVisitsSummary.coaching_count} visits. Review with the worker.`,
+                    )}</p>
+                  )}
                 </>
               )}
 
@@ -1420,7 +1436,6 @@ export default function SupervisorDashboard({
                   const srvImp = impactRows[w.wardId];
                   const merged = srvImp ? { ...localImp, ...srvImp } : localImp;
                   const verifyEntry =
-                    verifiedImpactMap[`${w.wardId}:${merged.month}`] ||
                     (merged.verified_at ? { verified_at: merged.verified_at, praise_note: merged.praise_note } : null);
                   const ratioStr =
                     merged.actions_opened > 0
@@ -1442,6 +1457,16 @@ export default function SupervisorDashboard({
                           `Followed: ${merged.children_followed} · Improved (21d+): ${merged.improved} · Early: ${merged.flagged_early} · Actions: ${ratioStr}`,
                         )}
                       </p>
+                      {(merged.badges || []).map((badge) => IMPACT_BADGES[badge] && (
+                        <span key={badge} className="tier-inline tier-inline-GREEN">{tr(...IMPACT_BADGES[badge])}</span>
+                      ))}
+                      {merged.on_time_pct != null && (
+                        <p className="muted">{tr(
+                          `समय पर फॉलो-अप: ${merged.on_time_pct}%`,
+                          `On-time follow-ups: ${merged.on_time_pct}%`,
+                        )}</p>
+                      )}
+                      {praiseError[w.wardId] && <p role="alert">{praiseError[w.wardId]}</p>}
                       {verifyEntry?.praise_note ? (
                         <p className="muted" style={{ color: "#2F483B", fontSize: "12px" }}>
                           ★ {verifyEntry.praise_note}
@@ -1452,6 +1477,8 @@ export default function SupervisorDashboard({
                             type="text"
                             className="plain-input"
                             style={{ flex: 1, minWidth: "160px" }}
+                            maxLength={500}
+                            disabled={praiseBusy}
                             value={praiseDrafts[w.wardId] || ""}
                             onChange={(e) =>
                               setPraiseDrafts((prev) => ({ ...prev, [w.wardId]: e.target.value }))
@@ -1461,10 +1488,18 @@ export default function SupervisorDashboard({
                           <button
                             type="button"
                             className="secondary-btn"
-                            disabled={readOnly}
+                            disabled={readOnly || praiseBusy}
+                            onClick={() => handleDraftPraise(w.wardId, merged.month)}
+                          >
+                            {tr("शाबाशी का मसौदा", "Draft Hindi Praise")}
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary-btn"
+                            disabled={readOnly || praiseBusy || !praiseDrafts[w.wardId]?.trim()}
                             onClick={() => handleVerifyImpact(w, merged)}
                           >
-                            {tr("सत्यापित करें ✓", "Verify & Praise ✓")}
+                            {tr("शाबाशी भेजें", "Send Praise")}
                           </button>
                         </div>
                       )}

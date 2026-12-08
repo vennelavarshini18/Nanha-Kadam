@@ -323,6 +323,7 @@ class Visit(SyncMixin, Base):
     dist_bucket: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     accuracy_m: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     gps_status: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    gps_coaching: Mapped[Optional[str]] = mapped_column(String(24), nullable=True)
     outcome: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
 
 

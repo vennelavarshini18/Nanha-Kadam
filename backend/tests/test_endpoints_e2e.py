@@ -830,3 +830,64 @@ def test_whatif_and_content_endpoints(
     assert wi["delta"] >= 0.0
     assert wi["tier_unchanged"] is True
     assert wi["disclaimer_hi"] == "अनुमान · असली नतीजा बदल सकता है"
+
+
+def test_praise_draft_uses_aggregates_and_requires_supervisor_send(unit_client, monkeypatch):
+    from types import SimpleNamespace
+    from app.services import impact
+
+    client, _ = unit_client
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    supervisor = {"Authorization": f"Bearer {_login(client, 'usr_sup_01')}"}
+    prompts = []
+
+    def gateway(_task, prompt, _schema, validate):
+        prompts.append(prompt)
+        return SimpleNamespace(out=validate({"praise_hi": "नियमित फॉलो-अप के लिए शाबाश।"}))
+
+    monkeypatch.setattr(impact, "llm_json", gateway)
+    route = "/api/v1/supervisor/impact/ward_3/draft-praise?month=2026-10"
+    assert client.post(route, headers=worker).status_code == 403
+    draft = client.post(route, headers=supervisor)
+    assert draft.status_code == 200, draft.text
+    assert len(prompts) == 1
+    assert "ward_3" not in prompts[0] and "usr_aww" not in prompts[0] and "chd_" not in prompts[0]
+    assert "on_time_pct" in prompts[0] and "red_to_yellow" in prompts[0]
+
+    view = "/api/v1/impact/me?month=2026-10"
+    assert client.get(view, headers=worker).json()["praise_note"] is None
+    text = draft.json()["praise_hi"]
+    sent = client.post(
+        "/api/v1/supervisor/impact/ward_3/verify", headers=supervisor,
+        json={"month": "2026-10", "praise_note": text},
+    )
+    assert sent.status_code == 200, sent.text
+    assert client.get(view, headers=worker).json()["praise_note"] == text
+
+
+def test_practice_completion_reaches_supervisor_readiness(unit_client):
+    from app.services.readiness import PRACTICE_CASE_IDS
+
+    client, _ = unit_client
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    supervisor = {"Authorization": f"Bearer {_login(client, 'usr_sup_01')}"}
+    records = [
+        {
+            "table": "practice_case",
+            "client_uuid": str(uuid.uuid4()),
+            "updated_at": "2026-10-15T10:00:00Z",
+            "payload": {"case_id": case, "passed": True},
+        }
+        for case in [*PRACTICE_CASE_IDS, "unpublished"]
+    ]
+    pushed = client.post(
+        "/api/v1/sync/push", headers=worker,
+        json={"device_id": "practice-test", "records": records},
+    )
+    assert pushed.status_code == 200, pushed.text
+    assert pushed.json()["accepted"] == len(PRACTICE_CASE_IDS)
+    assert pushed.json()["conflicts"] == [records[-1]["client_uuid"]]
+    rows = client.get("/api/v1/supervisor/readiness", headers=supervisor).json()["awws"]
+    trained = next(row for row in rows if row["user_id"] == "usr_aww_3")
+    assert trained["abhyas_completed"] and trained["badge_on"]
+    assert trained["modules_completed"] >= len(PRACTICE_CASE_IDS)

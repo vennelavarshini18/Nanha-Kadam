@@ -214,14 +214,14 @@ export function planHomeVisitRoute({
   }
 
   const naiveMeters = pathDistanceMeters(startPin, withPins);
-  const reds = withPins.filter((x) => x.item.risk?.tier === "RED");
-  const rest = withPins.filter((x) => x.item.risk?.tier !== "RED");
-
-  const redOrdered = twoOptSegment(startPin, nearestOrder(startPin, reds));
-  const restOrigin = redOrdered.length > 0 ? redOrdered[redOrdered.length - 1].pin : startPin;
-  const restOrdered = twoOptSegment(restOrigin, nearestOrder(restOrigin, rest));
-
-  const orderedPins = [...redOrdered, ...restOrdered];
+  const orderedPins = [];
+  let origin = startPin;
+  for (const tier of ["RED", "YELLOW", "GREEN"]) {
+    const group = withPins.filter((row) => (row.item.risk?.tier || "GREEN") === tier);
+    const ordered = twoOptSegment(origin, nearestOrder(origin, group));
+    orderedPins.push(...ordered);
+    origin = ordered.at(-1)?.pin ?? origin;
+  }
   const optMeters = pathDistanceMeters(startPin, orderedPins);
   const savedPct = naiveMeters > 0 ? Math.max(0, Math.round(((naiveMeters - optMeters) / naiveMeters) * 100)) : 0;
 
@@ -241,7 +241,8 @@ export function planHomeVisitRoute({
       item: entry.item,
       approxKmFromPrev: null,
     })),
-  ];
+  ].sort((a, b) => (TIER_ORDER[a.item.risk?.tier] ?? 2) - (TIER_ORDER[b.item.risk?.tier] ?? 2))
+    .map((stop, index) => ({ ...stop, order: index + 1 }));
 
   const totalDistanceKm = Number((optMeters / 1000).toFixed(2));
   const estWalkMinutes = totalDistanceKm > 0 ? Math.max(1, Math.round((totalDistanceKm / walkSpeedKmh) * 60)) : 0;

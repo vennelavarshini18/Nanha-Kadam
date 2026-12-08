@@ -159,6 +159,7 @@ class TrainingModuleItem(BaseModel):
 
 
 class AwwReadinessItem(BaseModel):
+    recommended_cases: list[str] = Field(default_factory=list)
     user_id: str
     name: str
     name_hi: Optional[str] = None
@@ -174,6 +175,7 @@ class AwwReadinessItem(BaseModel):
 
 
 class WorkerReadinessMeResponse(BaseModel):
+    recommended_cases: list[str] = Field(default_factory=list)
     user_id: str
     ward_id: Optional[str] = None
     readiness_status: str
@@ -191,6 +193,7 @@ class SupervisorReadinessResponse(BaseModel):
 
 
 class SupervisorVisitWardItem(BaseModel):
+    coaching_count: int = 0
     ward_id: str
     ward_no: Optional[int] = None
     ward_name: Optional[str] = None
@@ -203,6 +206,7 @@ class SupervisorVisitWardItem(BaseModel):
 
 
 class SupervisorVisitsSummaryResponse(BaseModel):
+    coaching_count: int = 0
     total_visits: int
     verified_count: int
     near_count: int
@@ -249,6 +253,12 @@ class WorkerImpactRead(BaseModel):
     children_followed: int = 0
     flagged_early: int = 0
     improved: int = 0
+    yellow_to_green: int = 0
+    red_to_yellow: int = 0
+    on_time_pct: Optional[int] = None
+    on_time_streak: int = 0
+    verified_visits_month: int = 0
+    badges: list[str] = Field(default_factory=list)
     actions_closed: int = 0
     actions_opened: int = 0
     referrals_completed: int = 0

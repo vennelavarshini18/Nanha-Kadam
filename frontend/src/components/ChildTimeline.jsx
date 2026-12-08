@@ -87,7 +87,7 @@ export default function ChildTimeline({
     if (readOnly) return;
     setLoggingVisit(true);
     try {
-      const { badgeText } = await recordSoftHomeVisit({ child, household });
+      const { badgeText } = await recordSoftHomeVisit({ child, household, userId: session?.userId });
       setVisitBadge(badgeText);
       if (onRefresh) await onRefresh();
     } finally {
