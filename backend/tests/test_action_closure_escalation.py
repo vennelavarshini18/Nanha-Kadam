@@ -146,9 +146,9 @@ def test_sync_measurements_score_once_and_audit_idempotently(db_client, monkeypa
     original = router.evaluate_child_risk
     evaluations = []
 
-    def count_evaluation(db, child_id, asof, persist):
+    def count_evaluation(db, child_id, asof, persist, **kwargs):
         evaluations.append((child_id, asof))
-        return original(db, child_id, asof, persist=persist)
+        return original(db, child_id, asof, persist=persist, **kwargs)
 
     monkeypatch.setattr(router, "evaluate_child_risk", count_evaluation)
     records = [
@@ -179,6 +179,66 @@ def test_sync_measurements_score_once_and_audit_idempotently(db_client, monkeypa
         audits = db.query(MeasurementAudit).all()
         assert {audit.meas_id for audit in audits} == {"meas_outbox_10", "meas_outbox_11"}
         assert all(audit.entry_method == "VOICE" for audit in audits)
+
+
+@pytest.mark.parametrize("status", ["OPEN", "DONE"])
+def test_sync_preserves_red_followup_until_a_lower_tier_is_confirmed(db_client, monkeypatch, status):
+    client, sessions = db_client
+    headers = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    monkeypatch.setenv("FEATURE_VACCINES", "false")
+    uid = str(uuid.uuid4())
+    day = date(2026, 10, 15)
+    with sessions() as db:
+        db.add(Action(
+            action_id="act_red_repeat", child_id="chd_test_1", tier="RED", status=status,
+            created=datetime(2026, 10, 15, 7, tzinfo=timezone.utc), trigger="SAM_MUAC",
+            action_code="ACT_6_24M_RED_SAM_MUAC", due=day, client_uuid=uid,
+        ))
+        db.commit()
+
+    def reading(meas_id, hour, weight, muac):
+        timestamp = f"2026-10-15T{hour}:00:00Z"
+        return {
+            "table": "measurements", "client_uuid": str(uuid.uuid4()), "updated_at": timestamp,
+            "payload": {
+                "meas_id": meas_id, "child_id": "chd_test_1", "ward_id": "ward_3",
+                "date": day.isoformat(), "measured_at": timestamp, "age_days": 426,
+                "weight_kg": weight, "len_ht_cm": 76.0, "muac_cm": muac, "meas_type": "LENGTH",
+            },
+        }
+
+    red = reading("meas_repeat_still_red", "08", 7.8, 11.0)
+    legacy_closure = {
+        "table": "actions", "client_uuid": uid, "updated_at": red["updated_at"], "version": 2,
+        "payload": {
+            "action_id": "act_red_repeat", "child_id": "chd_test_1", "status": "RE_MEASURED",
+            "resolved_at": red["updated_at"],
+        },
+    }
+    result = client.post("/api/v1/sync/push", headers=headers, json={
+        "device_id": "test", "records": [legacy_closure, red],
+    })
+    assert result.status_code == 200
+    assert result.json()["accepted"] == 2
+    assert result.json()["conflicts"] == []
+    with sessions() as db:
+        action = db.get(Action, "act_red_repeat")
+        assert db.get(Risk, ("chd_test_1", day)).tier == "RED"
+        assert action.status == status
+        assert action.resolved_at is None
+        assert action.version > legacy_closure["version"]
+
+    improved = reading("meas_repeat_improved", "09", 9.8, 13.5)
+    result = client.post("/api/v1/sync/push", headers=headers, json={
+        "device_id": "test", "records": [improved],
+    })
+    assert result.status_code == 200
+    assert result.json()["accepted"] == 1
+    with sessions() as db:
+        action = db.get(Action, "act_red_repeat")
+        assert db.get(Risk, ("chd_test_1", day)).tier == "GREEN"
+        assert action.status == "RE_MEASURED"
+        assert action.resolved_at is not None
 
 
 def test_remeasurement_auto_closes_action_and_increments_yellow_to_green(db_client, monkeypatch) -> None:

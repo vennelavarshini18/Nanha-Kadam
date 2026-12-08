@@ -222,6 +222,15 @@ def sync_push(
     risk_dates: dict[str, date] = {}
     audited_measurements: set[str] = set()
     measurement_write_times: dict[str, datetime] = {}
+    new_measurement_ids: dict[str, set[str]] = {}
+    # Older clients paired each measurement with optimistic action closures at the same timestamp.
+    measurement_attempts = {
+        (record.payload["child_id"], _to_utc(record.updated_at))
+        for record in payload.records
+        if record.table == "measurements"
+        and record.deleted_at is None
+        and isinstance(record.payload.get("child_id"), str)
+    }
 
     for rec in payload.records:
         if rec.table == "followup_events":
@@ -353,6 +362,20 @@ def sync_push(
         if existing is not None and getattr(existing, "child_id", child_id) != child_id:
             conflicts.append(rec.client_uuid)
             continue
+        if (
+            rec.table == "actions"
+            and data.get("status") == ActionStatus.RE_MEASURED.value
+            and (child_id, incoming_ts) in measurement_attempts
+        ):
+            if existing is not None and existing.client_uuid == rec.client_uuid and rec.deleted_at is None:
+                # Republish the server state so it replaces the older client's optimistic copy.
+                if existing.version <= rec.version:
+                    existing.version = rec.version + 1
+                    existing.updated_at = datetime.now(timezone.utc)
+                accepted += 1
+            else:
+                conflicts.append(rec.client_uuid)
+            continue
         if existing is not None:
             existing_ts = _to_utc(existing.updated_at)
             if rec.client_uuid == existing.client_uuid and rec.version == existing.version and incoming_ts == existing_ts:
@@ -458,6 +481,8 @@ def sync_push(
         row.deleted_at = _to_utc(rec.deleted_at) if rec.deleted_at else None
         if rec.table == "measurements" and rec.deleted_at is None:
             measurement_write_times[row.meas_id] = incoming_ts
+            if existing is None:
+                new_measurement_ids.setdefault(row.child_id, set()).add(row.meas_id)
         accepted += 1
         # Later records in the same batch may update this row or refer to its child.
         db.flush()
@@ -471,7 +496,9 @@ def sync_push(
 
     # A successful batch makes both the raw writes and their derived results visible.
     for child_id, asof in risk_dates.items():
-        evaluate_child_risk(db, child_id, asof, persist=True)
+        evaluate_child_risk(
+            db, child_id, asof, persist=True, remeasurement_ids=new_measurement_ids.get(child_id, ()),
+        )
         for row in db.dirty:
             if isinstance(row, Measurement) and row.meas_id in measurement_write_times:
                 # Updating the derived tier must not change the accepted mutation's LWW identity.
@@ -959,7 +986,7 @@ def create_measurement(
             accepted=True,
         )
     )
-    evaluate_child_risk(db, child.child_id, payload.date, persist=True)
+    evaluate_child_risk(db, child.child_id, payload.date, persist=True, remeasurement_ids=(meas.meas_id,))
     db.commit()
     db.refresh(meas)
 
