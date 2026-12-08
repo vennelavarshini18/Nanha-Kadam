@@ -158,9 +158,22 @@ db.version(9).stores({
   followup_events: `event_id, ward_id, case_id, ${SYNC_INDEXES}`,
 });
 
-// Install the practice store on devices that already ran the remote version 9.
 db.version(10).stores({
   practice_completion: "[user_id+case_id], user_id",
+  visit_followup_events: `event_id, followup_id, child_id, ward_id, actor_id, ${SYNC_INDEXES}`,
+});
+
+// Either side of the merge may already have installed version 10.
+db.version(11).stores({
+  practice_completion: "[user_id+case_id], user_id",
+  visit_followup_events: `event_id, followup_id, child_id, ward_id, actor_id, ${SYNC_INDEXES}`,
+}).upgrade(async (tx) => {
+  const previous = tx.table("followup_events");
+  const events = await previous.filter((row) => Boolean(row.followup_id && row.stage)).toArray();
+  await tx.table("visit_followup_events").bulkPut(events);
+  await previous.bulkDelete(events.map((row) => row.event_id));
+  await tx.table("sync_queue").filter((row) => row.table === "followup_events" && Boolean(row.payload?.stage))
+    .modify({ table: "visit_followup_events" });
 });
 
 /**

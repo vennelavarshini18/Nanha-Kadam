@@ -803,6 +803,16 @@ select:focus-visible {
   padding-right: 64px;
 }
 
+.measurement-reading[type="number"] {
+  appearance: textfield;
+}
+
+.measurement-reading::-webkit-inner-spin-button,
+.measurement-reading::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 /* Collapsible neutral guide */
 .coach-toggle {
   width: 100%;

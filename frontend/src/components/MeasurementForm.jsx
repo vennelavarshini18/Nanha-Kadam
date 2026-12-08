@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, CheckCircle2, ChevronDown, ChevronUp, HelpCircle, Mic, WifiOff } from "lucide-react";
 import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { isFeatureEnabled } from "../lib/features.js";
@@ -6,10 +6,14 @@ import { useLang } from "../lib/i18n.js";
 import {
   ageDaysFromDob,
   ageMonthsFromDob,
+  computeWhoWeightAtZ,
+  computeWhoWfhZ,
   estimateApproxWfhZ,
   evaluateChildRisk,
   validateMeasurementPlausibility,
 } from "../lib/riskEngine.js";
+import { assessGrowthReading } from "../lib/kalmanGrowth.js";
+import { indiaDate } from "../lib/calendarDate.js";
 import { extractVoiceFields } from "../lib/syncClient.js";
 import VoiceConfirmModal from "./VoiceConfirmModal.jsx";
 
@@ -28,20 +32,32 @@ function formatShortDate(iso, lang) {
   }
 }
 
+function readingComparison(value, previous, unit, lang) {
+  const current = `${value.toFixed(1)} ${unit}`;
+  if (!Number.isFinite(previous)) return current;
+  const change = new Intl.NumberFormat(lang === "en" ? "en-IN" : "hi-IN", {
+    signDisplay: "exceptZero", minimumFractionDigits: 1, maximumFractionDigits: 1,
+  }).format(value - previous);
+  return lang === "en"
+    ? `${current} (${change} ${unit} from ${previous.toFixed(1)} ${unit})`
+    : `${current} (${previous.toFixed(1)} ${unit} से बदलाव ${change} ${unit})`;
+}
+
 export default function MeasurementForm({
   child,
   prevMeas,
+  measurements = [],
   isOnline = navigator.onLine,
   session = null,
-  asof = "2026-10-15",
   readOnly = false,
   onSaved,
   onCancel,
   backLabel = null,
 }) {
   const { lang, tr, pickName } = useLang();
+  const asof = indiaDate();
   const ageMonths = ageMonthsFromDob(child.dob, asof);
-  const isUnder24m = ageMonths < 24;
+  const isUnder24m = ageDaysFromDob(child.dob, asof) < 731;
   const muacEligible = ageMonths >= 6;
 
   const [weightKg, setWeightKg] = useState("");
@@ -57,10 +73,56 @@ export default function MeasurementForm({
   const [extracting, setExtracting] = useState(false);
   const [voiceDraft, setVoiceDraft] = useState(null);
   const [entryMethod, setEntryMethod] = useState("TYPED");
-  const [guardianWarnings, setGuardianWarnings] = useState([]);
-  const [errors, setErrors] = useState([]);
+  const [readingFeedback, setReadingFeedback] = useState(null);
+  const [firstReading, setFirstReading] = useState(null);
+  const [recheck, setRecheck] = useState(null);
+  const [formErrors, setErrors] = useState([]);
+  const [audioUnavailable, setAudioUnavailable] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const warningSpeech = useRef(null);
+  const guardianWarnings = readingFeedback?.[lang].warnings ?? [];
+  const errors = [...formErrors, ...(readingFeedback?.[lang].errors ?? [])];
+
+  useEffect(() => {
+    setAudioUnavailable(false);
+    return () => {
+      if (warningSpeech.current) {
+        warningSpeech.current = null;
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, [lang]);
+
+  function speakWarnings(warnings) {
+    if (!("speechSynthesis" in window) || !warnings.length) return;
+    const synth = window.speechSynthesis;
+    const locale = lang === "en" ? "en-IN" : "hi-IN";
+    const voices = synth.getVoices();
+    const voice = voices.find((candidate) => candidate.lang.toLowerCase() === locale.toLowerCase())
+      || voices.find((candidate) => candidate.lang.toLowerCase().split("-")[0] === lang);
+    warningSpeech.current = null;
+    synth.cancel();
+    if (!voice && voices.length && lang === "hi") {
+      setAudioUnavailable(true);
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance(warnings.join(" "));
+    utterance.lang = locale;
+    utterance.rate = 0.95;
+    if (voice) utterance.voice = voice;
+    warningSpeech.current = utterance;
+    utterance.onend = () => {
+      if (warningSpeech.current === utterance) warningSpeech.current = null;
+    };
+    utterance.onerror = () => {
+      if (warningSpeech.current !== utterance) return;
+      warningSpeech.current = null;
+      setAudioUnavailable(true);
+    };
+    setAudioUnavailable(false);
+    synth.speak(utterance);
+  }
 
   async function processTranscript(transcript, method = "VOICE") {
     if (!transcript.trim()) return;
@@ -137,11 +199,11 @@ export default function MeasurementForm({
         muacEligible && muacCm !== "" ? Number(Number(muacCm).toFixed(1)) : null;
 
       const nowIso = new Date().toISOString();
-      const today = asof || nowIso.slice(0, 10);
+      const today = indiaDate(new Date(nowIso));
       const measId = createId(ID_PREFIXES.measurements);
       const meta = buildSyncMeta({ updated_at: nowIso });
       const ageDays = ageDaysFromDob(child.dob, today);
-      const measType = isUnder24m ? "LENGTH" : "HEIGHT";
+      const measType = ageDays < 731 ? "LENGTH" : "HEIGHT";
       const zWfh = estimateApproxWfhZ(wt, ht, prevMeas, {
         sex: child.sex || "M",
         ageDays,
@@ -190,7 +252,10 @@ export default function MeasurementForm({
         entry_method: entryMethod,
         device_id: "pwa_local",
         edited_from: prevMeas ? JSON.stringify({ weight_kg: prevMeas.weight_kg, len_ht_cm: prevMeas.len_ht_cm }) : null,
-        guardian_msg: guardianWarnings.length > 0 ? guardianWarnings.join(" | ") : null,
+        guardian_msg: [
+          ...guardianWarnings,
+          firstReading && `First reading: ${firstReading.weight} kg / ${firstReading.height} cm. Saved: ${wt} kg / ${ht} cm.`,
+        ].filter(Boolean).join(" | ") || null,
         accepted: guardianAccepted,
         ...meta,
       };
@@ -232,6 +297,7 @@ export default function MeasurementForm({
 
   function handleSubmit(e) {
     e.preventDefault();
+    if (recheck || saving || readOnly) return;
     const parsed = {
       weight_kg: Number(weightKg),
       len_ht_cm: Number(lenHtCm),
@@ -239,19 +305,48 @@ export default function MeasurementForm({
       muac_band: muacEligible && muacBandEnabled ? muacBand : null,
     };
 
-    const check = validateMeasurementPlausibility(parsed, prevMeas, ageMonths, lang);
-    setErrors(check.errors);
-    if (check.errors.length > 0) return;
+    const hi = validateMeasurementPlausibility(parsed, prevMeas, ageMonths, "hi");
+    const en = validateMeasurementPlausibility(parsed, prevMeas, ageMonths, "en");
+    const signature = JSON.stringify(parsed);
+    setErrors([]);
+    if (hi.errors.length) {
+      setReadingFeedback({ signature, hi, en });
+      return;
+    }
 
-    if (check.warnings.length > 0 && guardianWarnings.length === 0) {
-      setGuardianWarnings(check.warnings);
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(check.warnings[0]);
-        utter.lang = lang === "en" ? "en-IN" : "hi-IN";
-        utter.rate = 0.95;
-        window.speechSynthesis.speak(utter);
+    const reference = {
+      sex: child.sex, ageDays: ageDaysFromDob(child.dob, asof),
+      lenHtCm: parsed.len_ht_cm, measType: isUnder24m ? "LENGTH" : "HEIGHT",
+    };
+    const z = computeWhoWfhZ({ ...reference, weightKg: parsed.weight_kg });
+    const trend = assessGrowthReading(measurements, asof, z);
+    if (trend?.needsRecheck) {
+      const low = computeWhoWeightAtZ(trend.expected - trend.recheckDelta, reference);
+      const high = computeWhoWeightAtZ(trend.expected + trend.recheckDelta, reference);
+      const previousLength = prevMeas?.meas_type === reference.measType ? prevMeas.len_ht_cm : null;
+      for (const [language, feedback] of [["hi", hi], ["en", en]]) {
+        const english = language === "en";
+        const heightLabel = isUnder24m ? (english ? "Length" : "लंबाई") : (english ? "Height" : "ऊँचाई");
+        const weight = readingComparison(parsed.weight_kg, prevMeas?.weight_kg, english ? "kg" : "किलोग्राम", language);
+        const length = readingComparison(parsed.len_ht_cm, previousLength, english ? "cm" : "सेंटीमीटर", language);
+        let forecast;
+        if (low != null && high != null) {
+          forecast = english
+            ? `At the entered ${heightLabel.toLowerCase()}, the model expected roughly ${low.toFixed(1)}–${high.toFixed(1)} kg.`
+            : `इस ${heightLabel} पर मॉडल का अनुमानित वजन लगभग ${low.toFixed(1)} से ${high.toFixed(1)} किलोग्राम है।`;
+        } else {
+          forecast = english
+            ? `The weight-for-${heightLabel.toLowerCase()} z-score is ${z.toFixed(2)}. The model expected ${trend.expected.toFixed(2)}.`
+            : `मापा गया वृद्धि स्कोर ${z.toFixed(2)} है। मॉडल का अनुमान ${trend.expected.toFixed(2)} था।`;
+        }
+        feedback.warnings.unshift(english
+          ? `Weight ${weight}. ${heightLabel} ${length}. ${forecast} Recheck both readings.`
+          : `वजन ${weight}। ${heightLabel} ${length}। ${forecast} दोनों माप दोबारा जाँचें।`);
       }
+    }
+    if (hi.warnings.length && (readingFeedback?.signature !== signature || !guardianWarnings.length)) {
+      setReadingFeedback({ signature, hi, en });
+      speakWarnings(lang === "en" ? en.warnings : hi.warnings);
       return;
     }
 
@@ -291,6 +386,7 @@ export default function MeasurementForm({
         <span className="info-pill">
           {pickName(child)} ({ageMonths} {tr("माह", "mo")})
         </span>
+        <span className="info-pill">{tr("माप की तारीख", "Measurement date")} · {asof}</span>
       </div>
 
       <h1 id="measure-form-title" className="page-title">
@@ -399,12 +495,13 @@ export default function MeasurementForm({
         )}
       </div>
 
-      <form id="measurement-form" onSubmit={handleSubmit} className="card stack">
+      <form id="measurement-form" onSubmit={handleSubmit} className="card stack" noValidate>
         <label className="field">
           <span>{tr("वजन *", "Weight *")}</span>
           <div className="input-wrap">
             <input
               type="number"
+              className="appearance-none measurement-reading"
               inputMode="decimal"
               step="0.1"
               min="1.0"
@@ -413,7 +510,7 @@ export default function MeasurementForm({
               value={weightKg}
               onChange={(e) => {
                 setWeightKg(e.target.value);
-                setGuardianWarnings([]);
+                setReadingFeedback(null);
               }}
             />
             <span className="input-unit">{tr("किग्रा", "kg")}</span>
@@ -435,6 +532,7 @@ export default function MeasurementForm({
           <div className="input-wrap">
             <input
               type="number"
+              className="appearance-none measurement-reading"
               inputMode="decimal"
               step="0.1"
               min="40.0"
@@ -443,7 +541,7 @@ export default function MeasurementForm({
               value={lenHtCm}
               onChange={(e) => {
                 setLenHtCm(e.target.value);
-                setGuardianWarnings([]);
+                setReadingFeedback(null);
               }}
             />
             <span className="input-unit">{tr("सेमी", "cm")}</span>
@@ -470,7 +568,7 @@ export default function MeasurementForm({
                   value={muacCm}
                   onChange={(e) => {
                     setMuacCm(e.target.value);
-                    setGuardianWarnings([]);
+                    setReadingFeedback(null);
                   }}
                 />
                 <span className="input-unit">{tr("सेमी", "cm")}</span>
@@ -502,7 +600,7 @@ export default function MeasurementForm({
                         aria-pressed={selected}
                         onClick={() => {
                           setMuacBand(selected ? null : b.code);
-                          setGuardianWarnings([]);
+                          setReadingFeedback(null);
                         }}
                         style={{
                           flex: 1,
@@ -548,12 +646,51 @@ export default function MeasurementForm({
             {guardianWarnings.map((w, i) => (
               <p key={i} style={{ margin: "4px 0 0" }}>{w}</p>
             ))}
+            {"speechSynthesis" in window && (
+              <button type="button" className="text-link-btn" onClick={() => speakWarnings(guardianWarnings)}>
+                {tr("चेतावनी सुनें", "Listen to warning")}
+              </button>
+            )}
+            {audioUnavailable && <p role="status" className="muted">{tr(
+              "इस ब्राउज़र में हिंदी आवाज़ उपलब्ध नहीं है। चेतावनी ऊपर पढ़ें।",
+              "Speech playback is unavailable. Read the warning above.",
+            )}</p>}
             <p className="muted" style={{ marginTop: "4px" }}>
               {tr(
                 "यदि माप सही है तो नीचे से दोबारा सहेजें।",
                 "If the measurement is accurate, tap Save again below.",
               )}
             </p>
+          </div>
+        )}
+        {!recheck && (errors.length > 0 || guardianWarnings.length > 0) && canSubmit && (
+          <button type="button" className="secondary-btn" onClick={() => {
+            setFirstReading({ weight: weightKg, height: lenHtCm });
+            setRecheck({ weight: "", height: "" });
+          }}>{tr("दूसरा माप लें", "Take a second reading")}</button>
+        )}
+        {recheck && (
+          <div className="stack action-box">
+            <p>{tr("पहला माप", "First reading")} · {firstReading.weight} kg / {firstReading.height} cm</p>
+            <label className="field">{tr("दोबारा वजन (किग्रा)", "Second weight (kg)")}
+              <input type="number" className="appearance-none measurement-reading" min="1" max="35" step="0.1" value={recheck.weight}
+                onChange={(e) => setRecheck({ ...recheck, weight: e.target.value })} />
+            </label>
+            <label className="field">{tr("दोबारा लंबाई या ऊँचाई (सेमी)", "Second length or height (cm)")}
+              <input type="number" className="appearance-none measurement-reading" min="40" max="130" step="0.1" value={recheck.height}
+                onChange={(e) => setRecheck({ ...recheck, height: e.target.value })} />
+            </label>
+            <button type="button" className="secondary-btn" disabled={!recheck.weight || !recheck.height} onClick={() => {
+              setWeightKg(recheck.weight);
+              setLenHtCm(recheck.height);
+              setRecheck(null);
+              setReadingFeedback(null);
+            }}>{tr("दूसरा माप चुनें", "Use second reading")}</button>
+            <button type="button" className="text-link-btn" onClick={() => {
+              setWeightKg(firstReading.weight);
+              setLenHtCm(firstReading.height);
+              setRecheck(null);
+            }}>{tr("पहला माप रखें", "Keep first reading")}</button>
           </div>
         )}
       </form>
@@ -570,7 +707,7 @@ export default function MeasurementForm({
             if (confirmed.muacCm !== "" && muacEligible) setMuacCm(confirmed.muacCm);
             setOedema(confirmed.oedema);
             setEntryMethod(voiceDraft.method);
-            setGuardianWarnings([]);
+            setReadingFeedback(null);
             setVoiceDraft(null);
           }}
         />
@@ -581,7 +718,7 @@ export default function MeasurementForm({
           type="submit"
           form="measurement-form"
           className="primary-btn"
-          disabled={!canSubmit}
+          disabled={!canSubmit || Boolean(recheck)}
           style={!canSubmit ? { opacity: 0.55, cursor: "not-allowed" } : undefined}
         >
           {saving

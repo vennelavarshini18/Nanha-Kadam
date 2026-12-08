@@ -4,6 +4,7 @@ import { buildSyncMeta, createId, db, ID_PREFIXES } from "../db/dexie.js";
 import { useLang } from "../lib/i18n.js";
 import { fetchAudioManifest, selectSunaiyeScript } from "../lib/sunaiye.js";
 import { resolveUserId } from "../lib/syncClient.js";
+import TeachBack from "./TeachBack.jsx";
 
 export default function SunaiyePlayer({
   child,
@@ -291,6 +292,10 @@ export default function SunaiyePlayer({
             {tr("स्रोत:", "Source:")} {script.source_citation || script.source}
           </p>
         </div>
+      )}
+
+      {!readOnly && session?.scope === "AWW" && (
+        <TeachBack key={`${child.child_id}:${script.script_id}`} script={script} session={session} />
       )}
 
       {!loggedPlay && !readOnly && (

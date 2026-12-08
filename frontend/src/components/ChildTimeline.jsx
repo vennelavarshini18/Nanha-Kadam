@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { NextVisit } from "./FieldFollowups.jsx";
 import { AlertCircle, AlertTriangle, ArrowLeft, CheckCircle2, FileText, MapPin, SlidersHorizontal } from "lucide-react";
 import { isFeatureEnabled } from "../lib/features.js";
 import { GPS_BADGE_HI, recordSoftHomeVisit, updateHouseholdPin } from "../lib/geoHelper.js";
@@ -41,6 +42,7 @@ export default function ChildTimeline({
   immunisation,
   ashaNotes,
   visits = [],
+  actions = [],
   session = null,
   asof = "2026-10-15",
   readOnly = false,
@@ -247,6 +249,9 @@ export default function ChildTimeline({
             )}
           </div>
         </div>
+        {risk.ageMode === "HOME_VISIT" && session?.scope === "AWW" && !readOnly && (
+          <NextVisit key={child.child_id} {...{ child, visits, measurements, actions, session, onRefresh }} />
+        )}
         {risk.ageMode === "HOME_VISIT" && (
           <div className="row-between" style={{ marginTop: "4px", gap: "8px", flexWrap: "wrap" }}>
             <button

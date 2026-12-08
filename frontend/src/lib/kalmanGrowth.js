@@ -87,6 +87,7 @@ export function kalmanTrajectory(datesDays, zObs, opts = {}) {
   return {
     z_filtered: z,
     z_std: zStd,
+    z_velocity_cov: p01,
     velocity_per_day: v,
     velocity_std: vStd,
     flatline_prob: Number(Math.max(0, Math.min(1, flatlineProb)).toFixed(4)),
@@ -113,6 +114,25 @@ function parseCleanZPoints(measurements = [], asof = "2026-10-15", lookbackDays 
     })
     .filter((p) => Number.isFinite(p.ms) && p.daysFromAsof <= 0 && -p.daysFromAsof <= lookbackDays)
     .sort((a, b) => a.ms - b.ms);
+}
+
+/** Compare a proposed reading to the forecast before updating the filter. */
+export function assessGrowthReading(measurements, asof, observedZ) {
+  if (!Number.isFinite(observedZ)) return null;
+  const points = parseCleanZPoints(measurements, asof).filter((point) => point.daysFromAsof < 0);
+  const distinct = Array.from(new Map(points.map((point) => [point.ms, point])).values());
+  if (distinct.length < 3) return null;
+  const last = distinct.at(-1);
+  const days = -last.daysFromAsof;
+  const state = kalmanTrajectory(distinct.map((p) => p.daysFromAsof), distinct.map((p) => p.z));
+  const expected = state.z_filtered + days * state.velocity_per_day;
+  const variance = state.z_std ** 2 + 2 * days * state.z_velocity_cov
+    + days ** 2 * state.velocity_std ** 2 + days * getThreshold("kalman", "proc_var_z", 1e-4)
+    + getThreshold("kalman", "obs_var", 0.04);
+  const predictionStd = Math.sqrt(variance);
+  const recheckDelta = 3 * predictionStd;
+  const innovation = (observedZ - expected) / predictionStd;
+  return { expected, observedZ, innovation, recheckDelta, needsRecheck: Math.abs(innovation) >= 3 };
 }
 
 /**
