@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useLang } from "../lib/i18n.js";
 import { FootprintLogo } from "./BrandIllustrations.jsx";
+import "./LandingPage.css";
 
 const STANDARDS = [
   "WHO Child Growth Standards",
@@ -75,16 +76,23 @@ export default function LandingPage({ loading, onOpenCredentialLogin }) {
     return () => observer.disconnect();
   }, []);
 
-  const handleVideoLoaded = (e) => {
-    e.currentTarget.playbackRate = 0.55;
-  };
-
-  const handleVideoTimeUpdate = (e) => {
-    const vid = e.currentTarget;
-    if (vid.duration > 5.2 && vid.currentTime >= 5.0) {
-      vid.currentTime = 0;
-    }
-  };
+  useEffect(() => {
+    const video = heroVideoRef.current;
+    if (!video) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const syncPlayback = () => {
+      if (motion.matches) {
+        video.pause();
+      } else {
+        video.play().catch(() => {
+          // The matching still image remains visible if autoplay is unavailable.
+        });
+      }
+    };
+    syncPlayback();
+    motion.addEventListener("change", syncPlayback);
+    return () => motion.removeEventListener("change", syncPlayback);
+  }, []);
 
   return (
     <div id="top" className="min-h-screen w-full overflow-x-hidden bg-[#FDF8F3] text-[#2B2129]">
@@ -128,11 +136,10 @@ export default function LandingPage({ loading, onOpenCredentialLogin }) {
       {/* Hero Section — Seamless Corner-Merged Looping Video */}
       <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-6" aria-labelledby="nk-hero-heading">
         <div
-          className="rounded-3xl overflow-hidden shadow-xl grid grid-cols-1 lg:grid-cols-12"
-          style={{ background: "linear-gradient(135deg, #5E3A73 0%, #7C5295 100%)" }}
+          className="nk-landing-hero rounded-3xl grid grid-cols-1 lg:grid-cols-12"
         >
           {/* Left Copy Column */}
-          <div className="lg:col-span-6 p-7 sm:p-10 lg:p-12 flex flex-col justify-center gap-5 text-white relative z-10">
+          <div className="lg:col-span-7 p-7 sm:p-10 lg:p-12 flex flex-col justify-center gap-5 text-white relative z-10">
             <span className="inline-flex items-center gap-2 self-start px-3.5 py-1.5 rounded-full bg-white/15 border border-white/25 text-xs font-bold tracking-wide text-[#F3E8FA]">
               <span className="w-2 h-2 rounded-full bg-[#D98A7C]" aria-hidden="true" />
               {tr("मिशन पोषण 2.0 • ICDS साथी", "Mission Poshan 2.0 • ICDS Companion")}
@@ -165,47 +172,22 @@ export default function LandingPage({ loading, onOpenCredentialLogin }) {
             </div>
           </div>
 
-          {/* Right Video Stage */}
-          <div className="lg:col-span-6 relative overflow-hidden min-h-[340px] lg:min-h-[420px] lg:rounded-tl-[44px]">
+          <div className="nk-landing-video">
             <video
               ref={heroVideoRef}
-              src="/videos/hero-meal.mp4"
-              poster="/illustrations/aww-login.png"
-              autoPlay
+              poster="/videos/hero-meal-poster.jpg"
               loop
               muted
               playsInline
-              preload="metadata"
-              onLoadedMetadata={handleVideoLoaded}
-              onTimeUpdate={handleVideoTimeUpdate}
-              className="absolute inset-0 w-full h-full object-cover object-center"
+              preload="none"
+              onLoadedMetadata={(event) => {
+                event.currentTarget.playbackRate = 0.55;
+              }}
               aria-label={tr("आंगनवाड़ी पोषण भोजन एनीमेशन", "Anganwadi nutrition meal animation")}
-            />
-            {/* Multi-stop feathering into the Berry Plum hero */}
-            <div
-              className="hidden lg:block absolute inset-0 pointer-events-none"
-              style={{
-                background:
-                  "linear-gradient(to right, #5E3A73 0%, rgba(94,58,115,0.65) 16%, rgba(124,82,149,0.22) 30%, transparent 46%)",
-              }}
-              aria-hidden="true"
-            />
-            <div
-              className="lg:hidden absolute inset-0 pointer-events-none"
-              style={{
-                background:
-                  "linear-gradient(to bottom, #6D4786 0%, rgba(109,71,134,0.48) 18%, transparent 42%)",
-              }}
-              aria-hidden="true"
-            />
-            <div
-              className="absolute inset-0 pointer-events-none"
-              style={{
-                background:
-                  "linear-gradient(to top, rgba(94,58,115,0.52) 0%, rgba(253,248,243,0.12) 14%, transparent 32%)",
-              }}
-              aria-hidden="true"
-            />
+            >
+              <source src="/videos/hero-meal-loop.webm" type="video/webm" />
+              <source src="/videos/hero-meal.mp4" type="video/mp4" />
+            </video>
           </div>
         </div>
       </section>
@@ -393,44 +375,32 @@ export default function LandingPage({ loading, onOpenCredentialLogin }) {
           </p>
         </div>
 
-        <div className="overflow-hidden w-full group">
-          <div className="nk-marquee-track flex w-max gap-4 group-hover:[animation-play-state:paused]">
-            {[...STANDARDS, ...STANDARDS].map((label, idx) => (
-              <span
-                key={`${label}-${idx}`}
-                className="inline-flex items-center gap-2 whitespace-nowrap bg-white border border-[#E8DDD5] text-[#2B2129] px-5 py-2 rounded-full text-sm font-semibold shadow-xs"
-              >
-                <CheckCircle2 size={15} className="text-[#5E3A73] shrink-0" aria-hidden="true" />
-                {label}
-              </span>
+        <div className="nk-landing-standards">
+          <div className="nk-marquee-track">
+            {[false, true].map((duplicate) => (
+              <div key={String(duplicate)} className="nk-landing-standards-group" aria-hidden={duplicate || undefined}>
+                {STANDARDS.map((label) => (
+                  <span
+                    key={label}
+                    className="inline-flex items-center gap-2 whitespace-nowrap bg-white border border-[#E8DDD5] text-[#2B2129] px-5 py-2 rounded-full text-sm font-semibold shadow-xs"
+                  >
+                    <CheckCircle2 size={15} className="text-[#5E3A73] shrink-0" aria-hidden="true" />
+                    {label}
+                  </span>
+                ))}
+              </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* Animated Children Meadow Footer */}
-      <section ref={meadowRef} className="relative w-full overflow-hidden pt-4 bg-[#FDF8F3]" aria-label={tr("स्वस्थ बचपन", "Healthy Childhood")}>
-        <div
-          className="relative w-full transition-all duration-700 ease-out"
-          style={{
-            opacity: meadowVisible ? 1 : 0,
-            transform: meadowVisible ? "translateY(0)" : "translateY(24px)",
-          }}
-        >
-          <div className="relative w-full overflow-hidden">
-            <img
-              src="/illustrations/footer-children-play.png"
-              alt={tr("खेलते हुए स्वस्थ बच्चे", "Happy healthy children playing in the meadow")}
-              className="w-full h-[210px] sm:h-[270px] md:h-[330px] object-cover object-[center_35%] block nk-footer-breeze"
-            />
-            <div
-              className="absolute inset-x-0 top-0 h-10 pointer-events-none"
-              style={{
-                background: "linear-gradient(to bottom, #FDF8F3 0%, transparent 100%)",
-              }}
-              aria-hidden="true"
-            />
-          </div>
+      <section ref={meadowRef} className="nk-landing-meadow" aria-label={tr("स्वस्थ बचपन", "Healthy Childhood")}>
+        <div className="nk-landing-meadow-art" data-visible={meadowVisible}>
+          <img
+            src="/illustrations/footer-children-play.png"
+            alt={tr("खेलते हुए स्वस्थ बच्चे", "Happy healthy children playing in the meadow")}
+            className="nk-landing-meadow-image"
+          />
         </div>
       </section>
 
