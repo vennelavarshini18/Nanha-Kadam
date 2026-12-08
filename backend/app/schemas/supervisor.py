@@ -6,6 +6,7 @@ from typing import Literal, Optional, Union
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import SupplyReportKind
+from app.schemas.data_integrity import WardIntegrityReview
 from app.schemas.entities import ReferralRead
 from app.schemas.risk import GuidelineSnippetRead
 
@@ -83,6 +84,7 @@ class SupervisorDqResponse(BaseModel):
     unresolved_events_count: int = 0
     resolved_events_count: int = 0
     events_by_type: dict[str, int] = Field(default_factory=dict)
+    integrity_review: Optional[WardIntegrityReview] = None
 
 
 class SupervisorThrWardItem(BaseModel):

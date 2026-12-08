@@ -1,3 +1,4 @@
+import { AwwThrPanel } from "./ThrLifecycle.jsx";
 import MigratedChildren from "./MigratedChildren.jsx";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -1042,6 +1043,8 @@ export default function AwwHome({
     return (
       <section className="stack" style={{ paddingBottom: "76px" }} aria-labelledby="centre-title">
         {registerChildButton}
+        {session?.wardId && !readOnly && <AwwThrPanel children={evaluatedChildren}
+          {...{ detailsMap, asof, session, onRefresh, lactatingMothers }} />}
         <div>
           <h1 id="centre-title" className="page-title">
             {tr("केंद्र उपस्थिति", "Centre Roll-Call")}

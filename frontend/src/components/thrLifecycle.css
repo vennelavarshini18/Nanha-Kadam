@@ -1,0 +1,103 @@
+.thr-card {
+  border: 1px solid #d7e2db;
+  background: #FAF8F5;
+  color: #1E2925;
+  border-radius: 1rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+}
+
+.thr-card h2,
+.thr-card h3,
+.thr-card p,
+.thr-metrics,
+.thr-metrics dd {
+  margin: 0;
+}
+
+.thr-header,
+.thr-buttons,
+.thr-code,
+.thr-check {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.thr-header { justify-content: space-between; }
+.thr-button {
+  border: 1px solid #0F4C45;
+  border-radius: 0.65rem;
+  background: #0F4C45;
+  color: #FAF8F5;
+  padding: 0.5rem 0.75rem;
+  min-height: 44px;
+  font-weight: 700;
+}
+
+.thr-button--secondary {
+  color: #0F4C45;
+  background: #FAF8F5;
+  border-color: #becfc5;
+}
+
+.thr-button:disabled { opacity: 0.55; }
+
+.thr-pill {
+  border-radius: 1rem;
+  background: #e0eee4;
+  color: #194c34;
+  padding: 0.25rem 0.7rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.thr-pill--sand { background: #f4e6cf; color: #70460d; }
+.thr-pill--crimson { background: #f5dfe3; color: #842d3d; }
+
+.thr-metrics,
+.thr-callback-grid {
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.thr-callback-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+.thr-metrics > div,
+.thr-callback,
+.thr-drawer,
+.thr-pickup {
+  border: 1px solid #d7e2db;
+  border-radius: 0.75rem;
+  background: #f0f4ef;
+  padding: 0.8rem;
+}
+.thr-pickup { display: grid; gap: 0.65rem; justify-items: start; }
+.thr-pickup label { width: 100%; }
+.thr-pickup input[inputmode="numeric"] { max-width: 18rem; }
+.thr-metrics dd { color: #0F4C45; font-size: 1.5rem; font-weight: 750; }
+.thr-drawer summary { cursor: pointer; min-height: 44px; color: #0F4C45; font-weight: 700; }
+.thr-code strong { letter-spacing: 0.12em; color: #0F4C45; }
+.thr-callback a { color: #0F4C45; text-decoration: underline; }
+.thr-batches { padding: 0 1rem; margin: 0; }
+
+.thr-flow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.6rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.thr-flow > li {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0.7rem;
+  background: #e6efe9;
+  color: #0F4C45;
+  border-inline-start: 3px solid #0F4C45;
+  border-radius: 0.45rem;
+}
+
+.thr-flow strong { font-size: 1.35rem; }

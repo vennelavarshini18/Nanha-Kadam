@@ -7,6 +7,7 @@ import {
   ageDaysFromDob,
   ageMonthsFromDob,
   computeWhoWeightAtZ,
+  contextualGainWarning,
   computeWhoWfhZ,
   estimateApproxWfhZ,
   evaluateChildRisk,
@@ -16,6 +17,7 @@ import { assessGrowthReading } from "../lib/kalmanGrowth.js";
 import { recoveryHistoryRow } from "../lib/recoveryHysteresis.js";
 import { indiaDate } from "../lib/calendarDate.js";
 import { extractVoiceFields } from "../lib/syncClient.js";
+import MeasurementIntegrityWarning from "./MeasurementIntegrityWarning.jsx";
 import VoiceConfirmModal from "./VoiceConfirmModal.jsx";
 
 function formatShortDate(iso, lang) {
@@ -401,6 +403,11 @@ export default function MeasurementForm({
   }
 
   const prevDateLabel = prevMeas ? formatShortDate(prevMeas.date || prevMeas.measured_at, lang) : "";
+  const integrityAdvisory = !child.is_practice && weightKg.trim() && contextualGainWarning({
+    asof, weight: Number(Number(weightKg).toFixed(1)),
+    measurements: history.length || !prevMeas ? history : [prevMeas],
+    thr: riskContext.thr, illness: riskContext.illness, childId: child.child_id,
+  });
   const canSubmit = weightKg.trim() !== "" && lenHtCm.trim() !== "" && !saving && !readOnly;
 
   if (savedSuccess) {
@@ -689,6 +696,8 @@ export default function MeasurementForm({
             ))}
           </div>
         )}
+
+        <MeasurementIntegrityWarning warning={integrityAdvisory} />
 
         {guardianWarnings.length > 0 && (
           <div className="warning-box" role="alert">

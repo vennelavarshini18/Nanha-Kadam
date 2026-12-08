@@ -1,3 +1,4 @@
+import { familyCode } from "./thrIds.js";
 import schedule from "../../../content/uip_schedule.json" with { type: "json" };
 import { buildSyncMeta, createUuid36, db } from "../db/dexie.js";
 import { indiaDate } from "./calendarDate.js";
@@ -87,7 +88,7 @@ export function buildRegistration({ draft, wardId, userId, existingHousehold, re
     mcp_card_verified: draft.verified,
   };
   const household = existingHousehold || {
-    household_id: `hh_${suffix}`, ward_id: wardId, wealth_q: 3, migrant_flag: false,
+    household_id: `hh_${suffix}`, family_ration_code: familyCode(`hh_${suffix}`), ward_id: wardId, wealth_q: 3, migrant_flag: false,
     head_name: identity.mother_name || identity.father_or_guardian_name,
     water_src: draft.water || null, sanitation: draft.sanitation || null, created_at: time,
     lat: fix?.lat ?? null, lng: fix?.lon ?? null, geo_accuracy_m: fix?.accuracy_m ?? null,

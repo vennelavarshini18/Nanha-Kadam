@@ -6,6 +6,7 @@ import { useLang } from "../lib/i18n.js";
 import {
   ageDaysFromDob,
   ageMonthsFromDob,
+  contextualGainWarning,
   estimateApproxWfhZ,
   evaluateChildRisk,
   validateMeasurementPlausibility,
@@ -13,6 +14,7 @@ import {
 import { buildLocalDueList } from "../lib/vhsnd.js";
 import { assessWeighingSession } from "../lib/vhsndWeightCheck.js";
 import { recoveryHistoryRow } from "../lib/recoveryHysteresis.js";
+import MeasurementIntegrityWarning from "./MeasurementIntegrityWarning.jsx";
 import VhsndWeightCheck, { saveWeightCheck } from "./VhsndWeightCheck.jsx";
 
 async function queueSession(record, operation) {
@@ -142,6 +144,13 @@ export default function VhsndBatchView({
     }
     return dueList[0] || null;
   }, [pinnedChildId, dueList, children, measurements, asof]);
+  const integrityChild = currentSlot?.child;
+  const integrityContext = detailsMap[integrityChild?.child_id];
+  const integrityAdvisory = integrityChild && !integrityChild.is_practice && weightKg.trim() && contextualGainWarning({
+    asof, weight: Number(Number(weightKg).toFixed(1)),
+    measurements: integrityContext?.measurements || measurements,
+    thr: integrityContext?.thr, illness: integrityContext?.illness, childId: integrityChild.child_id,
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -667,6 +676,8 @@ export default function VhsndBatchView({
               ))}
             </div>
           )}
+
+          <MeasurementIntegrityWarning warning={integrityAdvisory} />
 
           {warnings.length > 0 && (
             <div className="action-box" role="alert" style={{ borderColor: "var(--tier-yellow)" }}>

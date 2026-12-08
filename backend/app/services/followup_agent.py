@@ -11,6 +11,8 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import IntegrityError
 
+from app.schemas.thr_lifecycle import ThrPickup
+from app.services.thr_lifecycle import record_pickup
 from app.models.core import Action, AshaNote, Child, FollowupEvent, SupplyReport, Thr, ThrStock, User, VhsndSession, VhsndWeightCheck
 from app.schemas.sync import SyncRecord
 from app.services.llm_gateway import llm_json
@@ -367,10 +369,8 @@ def accept_event(db, user: User, record: SyncRecord) -> bool:
                     return bool(previous and (previous.ward_id, previous.case_id, previous.kind)
                                 == (user.ward_id, entry.case_id, entry.kind))
                 snapshot["previous_miss_reason"] = ration.miss_reason
-                ration.collected = True
-                ration.collected_on = entry.asof
-                ration.miss_reason = None
-                ration.pickup_recorded_at = received
+                record_pickup(db, user, ThrPickup(child_id=ration.child_id, cycle_month=ration.period,
+                                                   collected_on=entry.asof), allow_previous_cycle=True)
             db.add(event)
             db.flush()
             if entry.kind == PICKUP_CONFIRMED:

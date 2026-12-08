@@ -1,0 +1,23 @@
+{
+  "gain_days": 35,
+  "gain_kg": 0.5,
+  "illness_days": 14,
+  "warnings": {
+    "GAIN_DESPITE_THR_ILLNESS": {
+      "message_en": "Unusual weight gain inconsistent with illness/THR log",
+      "message_hi": "असामान्य वजन वृद्धि — बीमारी/राशन रिकॉर्ड से मेल नहीं खाती"
+    },
+    "RAPID_ENTRY_ANOMALY": {
+      "message_en": "Rapid batch entry (<3 min for 10+ children) — verify scale usage",
+      "message_hi": "तेज़ बैच प्रविष्टि — फ़ोन से एक साथ भरे गए संदिग्ध रिकॉर्ड"
+    },
+    "LOW_VARIANCE_FABRICATION": {
+      "message_en": "Unnaturally uniform weight increments across ward (zero natural variance)",
+      "message_hi": "अस्वाभाविक रूप से एकसमान वजन वृद्धि (शून्य उतार-चढ़ाव)"
+    },
+    "THR_MASS_BALANCE_MISMATCH": {
+      "message_en": "THR packet stock vs. distribution count mismatch",
+      "message_hi": "THR स्टॉक और वितरण संख्या में अंतर"
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import integrityRules from "../../../config/data_integrity.json" with { type: "json" };
 import actionLibrary from "../../../content/action_library.json" with { type: "json" };
 import attendanceRationRules from "../../../config/attendance_ration_rules.json" with { type: "json" };
 import reasonTemplates from "../../../content/reason_templates.json" with { type: "json" };
@@ -849,6 +850,55 @@ function riskSnapshot({
   };
 }
 
+function integrityReadings(rows, asof, childId) {
+  const day = (row) => recoveryDay(row.date || row.measured_at);
+  return rows.filter((row) => row && !row.is_practice && !row.deleted_at
+    && (!childId || !row.child_id || row.child_id === childId) && day(row) && day(row) <= asof)
+    .sort((a, b) => day(a).localeCompare(day(b))
+      || (Date.parse(a.measured_at || "") || 0) - (Date.parse(b.measured_at || "") || 0)
+      || String(a.meas_id || "").localeCompare(String(b.meas_id || "")));
+}
+
+function periodIndex(period) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return null;
+  return Number(period.slice(0, 4)) * 12 + Number(period.slice(5));
+}
+
+export function contextualGainWarning({ asof, weight, measurements = [], thr = [], illness = [], childId }) {
+  const day = recoveryDay(asof);
+  if (!day || !Number.isFinite(weight)) return null;
+  const previous = integrityReadings(measurements, day, childId).at(-1);
+  if (!previous || previous.weight_kg == null
+    || recoveryDaysBetween(day, recoveryDay(previous.date || previous.measured_at)) > integrityRules.gain_days
+    || Number((weight - previous.weight_kg).toFixed(8)) <= integrityRules.gain_kg) return null;
+
+  const hasRecentIllness = illness.some((row) => {
+    if (!usableRecoveryRecord(row, childId)) return false;
+    const start = recoveryDay(row.start || row.date);
+    const end = recoveryDay(row.end) || start;
+    return start && start <= day && recoveryDaysBetween(day, end) <= integrityRules.illness_days
+      && (row.severity === "SEVERE" || row.type === "DIARRHOEA");
+  });
+  if (!hasRecentIllness) {
+    const current = periodIndex(day.slice(0, 7));
+    const periods = new Map();
+    for (const row of thr) {
+      if (!usableRecoveryRecord(row, childId)) continue;
+      const month = periodIndex(row.period);
+      if (month == null || month > current || month < current - 2) continue;
+      periods.set(month, (periods.get(month) || []).concat(row));
+    }
+    const newest = Math.max(current - 2, ...periods.keys());
+    const hasMisses = newest >= current - 1 && [newest, newest - 1].every((month) =>
+      periods.get(month)?.every((row) => row.entitled !== false && row.collected === false
+        && row.miss_reason && row.miss_reason !== "STOCKOUT"
+        && (!row.collected_on || row.collected_on <= day)));
+    if (!hasMisses) return null;
+  }
+  const code = "GAIN_DESPITE_THR_ILLNESS";
+  return { code, ...integrityRules.warnings[code] };
+}
+
 export function evaluateChildRisk({
   child, measurements = [], illness = [], riskHistory = [], referrals = [], asof = "2026-10-15", ...context
 }) {
@@ -914,8 +964,15 @@ export function evaluateChildRisk({
     action_detail_hi: "हाल के माप देखें और अगली फॉलो-अप भेंट तय करें।",
   };
   const showBaseReason = !recoveryGateReason || base.trigger !== "ROUTINE";
+  const integrityHistory = integrityReadings(measurements, day, child.child_id);
+  const last = integrityHistory.pop();
+  const advisory = last && !child.is_practice && contextualGainWarning({
+    asof: last.date || last.measured_at, weight: last.weight_kg, measurements: integrityHistory,
+    thr: context.thr, illness, childId: child.child_id,
+  });
   return {
     ...base, tier, tierTransition, recoveryGateReason, trigger, action,
+    dataQualityWarnings: advisory ? [advisory] : [],
     reasonEn: showBaseReason ? base.reasonEn : "",
     reasonHi: showBaseReason ? base.reasonHi : "",
   };

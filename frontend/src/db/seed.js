@@ -22,6 +22,8 @@ const SEED_TABLES = [
   "attendance",
   "thr",
   "thr_stock",
+  "thr_stock_ledger",
+  "thr_callbacks",
   "illness",
   "immunisation",
   "visits",
@@ -104,6 +106,8 @@ export async function loadSeedBundle({
       records.set(encoded, resolveLastWriteWins(records.get(encoded), record));
     }
     for (const item of pending) {
+      if (item.status === "CONFLICT" && (["thr_stock_ledger", "thr_pickups", "thr_callbacks"].includes(item.table)
+        || (item.table === "followup_events" && item.payload?.kind === "PICKUP_CONFIRMED"))) continue;
       if (item.local_records) {
         if (scope === "AWW" && item.ward_id !== wardId) continue;
         for (const [name, rows] of Object.entries(item.local_records)) {
@@ -139,7 +143,11 @@ export async function loadSeedBundle({
     }
     for (const name of SEED_TABLES) {
       await db.table(name).clear();
-      const rows = tables[name];
+      let rows = tables[name];
+      if (demoMode === false) {
+        if (name === "thr_stock_ledger" || name === "thr_callbacks") rows = [];
+        if (name === "thr") rows = rows?.filter((row) => !row.stock_ledger_id);
+      }
       if (Array.isArray(rows) && rows.length > 0) {
         await db.table(name).bulkPut(rows);
       }

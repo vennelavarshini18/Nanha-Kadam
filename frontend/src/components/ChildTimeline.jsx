@@ -1,3 +1,4 @@
+import { HouseholdRationCode, ThrPickupForm } from "./ThrLifecycle.jsx";
 import { canPrepareChildReferral, referralContext } from "../lib/referrals.js";
 import { useMemo, useState } from "react";
 import { NextVisit } from "./FieldFollowups.jsx";
@@ -313,6 +314,14 @@ export default function ChildTimeline({
       </article>
 
       <HouseholdManagement key={child.child_id} {...{ child, household, session, readOnly, onRefresh }} />
+      {household && session?.scope === "AWW" && !readOnly && !child.is_practice && child.status !== "MIGRATED_OUT" && (
+        <section className="thr-card stack">
+          <h3>{tr("राशन वितरण", "Ration pickup")}</h3>
+          <HouseholdRationCode household={household} />
+          <ThrPickupForm key={child.child_id} {...{ child, household, asof, session, onRefresh }}
+            doorstepEligible={risk?.tier === "RED" || Boolean(linkedMother)} />
+        </section>
+      )}
 
       {vaccinesEnabled && (
         <div className="segmented-bar" style={{ gridTemplateColumns: "repeat(2, 1fr)" }} role="tablist">

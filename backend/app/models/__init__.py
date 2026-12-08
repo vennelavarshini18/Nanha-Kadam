@@ -45,6 +45,7 @@ from app.models.hero import (
 )
 from app.models.schema_meta import SchemaMeta
 from app.models.followups import VisitFollowupEvent
+from app.models.thr_lifecycle import ThrCallback, ThrStockLedger
 
 __all__ = [
     "Action",
@@ -75,6 +76,8 @@ __all__ = [
     "Share",
     "SupplyReport",
     "Thr",
+    "ThrCallback",
+    "ThrStockLedger",
     "ThrMovement",
     "ThrStock",
     "TrainingProgress",

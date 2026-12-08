@@ -51,6 +51,7 @@ from app.models.core import (
 from app.models.derived import DqEvent, WorkerImpactMonthly
 from app.models.enums import ActionStatus, Role, Tier
 from app.models.hero import RiskSnapshotWeekly
+from app.services.data_integrity import contextual_gain_warning, latest_integrity_readings
 from app.services.features import is_feature_enabled
 from app.services.forecast import compute_z_forecast
 from app.services.thresholds import load_recovery_thresholds, load_thresholds
@@ -333,6 +334,15 @@ def compute_child_risk_objects(
         recovery_gate_reason=recovery["recoveryGateReason"] if recovery else None,
         trigger=recovery["trigger"] if recovery else None,
     )
+    if include_recovery and not child.is_practice:
+        usable = latest_integrity_readings(measurements, asof)
+        if len(usable) >= 2:
+            reading, previous = usable[-1], usable[-2]
+            illness = historical_illnesses if historical_illnesses is not None else recent_illnesses
+            advisory = contextual_gain_warning(reading.date, reading.weight_kg, previous, thr_rows, illness)
+            if advisory:
+                risk_obj.data_quality_warnings = [advisory]
+
     reason_objs = [
         RiskReason(
             reason_id=f"rsn_{child.child_id}_{asof.isoformat()}_{idx}",

@@ -2,6 +2,7 @@ from typing import Optional
 from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.data_integrity import DataIntegrityWarning
 from app.models.enums import EntryMethod, MeasType, MuacBand, ReferralStatus, Role, Sex, TrainingStatus
 
 
@@ -103,6 +104,7 @@ class MeasurementRead(BaseModel):
     z_hfa:Optional[float] = None
     dq_flags: list[str] = Field(default_factory=list)
     guardian_warnings: list[str] = Field(default_factory=list)
+    data_quality_warnings: list[DataIntegrityWarning] = Field(default_factory=list)
     client_uuid: str
     updated_at: datetime
     version: int

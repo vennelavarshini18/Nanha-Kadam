@@ -39,6 +39,10 @@ class ThrRead(BaseModel):
     collected_on: Optional[date] = None
     packets_given: Optional[int] = None
     miss_reason: Optional[str] = None
+    verification_mode: Optional[str] = None
+    stock_ledger_id: Optional[str] = None
+    needs_review: Optional[bool] = None
+    pickup_recorded_at: Optional[datetime] = None
 
 
 class IllnessRead(BaseModel):

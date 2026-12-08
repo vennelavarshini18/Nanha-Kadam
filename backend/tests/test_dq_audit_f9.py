@@ -223,3 +223,70 @@ def test_dq_events_live_exemption_and_resolve(
     # Verify resolved=false filter no longer returns it
     r_ev2 = client.get("/api/v1/supervisor/dq/events?type=SHRINKING_HEIGHT&resolved=false", headers=sup_headers)
     assert r_ev2.json() == []
+
+
+def test_ward_spot_check_report_is_scoped_deterministic_and_read_only(dq_client, monkeypatch):
+    from app.models.core import ThrStock
+    from app.models.derived import DqEvent
+
+    client, session_factory = dq_client
+    monkeypatch.setenv("FEATURE_DQ_AUDIT", "true")
+    with session_factory() as db:
+        for idx, practice, tier in [(0, False, "RED"), (1, False, "YELLOW"), (2, True, "RED")]:
+            child_id = f"chd_sample_{idx}"
+            db.add(Child(
+                child_id=child_id, household_id="hh_5_1", ward_id="ward_5", name=f"Sample {idx}",
+                dob=date(2025, 3, 1), sex="M", is_practice=practice,
+            ))
+            db.add(Measurement(
+                meas_id=f"meas_sample_{idx}", child_id=child_id, ward_id="ward_5", date=date(2026, 10, 7),
+                age_days=580, weight_kg=8.0, len_ht_cm=70.0, meas_type="LENGTH", tier=tier,
+            ))
+        db.add(ThrStock(ward_id="ward_5", month="2026-10", opening_packets=10, received=15, issued=27))
+        db.commit()
+        before = db.query(DqEvent).count()
+
+    path = "/api/v1/supervisor/wards/ward_5/spot-checks?asof=2026-10-15"
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_5')}"}
+    sup = {"Authorization": f"Bearer {_login(client, 'usr_sup_01')}"}
+    assert client.get(path, headers=worker).status_code == 403
+    response = client.get(path, headers=sup)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert [row["child_id"] for row in data["spot_checks"]] == ["chd_dq_5", "chd_sample_0", "chd_sample_1"]
+    assert data["spot_checks"][0]["last_weight_kg"] == 11.0
+    assert data["alerts"][0]["code"] == "THR_MASS_BALANCE_MISMATCH"
+    assert client.get(path, headers=sup).json() == data
+    with session_factory() as db:
+        assert db.query(DqEvent).count() == before
+
+
+def test_measurement_saves_with_contextual_warning_and_keeps_l1_floor(dq_client):
+    from app.models.core import Thr
+
+    client, session_factory = dq_client
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_5')}"}
+    with session_factory() as db:
+        db.add_all([
+            Thr(child_id="chd_dq_5", period=period, collected=False, miss_reason="FAMILY_ABSENT")
+            for period in ("2026-09", "2026-10")
+        ])
+        db.commit()
+    payload = {
+        "meas_id": "meas_sample_warning",
+        "child_id": "chd_dq_5",
+        "date": "2026-10-20",
+        "age_days": 656,
+        "weight_kg": 11.6,
+        "len_ht_cm": 71,
+        "meas_type": "LENGTH",
+        "muac_cm": 11,
+    }
+    response = client.post("/api/v1/measurements", headers=worker, json=payload)
+    assert response.status_code == 201, response.text
+    assert response.json()["data_quality_warnings"][0]["code"] == "GAIN_DESPITE_THR_ILLNESS"
+    assert not response.json()["guardian_warnings"]
+    with session_factory() as db:
+        row = db.get(Measurement, payload["meas_id"])
+        assert row.l1_class == "SAM"
+        assert row.tier == "RED"

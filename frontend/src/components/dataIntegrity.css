@@ -1,0 +1,124 @@
+.integrity-card,
+.integrity-advisory {
+  background: #F3EFEA;
+  border: 1px solid #E5DFD6;
+  border-radius: 1rem;
+  padding: clamp(0.875rem, 2.5vw, 1.25rem);
+}
+
+.integrity-card h3,
+.integrity-card p,
+.integrity-advisory p {
+  margin: 0;
+}
+
+.integrity-advisory,
+.integrity-finding {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+
+.integrity-heading,
+.integrity-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.integrity-heading {
+  justify-content: space-between;
+}
+
+.integrity-findings,
+.integrity-workflow,
+.integrity-sample-grid {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.integrity-findings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.integrity-sample-grid,
+.integrity-workflow {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+}
+
+.integrity-sample,
+.integrity-finding,
+.integrity-workflow > div {
+  padding: 0.875rem;
+  border-radius: 0.75rem;
+  border: 1px solid #E5DFD6;
+  background: #FAF8F5;
+}
+
+.integrity-finding {
+  background: #F6EDE1;
+}
+
+.integrity-workflow p {
+  margin-top: 0.35rem;
+}
+
+.integrity-pill {
+  display: inline-block;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 650;
+  padding: 0.25rem 0.65rem;
+}
+
+.integrity-pill--sand {
+  color: #65451E;
+  background: #F1DEC1;
+}
+
+.integrity-pill--sage {
+  color: #304C37;
+  background: #DFEBDF;
+}
+
+.integrity-pill--crimson {
+  color: #832F38;
+  background: #F3DBDD;
+}
+
+.integrity-button {
+  min-height: 44px;
+  padding: 0.4rem 0.75rem;
+  border-radius: 0.625rem;
+  border: 1px solid transparent;
+  font-weight: 650;
+  background: #1E2925;
+  color: #FAF8F5;
+}
+
+.integrity-button--secondary {
+  border-color: #E5DFD6;
+  background: #FAF8F5;
+  color: #1E2925;
+}
+
+.integrity-button:disabled {
+  opacity: 0.55;
+}
+
+.integrity-button[aria-pressed="true"] {
+  outline: 2px solid #5B7165;
+  outline-offset: 2px;
+}
+
+.integrity-child-link {
+  align-self: start;
+  min-height: 44px;
+  color: #1E2925;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}

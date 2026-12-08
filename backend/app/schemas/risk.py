@@ -2,6 +2,7 @@ from typing import Any, Literal, Optional
 from datetime import date, datetime
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.schemas.data_integrity import DataIntegrityWarning
 from app.models.enums import ActionStatus, L1Class, L2Flag, Tier
 
 
@@ -34,6 +35,7 @@ class RiskRead(BaseModel):
     )
     recovery_gate_reason: Optional[dict[str, str]] = Field(default=None, serialization_alias="recoveryGateReason")
     trigger: Optional[str] = None
+    data_quality_warnings: list[DataIntegrityWarning] = Field(default_factory=list)
 
 
 class RiskEvaluateRequest(BaseModel):

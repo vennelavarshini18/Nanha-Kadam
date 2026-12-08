@@ -17,6 +17,9 @@ class SyncMetadata(BaseModel):
 class SyncRecord(BaseModel):
     table: Literal[
         "households",
+        "thr_stock_ledger",
+        "thr_callbacks",
+        "thr_pickups",
         "child_onboarding",
         "child_enrollment_updates",
         "household_location_updates",

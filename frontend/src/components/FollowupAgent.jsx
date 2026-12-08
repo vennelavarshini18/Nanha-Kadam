@@ -1,3 +1,4 @@
+import { saveThrPickup } from "../lib/thrLifecycle.js";
 import { useEffect, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, buildSyncMeta } from "../db/dexie.js";
@@ -46,7 +47,7 @@ async function getReview(path, session, signal) {
   return response.json();
 }
 
-async function queueEvent(caseRow, kind, asof, plan) {
+async function queueEvent(caseRow, kind, asof, plan, session) {
   const eventId = kind === "APPROVE" ? caseRow.approval_id : caseRow.observation_ids[kind];
   const meta = buildSyncMeta();
   const payload = {
@@ -54,8 +55,26 @@ async function queueEvent(caseRow, kind, asof, plan) {
     fingerprint: caseRow.fingerprint,
     ...(kind === "APPROVE" ? { action: plan.action, tools: plan.tools } : {}),
   };
+  const queueId = `followup_${eventId}`;
+  const episode = caseRow.tools.READ_THR_HISTORY?.[0]?.ref;
+  if (kind === "PICKUP_CONFIRMED" && episode && caseRow.case_id.startsWith("thr:")) {
+    const queued = await db.sync_queue.get(queueId);
+    if (queued?.status === "PENDING" || queued?.status === "SYNCED") return;
+    const child = await db.children.get(caseRow.case_id.slice(4));
+    if (child) {
+      try {
+        const row = await saveThrPickup({
+          child, session, day: asof, code: "",
+          followup: { period: episode, meta, payload, queueId, recordId: eventId },
+        });
+        if (row) return;
+      } catch {
+        // Retain the observation in the existing outbox when its source records are missing on this device.
+      }
+    }
+  }
   await db.transaction("rw", db.sync_queue, async () => {
-    const queued = await db.sync_queue.get(`followup_${eventId}`);
+    const queued = await db.sync_queue.get(queueId);
     if (queued?.status === "PENDING" || queued?.status === "SYNCED") return;
     await db.sync_queue.put({
       queue_id: `followup_${eventId}`,
@@ -167,7 +186,7 @@ export default function FollowupAgent({ session, asof, onClose, onSelectChild, o
     action: current.allowed[0], mode: "RULES", tools: Object.keys(current.tools),
   };
   const acknowledged = new Set(current?.history.map((event) => event.event_id));
-  const queued = queue.filter((row) => row.payload.case_id === caseId &&
+  const queued = queue.filter((row) => row.payload?.case_id === caseId &&
     row.payload.fingerprint === caseFingerprint && !acknowledged.has(row.record_id));
   const pending = queued.some((row) => row.status === "PENDING" || row.status === "SYNCED");
   const conflict = queued.some((row) => row.status === "CONFLICT");
@@ -177,7 +196,7 @@ export default function FollowupAgent({ session, asof, onClose, onSelectChild, o
     setSaving(true);
     setError(false);
     try {
-      await queueEvent(current, kind, asof, draft);
+      await queueEvent(current, kind, asof, draft, session);
       await onRefresh();
     } catch {
       setError(true);

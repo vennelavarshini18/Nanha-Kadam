@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import uuid
+from uuid import UUID
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional, Any
 
@@ -46,6 +47,7 @@ from app.models.derived import DqEvent, WardMetricsWeekly
 from app.models.enums import ActionStatus, DqEventType, ImmunisationStatus, ReferralStatus, Role, Tier
 from app.models.hero import CounsellingPlay, ReferralEvent, RiskSnapshotWeekly
 from app.schemas.entities import AuthSession, PinChangeRequest
+from app.schemas.data_integrity import DataIntegrityWarning, WardIntegrityReview
 from app.schemas.supervisor import (
     ClusterAskRequest,
     ClusterInvestigateResponse,
@@ -145,6 +147,8 @@ from app.services.impact import (
     verify_ward_impact,
 )
 from app.services.impact_story import IST as IMPACT_STORY_TZ, ward_impact_story
+from app.services.data_integrity import india_timestamp
+from app.services.ward_integrity import ward_integrity_review
 from app.services.l0_guardian import check_measurement_l0
 from app.services.rag import answer_poochhiye, get_grounded_action_advice, retrieve_guidelines
 from app.services.readiness import (
@@ -174,11 +178,19 @@ from app.services.registration import (
     mark_migrated, model_row, onboard_child, receipt_lock, scoped_row, update_location,
 )
 
+from app.api.v1.thr_lifecycle import router as thr_router
+from app.models.thr_lifecycle import ThrCallback, ThrStockLedger
+from app.schemas.thr_lifecycle import CallbackSyncOutcome, StockReceipt, StockoutInput, ThrPickup
+from app.services.thr_lifecycle import declare_stockout, record_pickup, resolve_callback, stock_receipt
+
 api_router = APIRouter()
 api_router.include_router(field_router)
+api_router.include_router(thr_router)
 
 _SYNC_MODEL_MAP: dict[str, tuple[Any, str]] = {
     "households": (Household, "household_id"),
+    "thr_stock_ledger": (ThrStockLedger, "id"),
+    "thr_callbacks": (ThrCallback, "id"),
     "household_location_updates": (HouseholdLocationUpdate, "event_id"),
     "children": (Child, "child_id"),
     "measurements": (Measurement, "meas_id"),
@@ -286,6 +298,43 @@ def sync_push(
     }
 
     for index, rec in enumerate(payload.records):
+        if rec.table in {"thr_stock_ledger", "thr_callbacks", "thr_pickups"}:
+            try:
+                with db.begin_nested():
+                    if rec.deleted_at or str(UUID(rec.client_uuid)) != rec.client_uuid:
+                        raise HTTPException(422, "Invalid THR record")
+                    if rec.table == "thr_pickups":
+                        if rec.version != 1:
+                            raise HTTPException(409, "Pickup records are append-only")
+                        item = ThrPickup.model_validate(rec.payload)
+                        row = record_pickup(db, current_user, item)
+                        risk_dates[row.child_id] = max(risk_dates.get(row.child_id, item.collected_on), item.collected_on)
+                    elif rec.table == "thr_callbacks":
+                        outcome = CallbackSyncOutcome.model_validate(rec.payload)
+                        if outcome.expected_version is None or rec.version != outcome.expected_version + 1:
+                            raise HTTPException(409, "Callback version is required")
+                        resolve_callback(db, current_user, rec.client_uuid, outcome,
+                                         ward_id=outcome.ward_id, month=outcome.cycle_month)
+                    else:
+                        if rec.version != 1:
+                            raise HTTPException(409, "Stock records are append-only")
+                        entry_type = rec.payload.get("entry_type")
+                        if entry_type == "DISPATCH_RECEIVED":
+                            stock_receipt(db, current_user, StockReceipt.model_validate(rec.payload), rec.client_uuid)
+                        elif entry_type == "STOCKOUT_DECLARED":
+                            declare_stockout(db, current_user, StockoutInput.model_validate(rec.payload), rec.client_uuid)
+                        else:
+                            raise HTTPException(422, "Distribution entries are generated from pickups")
+                accepted += 1
+            except HTTPException as exc:
+                rejected_indices.append(index)
+                rejection_reasons[index] = {403: "WARD_ACCESS", 404: "RECORD_MISSING", 409: "STALE_VERSION"}.get(
+                    exc.status_code, "INVALID_VALUES",
+                )
+            except (ValidationError, ValueError):
+                rejected_indices.append(index)
+                rejection_reasons[index] = "INVALID_VALUES"
+            continue
         if rec.table in {"child_onboarding", "child_enrollment_updates", "household_location_updates"}:
             try:
                 with db.begin_nested():
@@ -638,6 +687,7 @@ def sync_push(
                 db, child.child_id, current_user.user_id, measurement.age_days,
                 weight, height, muac, incoming_ts, muac_band,
                 before_reading=existing if is_correction else None,
+                measurement_date=measurement.date,
             )
             if l0.has_blocking:
                 if is_correction:
@@ -893,7 +943,8 @@ def sync_pull(
     for table_name, (model_cls, _) in _SYNC_MODEL_MAP.items():
         if table_name == "vhsnd_session":
             continue
-        if table_name == "household_location_updates" and current_user.role == Role.AWW.value:
+
+        if table_name in ("household_location_updates", "thr_callbacks") and current_user.role == Role.AWW.value:
             continue
         q = _scoped_sync_query(db, model_cls, current_user)
         if since_utc is not None:
@@ -1324,6 +1375,7 @@ def create_measurement(
         muac_cm=muac,
         now_utc=now_utc,
         muac_band=muac_band,
+        measurement_date=payload.date,
     )
     if l0.has_blocking:
         raise HTTPException(
@@ -1401,6 +1453,7 @@ def create_measurement(
     out = MeasurementRead.model_validate(meas)
     out.dq_flags = l0.flags
     out.guardian_warnings = l0.guardian_warnings
+    out.data_quality_warnings = [DataIntegrityWarning.model_validate(item) for item in l0.data_quality_warnings]
     return out
 
 
@@ -2047,6 +2100,7 @@ def get_supervisor_ward_audit(
 )
 def get_supervisor_dq(
     ward_id: Optional[str] = Query(default=None),
+    asof: Optional[date] = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> SupervisorDqResponse:
@@ -2167,7 +2221,27 @@ def get_supervisor_dq(
         unresolved_events_count=unresolved_cnt,
         resolved_events_count=resolved_cnt,
         events_by_type=events_by_type,
+        integrity_review=ward_integrity_review(db, ward_id, asof or india_timestamp(datetime.now(timezone.utc)).date())
+        if ward_id and db.get(Ward, ward_id) is not None else None,
     )
+
+
+@api_router.get(
+    "/supervisor/wards/{ward_id}/spot-checks",
+    response_model=WardIntegrityReview,
+    tags=["supervisor"],
+)
+def get_ward_spot_checks(
+    ward_id: str,
+    asof: Optional[date] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    require_feature("dq_audit")
+    _require_supervisor(current_user)
+    if db.get(Ward, ward_id) is None:
+        raise HTTPException(status_code=404, detail="Ward not found")
+    return ward_integrity_review(db, ward_id, asof or india_timestamp(datetime.now(timezone.utc)).date())
 
 
 @api_router.get(

@@ -1,3 +1,5 @@
+import { SupervisorThrPanel } from "./ThrLifecycle.jsx";
+import WardIntegrityReview from "./WardIntegrityReview.jsx";
 import { isNrcReferral, referralReasonLabel } from "../lib/referrals.js";
 import { useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
@@ -1271,13 +1273,20 @@ export default function SupervisorDashboard({
             </div>
           )}
 
-          {!readOnly && <>
+          {(!readOnly || dqAuditEnabled) && (
             <label className="grid gap-2 font-semibold">
-              {tr("लोकेशन समीक्षा का वार्ड", "Ward for location audit")}
+              {tr("समीक्षा के लिए वार्ड", "Ward to review")}
               <select className="secondary-btn" value={selectedWard} onChange={(event) => setSelectedWard(event.target.value)}>
                 {wardStats.map((ward) => <option key={ward.wardId} value={ward.wardId}>{ward.label}</option>)}
               </select>
             </label>
+          )}
+          {thrViewEnabled && selectedWard && <SupervisorThrPanel wardId={selectedWard}
+            {...{ asof, session, readOnly, onRefresh }} />}
+          {dqAuditEnabled && (
+            <WardIntegrityReview wardId={selectedWard} {...{ asof, session, readOnly, onSelectChild }} />
+          )}
+          {!readOnly && <>
             <HouseholdLocationAudit wardId={selectedWard} {...{ detailsMap, onSelectChild }} />
             <MigratedChildren wardId={selectedWard} {...{ detailsMap, onSelectChild }} />
           </>}

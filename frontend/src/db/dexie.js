@@ -1,4 +1,5 @@
 import Dexie from "dexie";
+import { familyCode } from "../lib/thrIds.js";
 
 export const schemaVersion = import.meta.env?.SCHEMA_VERSION ?? "0.1.0";
 export const db = new Dexie("NanhaKadamDB");
@@ -179,6 +180,15 @@ db.version(11).stores({
 db.version(12).stores({
   households: `household_id, ward_id, migrant_flag, ${SYNC_INDEXES}`,
   household_location_updates: `event_id, household_id, ward_id, ${SYNC_INDEXES}`,
+});
+
+db.version(13).stores({
+  thr_stock_ledger: `id, ward_id, cycle_month, [ward_id+cycle_month], ${SYNC_INDEXES}`,
+  thr_callbacks: `id, ward_id, cycle_month, [ward_id+cycle_month], status, ${SYNC_INDEXES}`,
+}).upgrade(async (tx) => {
+  await tx.table("households").toCollection().modify((row) => {
+    row.family_ration_code ||= familyCode(row.household_id);
+  });
 });
 
 /**

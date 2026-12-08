@@ -5,6 +5,8 @@ import { parseHindiVoiceUtterance } from "./riskEngine.js";
 
 const SYNCABLE_TABLES = new Set([
   "households",
+  "thr_stock_ledger",
+  "thr_callbacks",
   "household_location_updates",
   "children",
   "measurements",
@@ -23,7 +25,7 @@ const SYNCABLE_TABLES = new Set([
   "counselling_plays",
   "visit_followup_events",
 ]);
-const COMMAND_TABLES = new Set(["child_onboarding", "child_enrollment_updates"]);
+const COMMAND_TABLES = new Set(["child_onboarding", "child_enrollment_updates", "thr_pickups"]);
 const canUpload = (table) => SYNCABLE_TABLES.has(table) || COMMAND_TABLES.has(table);
 
 export const API_BASE = (import.meta.env?.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -201,6 +203,7 @@ function belongsToSyncSession(row, session) {
   if (row.table === "supply_reports" && row.payload?.status === "ESCALATED") {
     return session.scope === "MUKHYA_SEVIKA" && row.payload.reported_by === resolveUserId(session);
   }
+  if (row.table === "thr_callbacks" && session.scope !== "MUKHYA_SEVIKA") return false;
   const ward = row.ward_id || row.payload?.ward_id;
   return session.scope !== "AWW" || !ward || ward === session.wardId;
 }
@@ -284,7 +287,7 @@ async function runSync(session, retryConflicts) {
   });
   try {
     if (validRows.length > 0 || practiceRows.length > 0) {
-      const order = { child_onboarding: -2, vhsnd_session: -1, vhsnd_weight_checks: 1, followup_events: 2, child_enrollment_updates: 3 };
+      const order = { child_onboarding: -2, vhsnd_session: -1, thr_stock_ledger: -1, thr_pickups: 0, thr_callbacks: 2, vhsnd_weight_checks: 1, followup_events: 2, child_enrollment_updates: 3 };
       // Batch sessions precede their measurements, and verification references those measurements.
       validRows.sort((a, b) =>
         (order[a.table] ?? 0) - (order[b.table] ?? 0) ||
@@ -356,14 +359,33 @@ async function runSync(session, retryConflicts) {
           updated_at: record.updated_at, deleted_at: record.deleted_at ?? null,
         },
       ]));
-      await db.transaction("rw", db.sync_queue, db.practice_completion, db.measurements, async () => {
+      await db.transaction("rw", db.sync_queue, db.practice_completion, db.measurements,
+        db.thr, db.thr_stock_ledger, db.thr_callbacks, db.visit_followup_events, async () => {
         for (const row of updatedQueue) {
           const current = await db.sync_queue.get(row.queue_id);
           if (current?.version === row.version && current?.updated_at === row.updated_at && current.status !== "SUPERSEDED") {
             await db.sync_queue.update(row.queue_id, {
               status: row.status, synced_at: row.synced_at, rejection_reason: row.rejection_reason,
-              ...(row.status === "SYNCED" && row.local_records ? { local_records: null, payload: null } : {}),
+              ...(row.status === "SYNCED" && row.local_records ? {
+                local_records: null, previous_records: null, payload: row.table === "followup_events" ? row.payload : null,
+              } : {}),
             });
+            if (row.status === "CONFLICT" && (["thr_stock_ledger", "thr_pickups", "thr_callbacks"].includes(row.table)
+              || (row.table === "followup_events" && row.payload?.kind === "PICKUP_CONFIRMED"))) {
+              for (const [name, records] of Object.entries(row.local_records || {})) {
+                const table = db.table(name);
+                for (const [index, optimistic] of records.entries()) {
+                  const key = name === "thr" ? [optimistic.child_id, optimistic.period]
+                    : optimistic.id || optimistic.event_id;
+                  const current = await table.get(key);
+                  const stamp = name === "thr" ? "pickup_recorded_at" : "updated_at";
+                  if (current?.[stamp] !== optimistic[stamp]) continue;
+                  const previous = row.previous_records?.[name]?.[index];
+                  if (previous) await table.put(previous);
+                  else await table.delete(key);
+                }
+              }
+            }
             if (row.status === "CONFLICT" &&
               (row.payload?.correction_base_version != null || row.payload?.deletion_base_version != null)) {
               const server = rejectedMeasurements.get(row.record_id);
@@ -440,9 +462,13 @@ async function runSync(session, retryConflicts) {
           const uuids = incomingList.map((r) => r.client_uuid).filter(Boolean);
           const existingRows = uuids.length > 0 ? await tbl.where("client_uuid").anyOf(uuids).toArray() : [];
           const existingByUuid = new Map(existingRows.map((r) => [r.client_uuid, r]));
-          const winners = incomingList.map((incoming) =>
-            resolveLastWriteWins(existingByUuid.get(incoming.client_uuid), incoming),
-          );
+          const winners = incomingList.map((incoming) => {
+            const local = existingByUuid.get(incoming.client_uuid);
+            if (tableName === "thr_stock_ledger" || (tableName === "thr_callbacks" && local?.version === incoming.version)) {
+              return incoming;
+            }
+            return resolveLastWriteWins(local, incoming);
+          });
           if (tableName === "supply_reports") {
             // The direct endpoint used a different primary key for the same legacy upload.
             const replacements = winners.flatMap((winner) => {

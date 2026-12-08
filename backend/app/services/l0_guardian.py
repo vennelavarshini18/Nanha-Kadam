@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.models.core import Measurement, MeasurementAudit
+from app.models.core import Illness, Measurement, MeasurementAudit, Thr
+from app.services.data_integrity import (
+    contextual_gain_warning, india_timestamp, is_contextual_gain_candidate, latest_integrity_readings,
+)
 
 
 @dataclass
@@ -17,6 +20,7 @@ class L0Result:
     blocking_errors: list[str] = field(default_factory=list)
     guardian_warnings: list[str] = field(default_factory=list)
     dq_audit_flags: list[str] = field(default_factory=list)
+    data_quality_warnings: list[dict[str, str]] = field(default_factory=list)
 
     @property
     def has_blocking(self) -> bool:
@@ -47,6 +51,7 @@ def check_measurement_l0(
     muac_band: Optional[str] = None,
     *,
     before_reading: Optional[Measurement] = None,
+    measurement_date: Optional[date] = None,
 ) -> L0Result:
     """Run L0 plausibility, delta, and supervisor DQ pattern checks."""
     res = L0Result()
@@ -113,6 +118,18 @@ def check_measurement_l0(
         if len(history) >= 2 and round(weight_kg, 1) == round(float(last.weight_kg), 1) == round(float(history[-2].weight_kg), 1):
             res.flags.append("REPEATED_VALUE")
             res.dq_audit_flags.append("REPEATED_VALUE")
+
+    day = measurement_date or india_timestamp(now_utc).date()
+    usable_history = latest_integrity_readings(history, day)
+    previous = usable_history[-1] if usable_history else None
+    if not res.has_blocking and is_contextual_gain_candidate(day, weight_kg, previous):
+        thr = db.query(Thr).filter(Thr.child_id == child_id, Thr.period <= day.strftime("%Y-%m")).all()
+        illness = db.query(Illness).filter(
+            Illness.child_id == child_id, Illness.deleted_at.is_(None), Illness.start <= day,
+        ).all()
+        advisory = contextual_gain_warning(day, weight_kg, previous, thr, illness)
+        if advisory:
+            res.data_quality_warnings.append(advisory)
 
     # 3. Worker-level DQ pattern checks (non-blocking, logged for supervisor DQ view)
     one_min_ago = now_utc - timedelta(minutes=1)

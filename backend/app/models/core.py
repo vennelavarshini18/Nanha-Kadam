@@ -17,6 +17,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, SyncMixin, utc_now
+from app.db.thr_ids import family_code
 
 
 class Village(Base):
@@ -99,6 +100,9 @@ class Household(SyncMixin, Base):
     geo_updated_by: Mapped[Optional[str]] = mapped_column(String(64))
     geo_update_reason: Mapped[Optional[str]] = mapped_column(String(32))
     received_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), index=True)
+    family_ration_code: Mapped[Optional[str]] = mapped_column(
+        String(4), default=lambda ctx: family_code(ctx.get_current_parameters()["household_id"]),
+    )
     wealth_q: Mapped[int] = mapped_column(Integer, nullable=False)
     mother_edu: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     water_src: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
@@ -276,6 +280,10 @@ class Thr(Base):
     pickup_recorded_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     packets_given: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     miss_reason: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    verification_mode: Mapped[Optional[str]] = mapped_column(String(32))
+    entered_ration_code: Mapped[Optional[str]] = mapped_column(String(4))
+    stock_ledger_id: Mapped[Optional[str]] = mapped_column(String(36))
+    needs_review: Mapped[Optional[bool]] = mapped_column(Boolean)
 
 
 class ThrStock(Base):

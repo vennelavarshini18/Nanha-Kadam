@@ -260,6 +260,7 @@ def _build_supervisor_bundle(all_tables: dict[str, list[dict[str, Any]]]) -> dic
 
 
 def main() -> None:
+    from thr_demo import add_thr_demo
     if not VILLAGE_DIR.exists():
         raise SystemExit(f"Missing village parquet directory: {VILLAGE_DIR}")
 
@@ -270,11 +271,13 @@ def main() -> None:
     for ward in wards:
         ward_id = ward["ward_id"]
         bundle = _build_ward_bundle(all_tables, ward_id)
+        add_thr_demo(bundle["tables"])
         out_path = OUT_DIR / f"{ward_id}.json"
         out_path.write_text(json.dumps(bundle, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         print(f"Wrote {out_path.relative_to(PROJECT_ROOT)} ({len(bundle['tables']['children'])} children)")
 
     sup_bundle = _build_supervisor_bundle(all_tables)
+    add_thr_demo(sup_bundle["tables"])
     sup_path = OUT_DIR / "supervisor_sector.json"
     sup_path.write_text(json.dumps(sup_bundle, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"Wrote {sup_path.relative_to(PROJECT_ROOT)} ({len(sup_bundle['tables']['children'])} children)")
