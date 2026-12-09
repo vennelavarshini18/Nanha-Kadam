@@ -8,7 +8,7 @@ from operator import ge, gt, le, lt
 from zoneinfo import ZoneInfo
 from typing import Optional
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, func, inspect, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.core import Action, Attendance, Child, Illness, Immunisation, Measurement, Referral, Risk, SupplyReport, Thr, User, Visit
@@ -20,6 +20,23 @@ from app.services.poochhiye_intent import WeightCount, normalize_question, spoke
 IST = ZoneInfo("Asia/Kolkata")
 _PRIORITY_LIMIT = 3
 _TIER_ORDER = {Tier.RED.value: 0, Tier.YELLOW.value: 1, Tier.GREEN.value: 2}
+_WARD_TABLES = {
+    model.__tablename__ for model in (
+        Action, Attendance, Child, Illness, Immunisation, Measurement, ReadinessStatus,
+        Referral, ReferralEvent, Risk, SupplyReport, Thr, User, Visit,
+    )
+}
+
+
+def ward_database_health(db: Session) -> tuple[bool, bool]:
+    try:
+        db.execute(select(1))
+    except Exception:
+        return False, False
+    try:
+        return True, _WARD_TABLES.issubset(inspect(db.connection()).get_table_names())
+    except Exception:
+        return True, False
 
 
 def _end_of_day(asof: date) -> datetime:
@@ -121,7 +138,7 @@ def tool_ward_queue_snapshot(db: Session, ward_id: Optional[str], asof: date, to
         "overdue_actions": db.scalar(select(func.count()).select_from(actions.where(Action.due < asof).subquery())),
         "top_actions": [
             {**_child_ref(child), "tier": action.tier, "action_code": action.action_code,
-             "trigger": action.trigger, "due": action.due.isoformat()}
+             "trigger": action.trigger, "due": action.due.isoformat() if action.due else None}
             for action, child in priorities
         ],
     }

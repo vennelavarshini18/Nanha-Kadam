@@ -22,6 +22,7 @@ const MODES = {
   CLARIFY_CHILD: ["बच्चे का नाम चुनें", "Choose a child"],
   CLARIFY_WEIGHT: ["वजन की इकाई चुनें", "Confirm the weight unit"],
   CHILD_RECORD: ["बच्चे का रिकॉर्ड", "Child record"],
+  OFFLINE_KB: ["ऑफ़लाइन गाइडबुक से जवाब", "Answer from the offline guidebook"],
   WARD_FACTS: ["वार्ड रिकॉर्ड का जवाब", "Ward records answer"],
   WARD_KB: ["वार्ड और गाइडबुक का जवाब", "Ward and guidebook answer"],
 };
@@ -49,6 +50,7 @@ export default function PoochhiyeModal({ session, wardInfo, asof, readOnly = fal
   const [snippets, setSnippets] = useState(guidelineKb);
   const [supplyReports, setSupplyReports] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [slow, setSlow] = useState(false);
   const [searchError, setSearchError] = useState(false);
   const [result, setResult] = useState(null);
   const request = useRef(null);
@@ -98,17 +100,22 @@ export default function PoochhiyeModal({ session, wardInfo, asof, readOnly = fal
     request.current = controller;
     setQuestion(q);
     setLoading(true);
+    setSlow(false);
     setSearchError(false);
     setResult(null);
     try {
       const response = await askPoochhiye({ question: q, session, wardId, asof, childId, readOnly, snippets,
-        signal: controller.signal, localContext: { evaluatedChildren, detailsMap, supplyReports } });
+        signal: controller.signal, onSlow: () => { if (!controller.signal.aborted) setSlow(true); },
+        localContext: { evaluatedChildren, detailsMap, supplyReports } });
       if (!controller.signal.aborted) setResult(response);
     } catch {
       if (!controller.signal.aborted) setSearchError(true);
     } finally {
       request.current = null;
-      if (!controller.signal.aborted) setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+        setSlow(false);
+      }
     }
   }
 
@@ -134,7 +141,10 @@ export default function PoochhiyeModal({ session, wardInfo, asof, readOnly = fal
   const answerText = result && tr(result.answer_hi, result.answer_en);
   const mode = result?.refused ? ["जवाब उपलब्ध नहीं", "Answer unavailable"] : MODES[result?.mode] || ["गाइडबुक का जवाब", "Guidebook answer"];
   const child = result?.ward_facts?.child_record;
-  const matches = result?.ward_facts?.child_matches || [];
+  const matches = Array.isArray(result?.ward_facts?.child_matches)
+    ? result.ward_facts.child_matches.filter((row) => typeof row?.child_id === "string") : [];
+  const trace = Array.isArray(result?.trace) ? result.trace : [];
+  const citations = Array.isArray(result?.citations) ? result.citations : [];
   const audioMessage = {
     unsupported: tr("इस ब्राउज़र में जवाब सुनाने की सुविधा उपलब्ध नहीं है।", "Read-aloud is unavailable in this browser."),
     "missing-voice": tr("जवाब सुनने के लिए डिवाइस की सेटिंग में हिंदी आवाज़ जोड़ें।", "Add an English speech voice in your device settings to listen."),
@@ -178,6 +188,7 @@ export default function PoochhiyeModal({ session, wardInfo, asof, readOnly = fal
           </button>
         </form>
         {speech.listening && <small role="status">{tr("सुन रहे हैं…", "Listening…")}</small>}
+        {loading && slow && <small role="status">{tr("सर्वर जाग रहा है, कृपया प्रतीक्षा करें…", "The server is waking up. Please wait…")}</small>}
         {voiceError && <p className="muted" role="status">{voiceError}</p>}
         {searchError && <p className="muted" role="alert">{tr("सवाल नहीं खोज पाए। दोबारा कोशिश करें।", "Could not look up the question. Try again.")}</p>}
         {result && (
@@ -193,6 +204,11 @@ export default function PoochhiyeModal({ session, wardInfo, asof, readOnly = fal
               </button>}
             </div>
             <p className="reason-text">{answerText}</p>
+            {result.local && !result.refused && result.mode !== "OFFLINE_KB" && (
+              <small className="muted">{result.mode === "WARD_KB"
+                ? tr("ऑफ़लाइन वार्ड रिकॉर्ड और गाइडबुक से जवाब", "Answer from offline ward records and the guidebook")
+                : tr("ऑफ़लाइन वार्ड रिकॉर्ड से जवाब", "Answer from offline ward records")}</small>
+            )}
             {audioMessage && <p className="muted" role="status">{audioMessage}</p>}
             {result.mode === "CLARIFY_WEIGHT" && result.suggested_question && (
               <button type="button" className="secondary-btn" onClick={() => submit(result.suggested_question)}>
@@ -203,15 +219,15 @@ export default function PoochhiyeModal({ session, wardInfo, asof, readOnly = fal
               <button type="button" className="secondary-btn" key={match.child_id}
                 onClick={() => submit(nameFor(match), match.child_id)}>{nameFor(match)}</button>
             ))}</div>}
-            {child && onOpenChild && <button type="button" className="secondary-btn" onClick={() => onOpenChild(child.child_id)}>
+            {typeof child?.child_id === "string" && onOpenChild && <button type="button" className="secondary-btn" onClick={() => onOpenChild(child.child_id)}>
               {tr("बच्चे का रिकॉर्ड खोलें", "Open child record")}
             </button>}
-            {Boolean(result.trace?.length || result.citations?.length) && (
+            {Boolean(trace.length || citations.length) && (
               <details key={result.answer_hi}>
                 <summary className="muted">{tr("स्रोत देखें", "View sources")}</summary>
                 <div className="stack" style={{ marginTop: "8px" }}>
-                  <div className="pill-row">{result.trace?.map(({ tool }) => SOURCES[tool] && <span className="info-pill" key={tool}>{tr(...SOURCES[tool])}</span>)}</div>
-                  {result.citations?.map((row) => <div key={row.chunk_id || row.snippet_id} className="muted">
+                  <div className="pill-row">{trace.map((entry) => SOURCES[entry?.tool] && <span className="info-pill" key={entry.tool}>{tr(...SOURCES[entry.tool])}</span>)}</div>
+                  {citations.filter(Boolean).map((row) => <div key={row.chunk_id || row.snippet_id} className="muted">
                     <strong>{row.title_hi}</strong><div>{row.source}</div>
                   </div>)}
                 </div>

@@ -22,7 +22,7 @@ const FALLBACK_ABOUT_AI = {
       { name: "gemini", configured: false, model: "gemini-2.0-flash", breaker_open: false, recent_failures: 0 },
       { name: "groq", configured: false, model: "llama-3.1-8b-instant", breaker_open: false, recent_failures: 0 },
     ],
-    timeouts: { voice: 6.0, polish: 10.0, cluster_agent: 10.0, poochhiye_qa: 10.0 },
+    timeouts: { voice: 6.0, polish: 10.0, cluster_agent: 10.0, poochhiye_qa: 5.0 },
     fallback_mode: "deterministic_hindi_template",
   },
   redacted_payload_preview: {

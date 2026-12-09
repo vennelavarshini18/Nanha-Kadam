@@ -8,8 +8,14 @@ import { VitePWA } from "vite-plugin-pwa";
 
 const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, projectRoot, "");
+  if (command === "build" && process.env.RENDER === "true") {
+    const api = URL.canParse(env.VITE_API_BASE_URL) && new URL(env.VITE_API_BASE_URL);
+    if (!api || api.protocol !== "https:" || api.pathname !== "/" || api.search || api.hash || api.username || api.password) {
+      throw new Error("On Render, set VITE_API_BASE_URL to the API service's HTTPS origin.");
+    }
+  }
   return {
     envDir: projectRoot,
     server: {
@@ -56,6 +62,13 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           globPatterns: ["**/*.{js,css,html,svg,woff2,json,jpg,png,ogg}"],
+          globIgnores: ["api/**/*"],
+          navigateFallbackDenylist: [/^\/api(?:[/?]|$)/],
+          runtimeCaching: ["GET", "POST"].map((method) => ({
+            urlPattern: ({ url }) => /^\/api\/v1\/qa(?:\/|$)/.test(url.pathname),
+            handler: "NetworkOnly",
+            method,
+          })),
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         },
       }),

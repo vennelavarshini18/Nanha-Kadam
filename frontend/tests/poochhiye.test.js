@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { db } from "../src/db/dexie.js";
 import { askPoochhiye, searchOfflineKb } from "../src/lib/poochhiye.js";
 
 const session = { scope: "AWW", userId: "usr_aww_3", wardId: "ward_3" };
@@ -17,6 +18,89 @@ const localContext = {
 };
 
 const query = { session, asof, localContext, readOnly: true };
+
+function mockConnection(t, onLine = true) {
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine } });
+  t.after(() => {
+    if (navigator) Object.defineProperty(globalThis, "navigator", navigator);
+    else delete globalThis.navigator;
+  });
+  t.mock.method(db.meta, "get", async () => ({ value: { token: "demo-test-token", userId: session.userId } }));
+}
+
+const guideQuestion = "6 महीने पर क्या खिलाएं?";
+
+for (const [name, fail] of [
+  ["HTTP 503", () => new Response("Service unavailable", { status: 503 })],
+  ["HTML response", () => new Response("<html>Starting</html>", { headers: { "Content-Type": "text/html" } })],
+  ["blank JSON answer", () => Response.json({ mode: "DETERMINISTIC_KB", refused: false, grounded: true })],
+]) {
+  test(`${name} retries once and then uses the offline guidebook`, async (t) => {
+    mockConnection(t);
+    const fetch = t.mock.method(globalThis, "fetch", fail);
+    const answer = await askPoochhiye({ ...query, readOnly: false, question: guideQuestion });
+    assert.equal(fetch.mock.callCount(), 2);
+    assert.equal(answer.mode, "OFFLINE_KB");
+    assert.equal(answer.local, true);
+    assert.ok(answer.answer_hi && answer.citations.length);
+  });
+}
+
+test("a timeout aborts each attempt before using the local ward snapshot", async (t) => {
+  mockConnection(t);
+  const aborted = [];
+  const fetch = t.mock.method(globalThis, "fetch", (_, { signal }) => new Promise((_, reject) => {
+    signal.addEventListener("abort", () => {
+      aborted.push(signal.aborted);
+      reject(signal.reason);
+    }, { once: true });
+  }));
+  const answer = await askPoochhiye({ ...query, readOnly: false, timeoutMs: 5, question: "How many children are in my ward?" });
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.deepEqual(aborted, [true, true]);
+  assert.equal(answer.local, true);
+  assert.equal(answer.ward_facts.ward_snapshot.active_children, 1);
+});
+
+test("missing sources and ward facts are normalized before rendering", async (t) => {
+  mockConnection(t);
+  t.mock.method(globalThis, "fetch", () => Response.json({
+    mode: "DETERMINISTIC_KB", answer_hi: "गाइडबुक का जवाब", answer_en: null,
+    refused: false, grounded: true, ward_facts: null, citations: null, trace: null,
+  }));
+  const answer = await askPoochhiye({ ...query, readOnly: false, question: guideQuestion });
+  assert.equal(answer.answer_en, "गाइडबुक का जवाब");
+  assert.deepEqual(answer.ward_facts, {});
+  assert.deepEqual(answer.citations, []);
+  assert.deepEqual(answer.trace, []);
+});
+
+test("API access denial keeps the guidebook available and withholds cached ward records", async (t) => {
+  mockConnection(t);
+  const fetch = t.mock.method(globalThis, "fetch", () => new Response(null, { status: 403 }));
+  const ward = await askPoochhiye({ ...query, readOnly: false, question: "How many children are in my ward?" });
+  assert.equal(ward.refused, true);
+  assert.deepEqual(ward.ward_facts, {});
+  assert.equal(fetch.mock.callCount(), 1);
+  const guide = await askPoochhiye({ ...query, readOnly: false, question: guideQuestion });
+  assert.equal(guide.mode, "OFFLINE_KB");
+});
+
+test("offline mode reads the guidebook without fetching", async (t) => {
+  mockConnection(t, false);
+  t.mock.method(globalThis, "fetch", () => assert.fail("Offline must not fetch"));
+  const answer = await askPoochhiye({ ...query, readOnly: false, question: guideQuestion });
+  assert.equal(answer.mode, "OFFLINE_KB");
+});
+
+test("an unassigned worker can use the offline guidebook without reading cached ward data", async () => {
+  const unassigned = { ...query, session: { ...session, wardId: null } };
+  assert.equal((await askPoochhiye({ ...unassigned, question: guideQuestion })).mode, "OFFLINE_KB");
+  const ward = await askPoochhiye({ ...unassigned, question: "How many children are in my ward?" });
+  assert.equal(ward.refused, true);
+  assert.deepEqual(ward.ward_facts, {});
+});
 
 test("Replay keeps named child lookup local and requires confirmation of a near match", async (t) => {
   t.mock.method(globalThis, "fetch", () => assert.fail("Replay must not fetch"));

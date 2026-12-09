@@ -13,6 +13,7 @@
   "lethargy": true,
   "replay": true,
   "kalman_growth": true,
+  "poochhiye": true,
   "whatif": false,
   "foods": false,
   "route": false,

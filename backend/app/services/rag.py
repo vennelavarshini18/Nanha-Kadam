@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date, datetime
 import json
+import logging
+import os
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -11,6 +13,7 @@ from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
+from app.schemas.risk import GuidelineSnippetRead
 from app.services.cluster_agent import BANNED_TERMS
 from app.services.poochhiye_intent import (
     PoochhiyeIntent, WeightCount, detect_poochhiye_intent, guideline_topics, normalize_question,
@@ -20,11 +23,12 @@ from app.services.poochhiye_ward import (
     IST, tool_child_record, tool_ward_queue_snapshot, tool_ward_thr_supply, tool_ward_vaccines_illness,
     tool_ward_weight_count,
 )
-from app.services.thresholds import load_thresholds
+from app.services.thresholds import PoochhiyeThresholds, load_thresholds
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 KB_PATH = PROJECT_ROOT / "content" / "guideline_kb.json"
 ACTION_LIB_PATH = PROJECT_ROOT / "content" / "action_library.json"
+log = logging.getLogger(__name__)
 
 _TRIGGER_KEYWORDS: dict[str, set[str]] = {
     "SAM": {"sam", "nrc", "oedema", "appetite", "cmam", "गंभीर"},
@@ -40,19 +44,46 @@ _TRIGGER_KEYWORDS: dict[str, set[str]] = {
 }
 
 
+def _read_content_rows(default_path: Path) -> list[dict[str, Any]]:
+    override = os.getenv("CONTENT_DIR", "").strip()
+    path = PROJECT_ROOT / override / default_path.name if override else default_path
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise ValueError("Expected a list of objects")
+        return rows
+    except (OSError, ValueError) as exc:
+        log.error("Poochhiye could not load %s from %s (%s)", path.name, path.parent, type(exc).__name__)
+        return []
+
+
 @lru_cache(maxsize=1)
 def _load_kb() -> list[dict[str, Any]]:
-    if not KB_PATH.exists():
-        return []
-    return json.loads(KB_PATH.read_text(encoding="utf-8"))
+    chunks = []
+    invalid_count = 0
+    for row in _read_content_rows(KB_PATH):
+        if any(not isinstance(row.get(field), str) or not row[field].strip()
+               for field in GuidelineSnippetRead.model_fields if field != "score"):
+            invalid_count += 1
+            continue
+        chunks.append(row)
+    if invalid_count:
+        log.error("Poochhiye rejected %s malformed guideline chunks", invalid_count)
+    if not chunks:
+        log.error("Poochhiye guidebook is unavailable. Check CONTENT_DIR and guideline_kb.json.")
+    return chunks
+
+
+def guideline_kb_chunk_count() -> int:
+    return len(_load_kb())
 
 
 @lru_cache(maxsize=1)
 def _load_actions() -> dict[str, dict[str, Any]]:
-    if not ACTION_LIB_PATH.exists():
-        return {}
-    rows = json.loads(ACTION_LIB_PATH.read_text(encoding="utf-8"))
-    return {str(r["action_code"]): r for r in rows if "action_code" in r}
+    return {row["action_code"]: row for row in _read_content_rows(ACTION_LIB_PATH)
+            if all(isinstance(row.get(field), str) and row[field] for field in (
+                "action_code", "action_title_hi", "action_detail_hi",
+            ))}
 
 
 def _age_band_matches(chunk_band: str, target_band: Optional[str]) -> float:
@@ -167,6 +198,12 @@ _BANNED = re.compile("|".join(map(re.escape, BANNED_TERMS)), re.IGNORECASE)
 _CHILD_PLACEHOLDER = re.compile(r"\{child_[1-9]\d*\}")
 
 
+def _refusal(ward_id: Optional[str], *, degraded: bool = False) -> dict[str, Any]:
+    return {"ward_id": ward_id, "ward_facts": {}, "trace": [], "citations": [],
+            "mode": "REFUSED", "refused": True, "grounded": False, "degraded": degraded,
+            "answer_hi": POOCHHIYE_REFUSAL_HI, "answer_en": POOCHHIYE_REFUSAL_EN, "provider_used": None}
+
+
 def _age_range(band: Optional[str]) -> Optional[tuple[int, int]]:
     match = re.fullmatch(r"(\d+)_(\d+)M", (band or "").upper())
     if not match:
@@ -209,7 +246,7 @@ def tool_search_kb(
     query_tokens = set(normalized.split())
     matches = []
     for row in _load_kb():
-        if row["chunk_id"] not in candidates or (intent.danger_sign and not row.get("referral_hi")):
+        if row["chunk_id"] not in candidates or (intent.danger_sign and not (row.get("referral_hi") and row.get("referral_en"))):
             continue
         band = _age_range(row.get("age_band"))
         if band and target_age and (band[0] >= target_age[1] or target_age[0] >= band[1]):
@@ -356,8 +393,8 @@ def _select_ward_statements(statements: dict, citations: list[dict], topics: fro
         result = llm_json("poochhiye_qa", prompt, schema, validate)
         if result is not None:
             return validate(result.out)["evidence_ids"], result.provider
-    except ValueError:
-        pass
+    except Exception as exc:
+        log.warning("Poochhiye evidence selection failed (%s)", type(exc).__name__)
     return default, None
 
 
@@ -400,7 +437,7 @@ def _answer_child_record(db: Session, ward_id: Optional[str], asof: date, name: 
     action = _load_actions().get(record["action_code"])
     if action:
         hi += f" अगला दर्ज काम: {action['action_title_hi']}।"
-        en += f" Next recorded action: {action['action_title_en']}."
+        en += f" Next recorded action: {action.get('action_title_en') or 'review the recorded task'}."
     return {**base, "mode": "CHILD_RECORD", "grounded": True, "refused": False,
             "answer_hi": _BANNED.sub("संभावित क्लस्टर संकेत", hi),
             "answer_en": _BANNED.sub("possible cluster signal", en), "provider_used": "deterministic"}
@@ -447,6 +484,14 @@ def answer_poochhiye(
     child_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """Plan read-only retrieval using rules and render a short evidence-based answer."""
+    try:
+        return _answer_poochhiye(question, age_band, similarity_gate, max_snippets, db, ward_id, asof, child_id)
+    except Exception as exc:
+        log.error("Poochhiye could not assemble a grounded answer (%s)", type(exc).__name__)
+        return _refusal(ward_id, degraded=True)
+
+
+def _answer_poochhiye(question, age_band, similarity_gate, max_snippets, db, ward_id, asof, child_id):
     intent = detect_poochhiye_intent(question)
     asof = asof or datetime.now(IST).date()
     name = requested_child_name(question)
@@ -456,24 +501,52 @@ def answer_poochhiye(
         return _answer_weight_count(db, ward_id, asof, intent.weight_count, intent.suggested_weight_question)
     if db is not None and name:
         return _answer_child_record(db, ward_id, asof, name, None)
-    cfg = load_thresholds().poochhiye
-    citations = tool_search_kb(
-        question, age_band, cfg.similarity_gate if similarity_gate is None else similarity_gate,
-        intent=intent, max_snippets=cfg.max_snippets if max_snippets is None else max_snippets,
-    )
+    try:
+        cfg = load_thresholds().poochhiye
+    except Exception as exc:
+        log.error("Poochhiye threshold config is unavailable (%s). Using defaults.", type(exc).__name__)
+        cfg = PoochhiyeThresholds()
+
+    degraded = False
+
+    def attempt(tool, *args, **kwargs):
+        nonlocal degraded
+        try:
+            return tool(*args, **kwargs)
+        except Exception as exc:
+            degraded = True
+            log.warning("Poochhiye %s unavailable (%s)", tool.__name__, type(exc).__name__)
+            return None
+
+    citations = []
+    if intent.clinical:
+        chunks = attempt(guideline_kb_chunk_count)
+        if chunks:
+            citations = attempt(
+                tool_search_kb, question, age_band, cfg.similarity_gate if similarity_gate is None else similarity_gate,
+                intent=intent, max_snippets=cfg.max_snippets if max_snippets is None else max_snippets,
+            ) or []
+        else:
+            degraded = True
     facts: dict[str, Any] = {}
     if db is not None and intent.operational:
         if intent.operational & _QUEUE_TOPICS:
-            snapshot = tool_ward_queue_snapshot(db, ward_id, asof, set(intent.operational))
-            for action in snapshot["top_actions"]:
-                entry = _load_actions().get(action["action_code"], {})
-                action["action_title_hi"] = entry.get("action_title_hi", "दर्ज काम देखें")
-                action["action_title_en"] = entry.get("action_title_en", "review the recorded task")
-            facts["ward_snapshot"] = snapshot
+            snapshot = attempt(tool_ward_queue_snapshot, db, ward_id, asof, set(intent.operational))
+            if snapshot is not None:
+                catalogue = attempt(_load_actions) or {}
+                for action in snapshot["top_actions"]:
+                    entry = catalogue.get(action["action_code"], {})
+                    action["action_title_hi"] = entry.get("action_title_hi") or "दर्ज काम देखें"
+                    action["action_title_en"] = entry.get("action_title_en") or "review the recorded task"
+                facts["ward_snapshot"] = snapshot
         if "thr" in intent.operational:
-            facts["thr_supply"] = tool_ward_thr_supply(db, ward_id, asof)
+            supply = attempt(tool_ward_thr_supply, db, ward_id, asof)
+            if supply is not None:
+                facts["thr_supply"] = supply
         if intent.operational & _HEALTH_RECORD_TOPICS:
-            facts["vaccine_illness"] = tool_ward_vaccines_illness(db, ward_id, asof)
+            health = attempt(tool_ward_vaccines_illness, db, ward_id, asof)
+            if health is not None:
+                facts["vaccine_illness"] = health
 
     trace = [{"tool": tool, "asof": asof.isoformat()} for tool in facts]
     if citations:
@@ -481,10 +554,10 @@ def answer_poochhiye(
     common = {
         "ward_id": ward_id, "ward_facts": facts, "trace": trace,
         "citations": citations, "similarity_score": citations[0]["score"] if citations else 0.0,
+        "degraded": degraded,
     }
     if not facts and not citations:
-        return {**common, "refused": True, "grounded": False, "mode": "REFUSED",
-                "answer_hi": POOCHHIYE_REFUSAL_HI, "answer_en": POOCHHIYE_REFUSAL_EN, "provider_used": None}
+        return _refusal(ward_id, degraded=degraded)
 
     names: dict[str, tuple[Optional[str], Optional[str]]] = {}
     statements = _ward_statements(facts, names, intent.operational)

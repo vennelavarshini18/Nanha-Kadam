@@ -21,14 +21,16 @@ test("features expose config/features.json + Part 3 defaults and safe overrides"
   assert.equal(isFeatureEnabled("route"), false);
   assert.equal(isFeatureEnabled("muac_band"), false);
   assert.equal(PART3_FEATURE_DEFAULTS.poochhiye, false);
-  assert.equal(isFeatureEnabled("poochhiye"), false);
+  assert.equal(isFeatureEnabled("poochhiye"), true, "the shipped config opens Poochhiye on a fresh browser");
 
+  setFeatureFlags({ poochhiye: false });
+  assert.equal(isFeatureEnabled("poochhiye"), false);
   setFeatureFlags({ poochhiye: true, unknown_flag: true });
   assert.equal(isFeatureEnabled("poochhiye"), true);
   assert.equal(isFeatureEnabled("unknown_flag"), false);
   assert.equal("unknown_flag" in getAllFeatureFlags(), false);
   resetFeatureFlags();
-  assert.equal(isFeatureEnabled("poochhiye"), false);
+  assert.equal(isFeatureEnabled("poochhiye"), true);
 });
 
 test("thresholds expose Part 2 and Part 3 constants consistently", () => {

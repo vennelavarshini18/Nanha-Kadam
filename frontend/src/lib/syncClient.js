@@ -28,7 +28,7 @@ const SYNCABLE_TABLES = new Set([
 const COMMAND_TABLES = new Set(["child_onboarding", "child_enrollment_updates", "thr_pickups"]);
 const canUpload = (table) => SYNCABLE_TABLES.has(table) || COMMAND_TABLES.has(table);
 
-export const API_BASE = (import.meta.env?.VITE_API_BASE_URL || "").replace(/\/$/, "");
+export const API_BASE = (import.meta.env?.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
 
 export function apiUrl(path) {
   return `${API_BASE}${path}`;

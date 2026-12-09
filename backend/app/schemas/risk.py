@@ -84,6 +84,16 @@ class PoochhiyeQaResponse(BaseModel):
     trace: list[dict[str, Any]] = Field(default_factory=list)
     ward_facts: dict[str, Any] = Field(default_factory=dict)
     suggested_question: Optional[str] = None
+    degraded: bool = False
+
+
+class PoochhiyeHealthResponse(BaseModel):
+    kb_loaded: bool
+    kb_chunk_count: int
+    llm_configured: bool
+    db_ok: bool
+    ward_tables_ok: bool
+    version: str
 
 
 class WhatIfRequest(BaseModel):

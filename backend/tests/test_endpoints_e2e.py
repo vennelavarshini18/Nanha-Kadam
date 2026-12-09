@@ -1715,6 +1715,148 @@ def test_poochhiye_danger_sign_ends_with_matching_referral_step(monkeypatch):
     assert answer_poochhiye("दस्त के खतरे के संकेत क्या हैं?")["mode"] == "REFUSED"
 
 
+def test_poochhiye_paths_do_not_depend_on_current_directory(monkeypatch, tmp_path) -> None:
+    from app.services import rag
+    from app.services.thresholds import load_thresholds
+
+    monkeypatch.delenv("CONTENT_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
+    rag._load_kb.cache_clear()
+    load_thresholds.cache_clear()
+    assert rag.guideline_kb_chunk_count() > 0
+    assert load_thresholds().poochhiye.similarity_gate > 0
+    assert rag.answer_poochhiye("6 महीने पर क्या खिलाएं?")["mode"] == "DETERMINISTIC_KB"
+
+
+@pytest.mark.parametrize("failure", ["missing-key", "invalid-key", "timeout", "breaker-open", "gateway-raised"])
+def test_poochhiye_ward_answer_survives_provider_failure(unit_client, monkeypatch, failure) -> None:
+    from app.services import llm_gateway as gateway
+
+    monkeypatch.setenv("LLM_PROVIDER_ORDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "" if failure == "missing-key" else "local-test-placeholder")
+    monkeypatch.setattr(gateway, "breaker", gateway._CircuitBreaker())
+    if failure == "breaker-open":
+        for _ in range(gateway.breaker.failure_threshold):
+            gateway.breaker.failure("groq")
+    if failure == "gateway-raised":
+        def broken_gateway(*args, **kwargs):
+            raise RuntimeError("Unexpected gateway failure")
+
+        monkeypatch.setattr(gateway, "llm_json", broken_gateway)
+
+    attempted = []
+
+    def provider(*args):
+        attempted.append(args[-1])
+        if failure == "timeout":
+            raise TimeoutError()
+        raise RuntimeError("Provider rejected the API key")
+
+    monkeypatch.setattr(gateway, "_generate_json_for_provider", provider)
+    client, _ = unit_client
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    response = client.post("/api/v1/qa/poochhiye", headers=worker,
+                           json={"question": "How many children are in my ward?", "asof": "2026-10-15"})
+    assert response.status_code == 200
+    assert response.json()["provider_used"] == "deterministic"
+    assert response.json()["ward_facts"]["ward_snapshot"]["active_children"] == 4
+    assert len(attempted) == (1 if failure in {"invalid-key", "timeout"} else 0)
+    assert all(0 < timeout <= gateway.TIMEOUTS["poochhiye_qa"] for timeout in attempted)
+
+
+def test_poochhiye_unassigned_worker_gets_guidebook_without_sector_access(unit_client) -> None:
+    from app.services.auth import create_access_token
+
+    client, sessions = unit_client
+    with sessions() as db:
+        db.get(User, "usr_aww_3").ward_id = None
+        db.commit()
+
+    def auth(user_id):
+        return {"Authorization": "Bearer " + create_access_token({"sub": user_id, "role": "AWW", "ward_id": None})}
+
+    url = "/api/v1/qa/poochhiye"
+    guide = client.post(url, headers=auth("usr_aww_3"), json={"question": "6 महीने पर क्या खिलाएं?"})
+    assert guide.status_code == 200 and guide.json()["citations"]
+    ward = {"question": "How many children are in my ward?"}
+    no_scope = client.post(url, headers=auth("usr_aww_3"), json=ward)
+    assert no_scope.status_code == 200 and no_scope.json()["refused"]
+    assert no_scope.json()["ward_facts"] == {}
+    assert client.post(url, headers=auth("usr_aww_3"), json={**ward, "ward_id": "ward_4"}).status_code == 403
+    assert client.post(url, headers=auth("missing-user"), json=ward).status_code == 401
+
+
+def test_poochhiye_gemini_failure_keeps_key_out_of_urls_and_logs(monkeypatch, caplog) -> None:
+    import httpx
+
+    from app.services import llm_gateway as gateway
+
+    key = "gemini-test-key-marker"
+    monkeypatch.setenv("LLM_PROVIDER_ORDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", key)
+    monkeypatch.setattr(gateway, "breaker", gateway._CircuitBreaker())
+    calls = []
+
+    def post(url, *, headers, json, timeout):
+        calls.append((url, headers))
+        response = httpx.Response(401, request=httpx.Request("POST", url))
+        raise httpx.HTTPStatusError(key, request=response.request, response=response)
+
+    monkeypatch.setattr(gateway.httpx, "post", post)
+    assert gateway.llm_json("poochhiye_qa", "test prompt", {}, lambda data: data) is None
+    assert len(calls) == 1
+    assert key not in calls[0][0] and calls[0][1]["x-goog-api-key"] == key
+    assert "status=401" in caplog.text and key not in caplog.text
+
+
+def test_poochhiye_health_and_missing_content_return_safe_payloads(unit_client, monkeypatch, tmp_path) -> None:
+    from app.services import rag
+
+    client, _ = unit_client
+    monkeypatch.setenv("GROQ_API_KEY", "provider-key-marker")
+    monkeypatch.setenv("LLM_PROVIDER_ORDER", "groq")
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    health_url = "/api/v1/qa/poochhiye/health"
+    expected = {"kb_loaded", "kb_chunk_count", "llm_configured", "db_ok", "ward_tables_ok", "version"}
+    healthy = client.get(health_url)
+    assert set(healthy.json()) == expected
+    assert healthy.json()["kb_loaded"] and healthy.json()["kb_chunk_count"] > 0
+    assert healthy.json()["db_ok"] and healthy.json()["ward_tables_ok"]
+    assert healthy.json()["llm_configured"] and "provider-key-marker" not in healthy.text
+    assert healthy.headers["Cache-Control"] == "no-store"
+
+    monkeypatch.setenv("CONTENT_DIR", str(tmp_path))
+    (tmp_path / "guideline_kb.json").write_text("invalid JSON", encoding="utf-8")
+    rag._load_kb.cache_clear()
+    try:
+        broken = client.get(health_url).json()
+        assert broken["kb_loaded"] is False and broken["kb_chunk_count"] == 0
+        fallback = client.post("/api/v1/qa/poochhiye", headers=worker, json={"question": "6 महीने पर क्या खिलाएं?"})
+        assert fallback.status_code == 200
+        assert fallback.json()["mode"] == "REFUSED" and fallback.json()["degraded"]
+        assert fallback.json()["citations"] == []
+        count = client.post("/api/v1/qa/poochhiye", headers=worker, json={"question": "How many children weigh under 5 kg?"})
+        assert count.status_code == 200 and count.json()["grounded"]
+    finally:
+        rag._load_kb.cache_clear()
+
+
+def test_poochhiye_keeps_guidebook_when_ward_tool_fails(unit_client, monkeypatch) -> None:
+    def unavailable(*args, **kwargs):
+        raise RuntimeError("Ward data unavailable")
+
+    monkeypatch.setattr("app.services.rag.tool_ward_vaccines_illness", unavailable)
+    client, _ = unit_client
+    worker = {"Authorization": f"Bearer {_login(client, 'usr_aww_3')}"}
+    response = client.post("/api/v1/qa/poochhiye", headers=worker, json={
+        "question": "Which children have overdue vaccines in my ward and what is the schedule at 10 months?",
+    })
+    assert response.status_code == 200
+    body = response.json()
+    assert body["degraded"] and body["mode"] == "DETERMINISTIC_KB"
+    assert body["ward_facts"] == {} and body["citations"]
+
+
 def test_poochhiye_thr_uses_asof_and_excludes_free_text(unit_client, monkeypatch):
     from app.models.core import SupplyReport, Thr
 

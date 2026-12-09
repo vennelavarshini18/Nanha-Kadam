@@ -11,7 +11,7 @@ from uuid import UUID
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional, Any
 
-from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import HTMLResponse
 from pydantic import ValidationError
 from sqlalchemy import text
@@ -79,6 +79,7 @@ from app.schemas import (
     LoginResponse,
     MeasurementCreate,
     MeasurementRead,
+    PoochhiyeHealthResponse,
     PoochhiyeQaRequest,
     PoochhiyeQaResponse,
     QueueItemRead,
@@ -150,7 +151,8 @@ from app.services.impact_story import IST as IMPACT_STORY_TZ, ward_impact_story
 from app.services.data_integrity import india_timestamp
 from app.services.ward_integrity import ward_integrity_review
 from app.services.l0_guardian import check_measurement_l0
-from app.services.rag import answer_poochhiye, get_grounded_action_advice, retrieve_guidelines
+from app.services.poochhiye_ward import ward_database_health
+from app.services.rag import answer_poochhiye, get_grounded_action_advice, guideline_kb_chunk_count, retrieve_guidelines
 from app.services.readiness import (
     ENCOURAGEMENT_EN,
     ENCOURAGEMENT_HI,
@@ -1539,6 +1541,20 @@ def get_rag_action_advice(
     return GroundedActionAdviceRead.model_validate(data)
 
 
+@api_router.get("/qa/poochhiye/health", response_model=PoochhiyeHealthResponse, tags=["poochhiye"])
+def get_poochhiye_health(request: Request, response: Response, db: Session = Depends(get_db)) -> PoochhiyeHealthResponse:
+    from app.services.llm_gateway import get_gateway_status
+
+    chunks = guideline_kb_chunk_count()
+    db_ok, ward_tables_ok = ward_database_health(db)
+    response.headers["Cache-Control"] = "no-store"
+    return PoochhiyeHealthResponse(
+        kb_loaded=bool(chunks), kb_chunk_count=chunks, db_ok=db_ok, ward_tables_ok=ward_tables_ok,
+        llm_configured=any(provider["configured"] for provider in get_gateway_status()["providers"]),
+        version=request.app.version,
+    )
+
+
 @api_router.post(
     "/qa/poochhiye",
     response_model=PoochhiyeQaResponse,
@@ -1546,6 +1562,7 @@ def get_rag_action_advice(
 )
 def post_poochhiye_qa(
     payload: PoochhiyeQaRequest,
+    response: Response,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> PoochhiyeQaResponse:
@@ -1556,8 +1573,12 @@ def post_poochhiye_qa(
         )
     if current_user.role not in {Role.AWW.value, Role.MUKHYA_SEVIKA.value, Role.ADMIN.value}:
         raise HTTPException(status_code=403, detail="Poochhiye requires worker or supervisor access")
-    ward_id = enforce_ward_scope(current_user, payload.ward_id)
+    response.headers["Cache-Control"] = "no-store"
     q = (payload.question or payload.question_hi or "").strip()
+    if current_user.role == Role.AWW.value and not current_user.ward_id and payload.ward_id is None:
+        # An unassigned worker can read the guidebook without opening sector data.
+        return PoochhiyeQaResponse(**answer_poochhiye(q, age_band=payload.age_band, asof=payload.asof))
+    ward_id = enforce_ward_scope(current_user, payload.ward_id)
     return PoochhiyeQaResponse(**answer_poochhiye(
         q, age_band=payload.age_band, db=db, ward_id=ward_id, asof=payload.asof,
         child_id=payload.child_id,

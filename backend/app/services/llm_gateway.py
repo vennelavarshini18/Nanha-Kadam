@@ -18,7 +18,7 @@ TIMEOUTS: dict[str, float] = {
     "voice": 6.0,
     "polish": 10.0,
     "cluster_agent": 10.0,
-    "poochhiye_qa": 10.0,
+    "poochhiye_qa": 5.0,
     "field_assist": 8.0,
     "followup_agent": 4.0,
     "impact_coach": 10.0,
@@ -85,7 +85,7 @@ def _call_openai_compatible(
 
 
 def _call_gemini(api_key: str, model: str, prompt: str, timeout: float) -> dict[str, Any]:
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -93,7 +93,7 @@ def _call_gemini(api_key: str, model: str, prompt: str, timeout: float) -> dict[
             "responseMimeType": "application/json",
         },
     }
-    resp = httpx.post(url, json=body, timeout=timeout)
+    resp = httpx.post(url, headers={"x-goog-api-key": api_key}, json=body, timeout=timeout)
     resp.raise_for_status()
     text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
     return json.loads(text)
@@ -238,9 +238,13 @@ def llm_json(
     """Call configured LLM providers in order with circuit breaker and JSON validation."""
     order = get_provider_order()
     timeout = TIMEOUTS.get(task, 10.0)
-    deadline = time.monotonic() + timeout if task in {"impact_coach", "impact_story"} else None
+    deadline = time.monotonic() + timeout if task in {"poochhiye_qa", "impact_coach", "impact_story"} else None
 
     for depth, name in enumerate(order):
+        if task == "poochhiye_qa":
+            key_env, _, _ = _PROVIDER_ENV_KEYS.get(name, ("", "", ""))
+            if not key_env or not os.getenv(key_env, "").strip():
+                continue
         if breaker.is_open(name):
             continue
         remaining = deadline - time.monotonic() if deadline is not None else timeout
@@ -262,6 +266,7 @@ def llm_json(
             )
         except Exception as exc:
             breaker.failure(name)
-            log.warning("llm_fail provider=%s task=%s err=%s", name, task, exc)
+            status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+            log.warning("llm_fail provider=%s task=%s error=%s status=%s", name, task, type(exc).__name__, status)
 
     return None
