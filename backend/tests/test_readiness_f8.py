@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+from threading import Barrier
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
@@ -17,7 +19,7 @@ from app.main import app as fastapi_app
 from app.models.core import Action, Child, Household, Measurement, MeasurementAudit, User, Ward
 from app.models.derived import ReadinessStatus
 from app.services.auth import get_db
-from app.services.readiness import compute_worker_readiness
+from app.services.readiness import compute_worker_readiness, evaluate_and_persist_readiness
 
 
 def test_compute_worker_readiness_all_states_and_edge_cases() -> None:
@@ -195,3 +197,38 @@ def test_readiness_endpoints_non_punitive_and_persisted(
         persisted = db.get(ReadinessStatus, ("usr_aww_5", date(2026, 10, 15)))
         assert persisted is not None
         assert persisted.status == "NEEDS_SUPPORT"
+
+
+def test_overlapping_first_readiness_requests_save_one_row(tmp_path) -> None:
+    engine = create_engine(f"sqlite:///{tmp_path / 'readiness.db'}")
+    Base.metadata.create_all(bind=engine)
+    first_reads = Barrier(2, timeout=5)
+
+    class OverlappingSession(Session):
+        def get(self, entity, ident, **kwargs):
+            row = super().get(entity, ident, **kwargs)
+            if entity is ReadinessStatus and row is None:
+                # With a separate read and insert, both sessions would observe no row.
+                first_reads.wait()
+            return row
+
+    worker_id = "usr_aww_readiness"
+    asof = date(2026, 10, 15)
+    with Session(engine) as db:
+        db.add(User(user_id=worker_id, role="AWW", name="Worker", training_status="IN_PROGRESS"))
+        db.commit()
+
+    def evaluate() -> str:
+        with OverlappingSession(engine) as db:
+            status, *_ = evaluate_and_persist_readiness(db, db.get(User, worker_id), asof)
+            db.commit()
+            return status
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [pool.submit(evaluate) for _ in range(2)]
+        assert [request.result() for request in requests] == ["IN_TRAINING", "IN_TRAINING"]
+
+    with Session(engine) as db:
+        assert db.query(ReadinessStatus).count() == 1
+        assert db.get(ReadinessStatus, (worker_id, asof)).status == "IN_TRAINING"
+    engine.dispose()

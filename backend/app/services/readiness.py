@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from app.models.core import Action, Child, Measurement, MeasurementAudit, TrainingProgress, User
@@ -182,18 +184,14 @@ def evaluate_and_persist_readiness(
         ]
         recommended.extend(case_id for case_id in unfinished[:2] if case_id not in recommended)
 
-    existing = db.get(ReadinessStatus, (user.user_id, eval_date))
-    if existing is not None:
-        existing.status = status_val
-        existing.reasons_json = suggestions
-    else:
-        db.add(
-            ReadinessStatus(
-                user_id=user.user_id,
-                asof=eval_date,
-                status=status_val,
-                reasons_json=suggestions,
-            )
-        )
+    # The worker and supervisor dashboards can evaluate the same day concurrently.
+    insert = postgres_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+    statement = insert(ReadinessStatus).values(
+        user_id=user.user_id, asof=eval_date, status=status_val, reasons_json=suggestions,
+    )
+    db.execute(statement.on_conflict_do_update(
+        index_elements=[ReadinessStatus.user_id, ReadinessStatus.asof],
+        set_={"status": statement.excluded.status, "reasons_json": statement.excluded.reasons_json},
+    ))
 
     return status_val, suggestions, modules_total, modules_completed, recommended
