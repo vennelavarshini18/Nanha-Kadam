@@ -107,10 +107,14 @@ test("Replay keeps named child lookup local and requires confirmation of a near 
   const candidate = await askPoochhiye({ ...query, question: "बिहान बर्मा को क्या परेशानी है" });
   assert.equal(candidate.mode, "CLARIFY_CHILD");
   assert.deepEqual(candidate.ward_facts.child_matches.map((row) => row.child_id), ["chd_1"]);
+  const colloquial = await askPoochhiye({ ...query, question: "विहान वर्मा का क्या परेशानी है" });
+  assert.equal(colloquial.mode, "CLARIFY_CHILD");
+  assert.deepEqual(colloquial.ward_facts.child_matches, candidate.ward_facts.child_matches);
   const result = await askPoochhiye({ ...query, question: "विहान चौहान", childId: "chd_1" });
   assert.equal(result.mode, "CHILD_RECORD");
   assert.match(result.answer_hi, /विहान चौहान/);
   assert.match(result.answer_en, /growth stagnation/);
+  assert.deepEqual(await askPoochhiye({ ...query, question: "विहान चौहान की क्या परेशानी है?" }), result);
   assert.equal((await askPoochhiye({ ...query, question: "What is wrong with Vihaan Chauhan?" })).mode, "CHILD_RECORD");
   assert.equal((await askPoochhiye({ ...query, question: "बिहान बर्मा", childId: "chd_2" })).refused, true);
 });

@@ -1915,11 +1915,12 @@ def test_poochhiye_named_child_requires_confirmation_for_a_spoken_near_match(uni
 
     monkeypatch.setattr("app.services.llm_gateway.llm_json", unexpected_provider)
     url = "/api/v1/qa/poochhiye"
-    query = {"question": "बिहान बर्मा को क्या परेशानी है", "asof": "2026-10-15"}
-    result = client.post(url, headers=worker, json=query).json()
-    assert result["mode"] == "CLARIFY_CHILD"
-    assert result["ward_facts"]["child_matches"] == [{"child_id": "chd_e2e_1", "child_name": "Vihaan Chauhan", "child_name_hi": "विहान चौहान"}]
-    exact = client.post(url, headers=worker, json={**query, "question": "विहान चौहान को क्या परेशानी है"}).json()
+    query = {"question": "विहान वर्मा का क्या परेशानी है", "asof": "2026-10-15"}
+    for question in (query["question"], "बिहान बर्मा को क्या परेशानी है"):
+        result = client.post(url, headers=worker, json={**query, "question": question}).json()
+        assert result["mode"] == "CLARIFY_CHILD"
+        assert result["ward_facts"]["child_matches"] == [{"child_id": "chd_e2e_1", "child_name": "Vihaan Chauhan", "child_name_hi": "विहान चौहान"}]
+    exact = client.post(url, headers=worker, json={**query, "question": "विहान चौहान की क्या परेशानी है?"}).json()
     confirmed = client.post(url, headers=worker, json={**query, "child_id": "chd_e2e_1"}).json()
     assert confirmed == exact
     assert exact["ward_facts"]["child_record"]["tier"] == "YELLOW"
