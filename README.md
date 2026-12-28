@@ -51,46 +51,64 @@ The repo also contains feature-flagged experiments for what-if risk simulation, 
 
 ## Run a local demo
 
-The commands below assume you are in the repository root and have Python and Node.js installed. The Render Blueprint pins Python 3.12 and Node.js 22.
+Install Git, Python 3.11 or 3.12, and Node.js 22 (with npm) on your computer. The pinned NumPy and SciPy versions are incompatible with Python 3.9. The local demo uses SQLite and bundled synthetic data. A fresh checkout can run it without creating an `.env` file.
 
-```bash
+Clone the project and run the remaining commands from its root. If you already have the repository, open it and skip these two commands.
+
+```text
 git clone https://github.com/vennelavarshini18/Nanha-Kadam.git
 cd Nanha-Kadam
-cp .env.example .env
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r backend/requirements.txt -r datagen/requirements.txt
-npm --prefix frontend ci
 ```
 
-For the local synthetic demo, set `DATABASE_URL=sqlite:///./nanha_kadam.db`, `DEMO_MODE=true`, and a persistent `JWT_SECRET_KEY` in your local `.env`. Generate a signing key with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Keep `.env` out of Git. The bundled JSON supplies the demo data.
+### macOS or Linux (Bash or Zsh)
 
-Apply migrations and seed a fresh local SQLite database. The explicit database URL below keeps this step local even if your checkout has a hosted database configured.
+In the first terminal, install dependencies, prepare the local database, and start FastAPI. Use `python3.12` in the first command if that is the version you installed. The separate `.venv-demo` directory lets you keep any existing `.venv`.
 
 ```bash
-export DATABASE_URL=sqlite:///./nanha_kadam.db
+python3.11 -m venv .venv-demo
+.venv-demo/bin/python --version
+.venv-demo/bin/python -m pip install -r backend/requirements.txt -r datagen/requirements.txt
+export DATABASE_URL=sqlite:///./nanha_kadam_local.db
 export DEMO_MODE=true
-python -m alembic -c backend/alembic.ini upgrade head
-PYTHONPATH=backend python - <<'PY'
-from app.db.session import SessionLocal
-from app.services.seed_db import seed_database_from_village
-
-with SessionLocal() as db:
-    print(seed_database_from_village(db, demo_bundle=True))
-PY
+export PYTHONPATH=backend
+.venv-demo/bin/python -m alembic -c backend/alembic.ini upgrade head
+.venv-demo/bin/python -c "from app.db.session import SessionLocal; from app.services.seed_db import seed_database_from_village; print(seed_database_from_village(SessionLocal(), demo_bundle=True))"
+.venv-demo/bin/python -m uvicorn --app-dir backend app.main:app --reload --port 8000
 ```
 
-Start FastAPI in the same shell.
+In a second terminal at the repository root, start Vite.
 
 ```bash
-python -m uvicorn --app-dir backend app.main:app --reload --port 8000
+npm --prefix frontend ci
+VITE_API_BASE_URL=/ VITE_API_TARGET=http://127.0.0.1:8000 npm --prefix frontend run dev
 ```
 
-Start Vite in another terminal. When using the command below, Vite proxies requests to the local API.
+### Windows (PowerShell)
 
-```bash
-VITE_API_BASE_URL= VITE_API_TARGET=http://127.0.0.1:8000 npm --prefix frontend run dev
+In the first terminal, install dependencies, prepare the local database, and start FastAPI. Use `py -3.12` in the first command if that is the version you installed.
+
+```powershell
+py -3.11 -m venv .venv-demo
+.\.venv-demo\Scripts\python.exe --version
+.\.venv-demo\Scripts\python.exe -m pip install -r backend/requirements.txt -r datagen/requirements.txt
+$env:DATABASE_URL = "sqlite:///./nanha_kadam_local.db"
+$env:DEMO_MODE = "true"
+$env:PYTHONPATH = "backend"
+.\.venv-demo\Scripts\python.exe -m alembic -c backend/alembic.ini upgrade head
+.\.venv-demo\Scripts\python.exe -c "from app.db.session import SessionLocal; from app.services.seed_db import seed_database_from_village; print(seed_database_from_village(SessionLocal(), demo_bundle=True))"
+.\.venv-demo\Scripts\python.exe -m uvicorn --app-dir backend app.main:app --reload --port 8000
 ```
+
+In a second PowerShell terminal at the repository root, start Vite.
+
+```powershell
+npm.cmd --prefix frontend ci
+$env:VITE_API_BASE_URL = "/"
+$env:VITE_API_TARGET = "http://127.0.0.1:8000"
+npm.cmd --prefix frontend run dev
+```
+
+The backend commands use `nanha_kadam_local.db` even if your `.env` points to a hosted database. The frontend commands route requests to your local FastAPI server. Run the setup on a development computer. On a phone or tablet, open the hosted app URL in the browser.
 
 Open [the local app](http://localhost:5173/), [the health endpoint](http://localhost:8000/health), or [the API docs](http://localhost:8000/docs).
 
@@ -109,7 +127,7 @@ python -m pytest datagen/tests/test_acceptance.py
 python content/validate_content.py
 npm --prefix frontend test
 npm --prefix frontend run build
-make parity PYTHON=.venv/bin/python
+make parity PYTHON=python
 ```
 
 See the [schema reference](docs/SCHEMA.md), [API register](docs/api-register.md), and [Render deployment guide](docs/deploy-render.md).

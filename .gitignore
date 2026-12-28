@@ -3,6 +3,7 @@
 !.env.example
 .venv312/
 .venv/
+.venv-demo/
 __pycache__/
 *.pyc
 node_modules/
